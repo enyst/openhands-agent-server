@@ -9,10 +9,15 @@ conversation's persisted trajectory as a zip with credentials redacted. The
 workspace picker lists the server user's home and the subdirectories of any
 absolute path. Every operation except `home` and `search_subdirs` also exists
 under `/api/conversations/{runtime_conversation_id}/file/...`, where the path
-must resolve inside that conversation's workspace; the global routes accept
-any absolute path, so the session key is their only guard.
+must resolve inside that conversation's workspace. The global download and
+archive routes read only inside a workspace root (the default workspace, the
+worktree root, every conversation's working directory, every saved workspace
+and `file_access_roots` in the config), resolve `..` and symlinks before the
+check, and refuse the server's own state and `HOME` credential directories
+even inside a root; outside paths are 403 whether they exist or not. The
+global upload and `create_directory` still accept any absolute path.
 
-Source: `openhands-agent-server/openhands/agent_server/file_router.py`, `openhands-agent-server/openhands/agent_server/runtime_router.py`, `openhands-agent-server/openhands/agent_server/_secret_redaction.py`, `openhands-sdk/openhands/sdk/git/utils.py`, `openhands-sdk/openhands/sdk/workspace/remote/remote_workspace_mixin.py`, `clients/typescript/src/client/file-client.ts`, `clients/typescript/src/workspace/remote-workspace.ts`
+Source: `openhands-agent-server/openhands/agent_server/file_router.py`, `openhands-agent-server/openhands/agent_server/file_access.py`, `openhands-agent-server/openhands/agent_server/runtime_router.py`, `openhands-agent-server/openhands/agent_server/_secret_redaction.py`, `openhands-sdk/openhands/sdk/git/utils.py`, `openhands-sdk/openhands/sdk/workspace/remote/remote_workspace_mixin.py`, `clients/typescript/src/client/file-client.ts`, `clients/typescript/src/workspace/remote-workspace.ts`
 
 Needs: `llm`, `git`, `node`
 
@@ -35,6 +40,9 @@ Routes: `GET /api/file/home`, `GET /api/file/search_subdirs`,
 - `F14.upload-size`: the SDK's `RemoteWorkspace.file_upload` and the TypeScript `RemoteWorkspace.fileUpload` report the uploaded `file_size`, as `LocalWorkspace.file_upload` does; the upload response carries it as `{"success": true, "file_size": N}`.
 - `F14.upload-atomic`: an overwrite that fails mid-write leaves the previous file intact; today the target is truncated before streaming and keeps a partial file.
 - `F14.download-errors`: downloading a missing file is 404 `File not found`, a directory 400 `Path is not a file`, a relative path 400.
+- `F14.workspace-guard`: the global download and archive refuse every path outside the workspace roots with 403 `Path is outside the workspace` (`/proc/self/environ`, `/etc/passwd`, the run's config and key files, a missing outside file, `..` traversal, a symlink to an outside file or directory, a sibling sharing a root's prefix), while a symlink that stays inside a root is served.
+- `F14.workspace-roots`: the default workspace, a conversation's working directory and a saved workspace are roots; a directory outside them is 403 until it is saved with `POST /api/workspaces` and 403 again after `DELETE /api/workspaces`.
+- `F14.protected-paths`: inside a root, the conversations directory and `HOME` credential directories (`.ssh`, `.openhands`) are 403 `Path is not available for download`, and an archive of a directory that holds them is 403 too.
 - `F14.mkdir`: `create_directory` creates missing parents, is idempotent and keeps existing contents, the new directory is listed by `search_subdirs`, and a path that is or runs through a file is 400.
 - `F14.home`: `GET /api/file/home` reports the server user's `HOME`, its visible top-level directories as case-insensitively sorted `favorites` (no files, no symlinks), `/` as the only location, and hidden directories only with `include_hidden=true`.
 - `F14.subdirs`: `search_subdirs` lists only the immediate real subdirectories of an absolute path (no files, no symlinks, hidden only with `include_hidden=true`), sorted case-insensitively, with absolute paths.
@@ -123,6 +131,8 @@ Preconditions:
   mkdir -p "$REPO/node_modules/pkg"
   printf 'j\n' > "$REPO/node_modules/pkg/j.js"
   printf 'log\n' > "$REPO/qa.log"
+  control-agent-server api POST /api/workspaces --expect 200 \
+    --json "{\"workspaces\": [{\"id\": \"$F\", \"name\": \"qa-f14\", \"path\": \"$F\"}, {\"id\": \"$REPO\", \"name\": \"qa-f14-repo\", \"path\": \"$REPO\"}]}"
   CID=$(control-agent-server conversation start --tools file_editor --no-autotitle \
     --prompt 'Use the file_editor tool to create the file qa-f14-agent.txt in the current working directory containing exactly: hi' \
     --wait --until finished --timeout 300 --print-id)
@@ -303,6 +313,95 @@ Preconditions:
   control-agent-server api GET /api/file/download --expect 422
   ```
   The statuses are 404, 400, 400 and 422.
+- **Workspace guard (`F14.workspace-guard`).** Global download and archive
+  of paths outside every root, from outside and from inside a root.
+  ```sh
+  OUT="$AGENT_SERVER_VERIFY_RUN/fixtures/qa-f14-outside"
+  mkdir -p "$OUT" "${F}-sibling"
+  printf 'outside\n' > "$OUT/secret.txt"
+  printf 'sibling\n' > "${F}-sibling/x.txt"
+  for P in /proc/self/environ /etc/passwd "$AGENT_SERVER_VERIFY_RUN/private/config.json" \
+      "$AGENT_SERVER_VERIFY_RUN/private/session_api_key" "$OUT/secret.txt" "$OUT/missing.txt" \
+      "$F/../qa-f14-outside/secret.txt" "${F}-sibling/x.txt"; do
+    control-agent-server api GET /api/file/download --query path="$P" --expect 403 \
+      --check detail eq 'Path is outside the workspace' > /dev/null
+  done
+  control-agent-server api GET /api/file/download --query path=/proc/self/environ --expect 403 \
+    --save F14.workspace-guard/environ
+  ln -sfn "$OUT/secret.txt" "$F/qa-out-link.txt"
+  ln -sfn "$OUT" "$F/qa-out-dir"
+  ln -sfn /proc/self/environ "$F/qa-environ"
+  ln -sfn "$F/v2.txt" "$F/qa-in-link.txt"
+  control-agent-server api GET /api/file/download --query path="$F/qa-out-link.txt" --expect 403 --save F14.workspace-guard/symlink-file
+  control-agent-server api GET /api/file/download --query path="$F/qa-out-dir/secret.txt" --expect 403
+  control-agent-server api GET /api/file/download --query path="$F/qa-environ" --expect 403
+  control-agent-server api GET /api/file/download --query path="$F/qa-in-link.txt" --expect 200 --raw-out "$F/qa-in-link.out"
+  cmp "$F/v2.txt" "$F/qa-in-link.out"
+  control-agent-server api GET /api/file/archive --query path="$OUT" --query format=tar.gz --expect 403 \
+    --check detail eq 'Path is outside the workspace' --save F14.workspace-guard/archive-outside
+  control-agent-server api GET /api/file/archive --query path="$F/qa-out-dir" --query format=tar.gz --expect 403
+  control-agent-server api GET /api/file/archive --query path=/etc --query format=tar.gz --expect 403
+  control-agent-server api GET /api/file/archive --query path="$OUT/missing-dir" --expect 403
+  rm "$F/qa-out-link.txt" "$F/qa-out-dir" "$F/qa-environ" "$F/qa-in-link.txt" "$F/qa-in-link.out"
+  ```
+  Every outside path is 403 `Path is outside the workspace`, including a
+  missing one (no 404 to probe with) and the run's own config and key files;
+  symlinks are resolved before the check, so the three that leave `$F` are
+  403 and the one that stays inside is served byte for byte.
+- **Workspace roots (`F14.workspace-roots`).** Each kind of root, and saving
+  and removing a workspace.
+  ```sh
+  DEF=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["workspace_path"])' "$AGENT_SERVER_VERIFY_RUN/private/config.json")
+  mkdir -p "$DEF"
+  printf 'default\n' > "$DEF/qa-f14-default.txt"
+  control-agent-server api GET /api/file/download --query path="$DEF/qa-f14-default.txt" --expect 200 --save F14.workspace-roots/default
+  control-agent-server api GET /api/file/download --query path="$WS2/qa-f14-root.txt" --expect 404
+  printf 'conv\n' > "$WS2/qa-f14-root.txt"
+  control-agent-server api GET /api/file/download --query path="$WS2/qa-f14-root.txt" --expect 200 --save F14.workspace-roots/conversation
+  rm "$WS2/qa-f14-root.txt"
+  SAVED="$AGENT_SERVER_VERIFY_RUN/fixtures/qa-f14-saved"
+  mkdir -p "$SAVED"
+  printf 'saved\n' > "$SAVED/s.txt"
+  control-agent-server api GET /api/file/download --query path="$SAVED/s.txt" --expect 403
+  control-agent-server api POST /api/workspaces --expect 200 \
+    --json "{\"workspaces\": [{\"id\": \"$SAVED\", \"name\": \"qa-f14-saved\", \"path\": \"$SAVED\"}]}"
+  control-agent-server api GET /api/file/download --query path="$SAVED/s.txt" --expect 200 --save F14.workspace-roots/saved
+  control-agent-server api GET /api/file/archive --query path="$SAVED" --query format=tar.gz --expect 200
+  control-agent-server api DELETE /api/workspaces --query path="$SAVED" --expect 200 --check deleted eq true
+  control-agent-server api GET /api/file/download --query path="$SAVED/s.txt" --expect 403 --save F14.workspace-roots/removed
+  ```
+  The default workspace and the never-run conversation's working directory
+  are readable (inside a root a missing file is the usual 404); a fixture
+  directory is 403 until it is saved, readable and archivable while saved,
+  and 403 again once removed.
+- **Protected paths (`F14.protected-paths`).** Saved workspaces that hold
+  the server's state and `HOME`.
+  ```sh
+  SRV="$AGENT_SERVER_VERIFY_RUN/server"
+  RHOME="$AGENT_SERVER_VERIFY_RUN/home"
+  mkdir -p "$RHOME/.ssh"
+  printf 'key\n' > "$RHOME/.ssh/id_qa"
+  META=$(ls "$SRV"/workspace/conversations/*/meta.json | head -1)
+  control-agent-server api POST /api/workspaces --expect 200 \
+    --json "{\"workspaces\": [{\"id\": \"$SRV\", \"name\": \"qa-srv\", \"path\": \"$SRV\"}, {\"id\": \"$RHOME\", \"name\": \"qa-home\", \"path\": \"$RHOME\"}]}"
+  control-agent-server api GET /api/file/download --query path="$META" --expect 403 \
+    --check detail eq 'Path is not available for download' --save F14.protected-paths/conversation-meta
+  control-agent-server api GET /api/file/download --query path="$RHOME/.ssh/id_qa" --expect 403 \
+    --check detail eq 'Path is not available for download' --save F14.protected-paths/ssh
+  control-agent-server api GET /api/file/download --query path="$RHOME/.openhands/workspaces.json" --expect 403
+  control-agent-server api GET /api/file/download --query path="$RHOME/.gitconfig" --expect 200
+  control-agent-server api GET /api/file/archive --query path="$SRV" --query format=tar.gz --expect 403 \
+    --check detail eq 'Path is not available for download' --save F14.protected-paths/archive
+  control-agent-server api GET /api/file/archive --query path="$RHOME" --query format=tar.gz --expect 403
+  control-agent-server api DELETE /api/workspaces --query path="$SRV" --expect 200
+  control-agent-server api DELETE /api/workspaces --query path="$RHOME" --expect 200
+  rm -r "$RHOME/.ssh"
+  ```
+  With the whole server directory and `HOME` saved as workspaces, a
+  conversation's `meta.json`, `~/.ssh` and `~/.openhands` stay 403
+  `Path is not available for download` while an ordinary `HOME` file is
+  served, and neither directory can be archived because the archive would
+  pack them.
 - **Create directories (`F14.mkdir`).** `mkdir -p`, idempotent, then collisions
   with files.
   ```sh
@@ -869,9 +968,21 @@ Preconditions:
   Python ignores `SIGXFSZ`, so the write fails with `EFBIG` instead of
   killing the server. A body under 1 MB stays in Starlette's in-memory
   spool, so the limit hits the handler's write, not the multipart parser.
-- The global routes accept any absolute path the server user can reach
-  (including `/etc`); only the scoped routes confine paths. Keep fixtures under
-  the run directory or `/tmp/qa-f14-*`.
+- The global download and archive read only inside workspace roots; upload
+  and `create_directory` still write any absolute path. The preconditions save
+  `$F` and `$REPO` as workspaces (`POST /api/workspaces`) so the global
+  recipes can read their fixtures; a new fixture directory outside them needs
+  the same, or it is 403. Roots are computed per request, so a saved or new
+  conversation workspace counts at once, and a removed one stops counting.
+- Outside paths are 403 before the handler looks at the disk, so a missing
+  file outside a root is 403, not 404; inside a root the 404 and 400 apply.
+- The protected list is the server's own state (config file, conversations,
+  bash events, persistence directories), `HOME` credential directories
+  (`.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`, `.docker`, `.netrc`,
+  `.git-credentials`, `.config/gh`, `.config/gcloud`, `.openhands`) and
+  `/proc`, `/sys`, `/dev`. The launcher's `private/` key files are not on it;
+  they are refused only because no root holds them. The filesystem root `/`
+  is never a root, even as a conversation's working directory.
 - Scoped path checks happen in a router dependency: relative and outside paths
   are 422 there, while the same relative path on a global route is 400.
   `home` and `search_subdirs` have no scoped variant.

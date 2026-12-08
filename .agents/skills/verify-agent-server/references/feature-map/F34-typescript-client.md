@@ -191,6 +191,8 @@ Preconditions:
   control-agent-server llm preset deepseek
   F34="$AGENT_SERVER_VERIFY_RUN/fixtures/qa-f34"
   mkdir -p "$F34/work" "$F34/files" "$F34/scoped"
+  control-agent-server api POST /api/workspaces --expect 200 --quiet \
+    --json "{\"workspaces\": [{\"id\": \"$AGENT_SERVER_VERIFY_RUN/fixtures\", \"name\": \"qa-fixtures\", \"path\": \"$AGENT_SERVER_VERIFY_RUN/fixtures\"}]}"
   SCID=$(control-agent-server conversation start --no-run --placeholder-agent --tools none --no-autotitle --workspace "$F34/scoped" \
     --prompt 'qa-f34-scoped: never run' --print-id)
   control-agent-server api GET "/api/conversations/$SCID" --expect 200 --check execution_status eq idle --check workspace.working_dir eq "$F34/scoped"
@@ -1713,6 +1715,12 @@ Preconditions:
   `/server_info` probes and the count but no gated route.
 
 ## Gotchas
+
+- `GET /api/file/download` and `GET /api/file/archive` read only inside
+  workspace roots (F14 `F14.workspace-guard`). The preconditions save the
+  run's `fixtures/` directory as a workspace so downloads and archives of the
+  fixtures and fixture repositories work; without it they are 403
+  `Path is outside the workspace`.
 
 - The package is ESM only. Import `clients/typescript/dist/index.js` (most
   classes) and `dist/clients.js` (`ServerClient`, `FileClient`,
