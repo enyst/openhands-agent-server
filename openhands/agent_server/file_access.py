@@ -197,7 +197,7 @@ def workspace_roots(context: ServerContext) -> tuple[Path, ...]:
         candidates.extend(service.workspace_dirs())
     try:
         saved = context.stores.workspaces.load()
-    except Exception as e:  # A corrupt file must not open everything up.
+    except (OSError, RuntimeError, ValueError) as e:  # Corrupt or unreadable.
         logger.warning("Saved workspaces unreadable for file access: %s", e)
         saved = None
     if saved is not None:

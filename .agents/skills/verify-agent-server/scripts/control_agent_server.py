@@ -315,7 +315,10 @@ def workspace_checks(client: httpx.Client, run: Run) -> list[dict[str, Any]]:
 
 
 def file_checks(client: httpx.Client, run: Run) -> list[dict[str, Any]]:
-    target = run.root / "transfer/a/b/blob.bin"
+    # The server runs in the run directory, so its default workspace is
+    # ``workspace/project`` there; downloads only read inside a workspace.
+    workspace = run.root / "workspace/project"
+    target = workspace / "transfer/a/b/blob.bin"
     params = {"path": str(target)}
     headers = {"X-Session-API-Key": run.session_key}
     results = []
@@ -346,6 +349,200 @@ def file_checks(client: httpx.Client, run: Run) -> list[dict[str, Any]]:
                 and target.read_bytes() == download.content == content,
             }
         )
+    results.extend(workspace_guard_checks(client, run, workspace))
+    return results
+
+
+def _get_file(
+    client: httpx.Client, run: Run, path: Path | str, route: str = "download"
+) -> httpx.Response:
+    params = {"path": str(path)}
+    if route == "archive":
+        params["format"] = "tar.gz"
+    return client.get(
+        f"/api/file/{route}",
+        headers={"X-Session-API-Key": run.session_key},
+        params=params,
+    )
+
+
+def _guard_result(
+    feature: str, step: str, response: httpx.Response, status: int, detail: str | None
+) -> dict[str, Any]:
+    body: Any = None
+    with contextlib.suppress(ValueError):
+        body = response.json()
+    observed = body.get("detail") if isinstance(body, dict) else None
+    return {
+        "feature": feature,
+        "step": step,
+        "status": response.status_code,
+        "detail": observed,
+        "ok": response.status_code == status and (detail is None or observed == detail),
+    }
+
+
+def workspace_guard_checks(
+    client: httpx.Client, run: Run, workspace: Path
+) -> list[dict[str, Any]]:
+    """Download and archive read only inside workspace roots."""
+    outside_detail = "Path is outside the workspace"
+    protected_detail = "Path is not available for download"
+    headers = {"X-Session-API-Key": run.session_key}
+    outside = run.root / "outside"
+    outside.mkdir(exist_ok=True)
+    (outside / "secret.txt").write_text("outside\n")
+    sibling = Path(f"{workspace}-sibling")
+    sibling.mkdir(exist_ok=True)
+    (sibling / "x.txt").write_text("sibling\n")
+    (workspace / "inside.txt").write_text("inside\n")
+    links = {
+        "symlink to an outside file": (
+            workspace / "out-link.txt",
+            outside / "secret.txt",
+        ),
+        "symlink to an outside directory": (workspace / "out-dir", outside),
+        "symlink to /proc/self/environ": (
+            workspace / "environ",
+            Path("/proc/self/environ"),
+        ),
+    }
+    for link, destination in links.values():
+        link.symlink_to(destination)
+    (workspace / "in-link.txt").symlink_to(workspace / "inside.txt")
+
+    results = []
+    refused = {
+        "/proc/self/environ": "/proc/self/environ",
+        "the server config file": run.root / "config.json",
+        "an outside file": outside / "secret.txt",
+        "a missing outside file": outside / "missing.txt",
+        "dot-dot traversal": f"{workspace}/../../outside/secret.txt",
+        "a sibling sharing the prefix": sibling / "x.txt",
+        "symlink to an outside file": workspace / "out-link.txt",
+        "symlink to an outside directory": workspace / "out-dir/secret.txt",
+        "symlink to /proc/self/environ": workspace / "environ",
+    }
+    for step, path in refused.items():
+        results.append(
+            _guard_result(
+                "F14.workspace-guard",
+                f"download {step}",
+                _get_file(client, run, path),
+                403,
+                outside_detail,
+            )
+        )
+    inside = _get_file(client, run, workspace / "in-link.txt")
+    results.append(
+        {
+            "feature": "F14.workspace-guard",
+            "step": "download a symlink that stays inside",
+            "status": inside.status_code,
+            "ok": inside.status_code == 200 and inside.content == b"inside\n",
+        }
+    )
+    for step, path in (
+        ("an outside directory", outside),
+        ("a symlinked outside directory", workspace / "out-dir"),
+        ("/etc", "/etc"),
+    ):
+        results.append(
+            _guard_result(
+                "F14.workspace-guard",
+                f"archive {step}",
+                _get_file(client, run, path, "archive"),
+                403,
+                outside_detail,
+            )
+        )
+
+    # A saved workspace is a root while it is saved.
+    saved = run.root / "saved"
+    saved.mkdir(exist_ok=True)
+    (saved / "s.txt").write_text("saved\n")
+    before = _get_file(client, run, saved / "s.txt")
+    client.post(
+        "/api/workspaces",
+        headers=headers,
+        json={"workspaces": [{"id": str(saved), "name": "saved", "path": str(saved)}]},
+    )
+    during = _get_file(client, run, saved / "s.txt")
+    archived = _get_file(client, run, saved, "archive")
+    client.delete("/api/workspaces", headers=headers, params={"path": str(saved)})
+    after = _get_file(client, run, saved / "s.txt")
+    results.append(
+        {
+            "feature": "F14.workspace-roots",
+            "step": "save, read, archive and remove a workspace",
+            "statuses": [
+                before.status_code,
+                during.status_code,
+                archived.status_code,
+                after.status_code,
+            ],
+            "ok": (before.status_code, during.status_code, archived.status_code)
+            == (403, 200, 200)
+            and during.content == b"saved\n"
+            and after.status_code == 403,
+        }
+    )
+
+    # Inside a root, the server's state and HOME credentials stay protected.
+    home = run.root / "home"
+    (home / ".ssh").mkdir(exist_ok=True)
+    (home / ".ssh/id_qa").write_text("key\n")
+    (home / "plain.txt").write_text("plain\n")
+    state = run.root / "state"
+    state.mkdir(exist_ok=True)
+    (state / "qa-state.json").write_text("{}\n")
+    client.post(
+        "/api/workspaces",
+        headers=headers,
+        json={
+            "workspaces": [
+                {"id": str(home), "name": "home", "path": str(home)},
+                {"id": str(state), "name": "state", "path": str(state)},
+            ]
+        },
+    )
+    try:
+        for step, path in (
+            ("~/.ssh in a saved HOME", home / ".ssh/id_qa"),
+            ("the persistence directory", state / "qa-state.json"),
+        ):
+            results.append(
+                _guard_result(
+                    "F14.protected-paths",
+                    f"download {step}",
+                    _get_file(client, run, path),
+                    403,
+                    protected_detail,
+                )
+            )
+        plain = _get_file(client, run, home / "plain.txt")
+        results.append(
+            {
+                "feature": "F14.protected-paths",
+                "step": "download an ordinary file in a saved HOME",
+                "status": plain.status_code,
+                "ok": plain.status_code == 200 and plain.content == b"plain\n",
+            }
+        )
+        results.append(
+            _guard_result(
+                "F14.protected-paths",
+                "archive a saved HOME that holds ~/.ssh",
+                _get_file(client, run, home, "archive"),
+                403,
+                protected_detail,
+            )
+        )
+    finally:
+        for path in (home, state):
+            client.delete(
+                "/api/workspaces", headers=headers, params={"path": str(path)}
+            )
     return results
 
 

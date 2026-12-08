@@ -32,9 +32,13 @@ from tests.agent_server.conftest import client_context, update_test_context
 
 
 @pytest.fixture
-def client():
-    """Create a test client for the FastAPI app without authentication."""
-    config = Config(session_api_keys=[])  # Disable authentication
+def client(tmp_path):
+    """Create a test client for the FastAPI app without authentication.
+
+    ``tmp_path`` is a file access root, so downloads and archives of the
+    test's files are inside a workspace.
+    """
+    config = Config(session_api_keys=[], file_access_roots=[tmp_path])
     return TestClient(create_app(config), raise_server_exceptions=False)
 
 

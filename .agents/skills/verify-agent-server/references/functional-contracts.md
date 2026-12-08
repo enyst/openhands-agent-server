@@ -16,3 +16,9 @@ These entries retain the upstream feature IDs and wording.
 [Upstream feature map](https://github.com/OpenHands/software-agent-sdk/blob/1647af0ad88c722efc912fd6ff3955c850f28182/.agents/skills/verify-agent-server/references/feature-map/F14-files.md)
 
 - `F14.upload-download`: a multipart upload creates missing parent directories, a download returns byte-identical bytes as an `application/octet-stream` attachment named after the basename, and a second upload to the same path replaces the content.
+
+The next three entries are specific to this repository. The global download and archive routes read only inside a workspace root: the default workspace, the worktree root, every conversation's working directory, every saved workspace, and `file_access_roots` in the config. The filesystem root is never a root. Upload and `create_directory` are unchanged.
+
+- `F14.workspace-guard`: the global download and archive refuse every path outside the workspace roots with 403 `Path is outside the workspace`. This covers `/proc/self/environ`, the server config file, an outside file, a missing outside file (403, not 404), `..` traversal, a sibling directory sharing a root's prefix, and symlinks to an outside file, an outside directory or `/proc/self/environ`. A symlink that stays inside a root is served.
+- `F14.workspace-roots`: a directory outside the roots is 403 until it is saved with `POST /api/workspaces`. While saved, it can be downloaded from and archived. After `DELETE /api/workspaces` it is 403 again.
+- `F14.protected-paths`: inside a root, the server's own state and `HOME` credential directories stay out of reach with 403 `Path is not available for download`. Examples are the persistence directory, the conversations directory, the config file, `~/.ssh` and `~/.openhands`, as well as `/proc`, `/sys` and `/dev`. An ordinary `HOME` file is served. An archive of a directory that holds a protected path is 403.
