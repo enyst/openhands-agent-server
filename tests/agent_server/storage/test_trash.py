@@ -31,6 +31,24 @@ def test_discarding_a_missing_path_is_a_no_op(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_symlink_is_unlinked_not_followed(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "precious").write_text("keep")
+    link = tmp_path / "root" / ".cache"
+    link.parent.mkdir()
+    link.symlink_to(outside, target_is_directory=True)
+    trash = Trash(tmp_path / "root")
+
+    assert trash.discard(link)
+    trash.empty_soon()
+    await trash.drain()
+
+    assert (outside / "precious").read_text() == "keep"
+    assert entries(trash) == []
+
+
+@pytest.mark.asyncio
 async def test_close_abandons_and_a_new_trash_finishes(tmp_path, monkeypatch):
     real_remove = trash_module._remove
     started, release = threading.Event(), threading.Event()

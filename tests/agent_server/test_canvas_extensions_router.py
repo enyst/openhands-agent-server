@@ -334,6 +334,29 @@ def test_bundle_endpoint_serves_entrypoint_with_no_cache_header(
     assert "javascript" in resp.headers["content-type"]
 
 
+def test_bundle_endpoint_rejects_escaping_entrypoint_installed_out_of_band(
+    client: TestClient, tmp_path: Path
+):
+    """Containment must be re-checked at serve time, not just install time.
+
+    Simulates a symlink escape introduced after install (e.g. tampering
+    with the install directory directly) by writing straight into the
+    install store, bypassing install_canvas_extension()'s own validation.
+    """
+    src = write_extension(tmp_path / "src" / "demo-extension", name="demo-extension")
+    install = client.post("/canvas-extensions/install", json={"source": str(src)})
+    install_path = Path(install.json()["install_path"])
+
+    outside = tmp_path / "outside.js"
+    outside.write_text("payload")
+    (install_path / "dist" / "index.js").unlink()
+    (install_path / "dist" / "index.js").symlink_to(outside)
+
+    resp = client.get("/canvas-extensions/installed/demo-extension/bundle")
+
+    assert resp.status_code == 404
+
+
 def test_bundle_endpoint_returns_404_when_entrypoint_file_deleted(
     client: TestClient, tmp_path: Path
 ):
@@ -366,6 +389,29 @@ def test_bundle_endpoint_serves_disabled_extensions_too(
     resp = client.get("/canvas-extensions/installed/demo-extension/bundle")
 
     assert resp.status_code == 200
+
+
+@pytest.mark.parametrize(
+    "bad_name",
+    ["Bad_Name", "a b", "-leading-hyphen", "trailing-hyphen-", "%2e%2e"],
+)
+def test_path_parameter_rejects_invalid_names(client: TestClient, bad_name: str):
+    """The {extension_name} pattern is defense-in-depth against path
+    traversal / injection through the URL itself -- it must reject bad
+    names before any request reaches the service layer, not just rely on
+    ``validate_extension_name`` deeper in the stack.
+    """
+    assert client.get(f"/canvas-extensions/installed/{bad_name}").status_code == 422
+    assert (
+        client.patch(
+            f"/canvas-extensions/installed/{bad_name}", json={"enabled": True}
+        ).status_code
+        == 422
+    )
+    assert client.delete(f"/canvas-extensions/installed/{bad_name}").status_code == 422
+    assert (
+        client.get(f"/canvas-extensions/installed/{bad_name}/bundle").status_code == 422
+    )
 
 
 def test_install_ignores_smuggled_enabled_field(client: TestClient, tmp_path: Path):
@@ -502,6 +548,23 @@ def test_install_reports_missing_manifest_at_resolved_location(
     assert "canvas-extension.json" in install.json()["detail"]
 
 
+def test_install_rejects_repo_path_escaping_the_source(
+    client: TestClient, tmp_path: Path
+):
+    """A traversing Path is rejected rather than resolving outside Source."""
+    repo = tmp_path / "canvas-extensions"
+    write_extension(repo / "demo-extension", name="demo-extension")
+    write_extension(tmp_path / "outside-extension", name="outside-extension")
+
+    install = client.post(
+        "/canvas-extensions/install",
+        json={"source": str(repo), "repo_path": "../outside-extension"},
+    )
+
+    assert install.status_code == 400
+    assert "escapes" in install.json()["detail"]
+
+
 _SVG = '<svg xmlns="http://www.w3.org/2000/svg"/>'
 
 
@@ -544,3 +607,48 @@ def test_icon_endpoint_returns_404_without_declared_icon(
 
     assert "icon" not in got.json()["manifest"]
     assert resp.status_code == 404
+
+
+@pytest.mark.parametrize(
+    "bad_icon", ["../icon.svg", "/etc/icon.svg", "assets/icon.png", "a\\b.svg", 42]
+)
+def test_invalid_icon_is_not_served_and_does_not_hide_extension(
+    client: TestClient, tmp_path: Path, bad_icon: object
+):
+    src = _write_icon_extension(tmp_path / "src" / "demo-extension", bad_icon)
+    install = client.post("/canvas-extensions/install", json={"source": str(src)})
+
+    got = client.get("/canvas-extensions/installed/demo-extension")
+
+    assert install.status_code == 200
+    assert got.json()["manifest"] is not None
+    assert (
+        client.get("/canvas-extensions/installed/demo-extension/icon").status_code
+        == 404
+    )
+
+
+def test_icon_endpoint_returns_404_for_missing_or_escaping_icon(
+    client: TestClient, tmp_path: Path
+):
+    src = _write_icon_extension(tmp_path / "src" / "demo-extension", "assets/icon.svg")
+    install = client.post("/canvas-extensions/install", json={"source": str(src)})
+    icon = Path(install.json()["install_path"]) / "assets" / "icon.svg"
+
+    icon.unlink()
+    assert (
+        client.get("/canvas-extensions/installed/demo-extension/icon").status_code
+        == 404
+    )
+
+    outside = tmp_path / "outside.svg"
+    outside.write_text(_SVG)
+    icon.symlink_to(outside)
+    assert (
+        client.get("/canvas-extensions/installed/demo-extension/icon").status_code
+        == 404
+    )
+    assert (
+        client.get("/canvas-extensions/installed/demo-extension/bundle").status_code
+        == 200
+    )

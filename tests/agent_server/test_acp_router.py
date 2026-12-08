@@ -31,7 +31,7 @@ from tests.agent_server.conftest import (
 )
 
 
-FAKE_SERVER = Path(__file__).parents[1] / "support" / "fake_acp_models_server.py"
+FAKE_SERVER = Path(__file__).parents[1] / "sdk" / "agent" / "fake_acp_models_server.py"
 FAKE_AGENT = {
     "agent_kind": "acp",
     "acp_server": "custom",

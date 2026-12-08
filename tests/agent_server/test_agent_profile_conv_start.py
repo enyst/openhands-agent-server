@@ -57,7 +57,7 @@ from openhands.sdk.skills import Skill
 from openhands.sdk.tool import Tool
 from openhands.sdk.workspace import LocalWorkspace
 from tests.agent_server.conftest import install_test_context
-from tests.support import launch_fakes as fakes
+from tests.sdk.launch import fakes
 
 
 # ---------------------------------------------------------------------------

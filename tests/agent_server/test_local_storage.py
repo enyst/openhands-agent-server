@@ -119,6 +119,21 @@ def test_delete_succeeds_when_the_source_repository_is_gone(client, tmp_path):
     assert client.get(f"/api/conversations/{conversation_id}").status_code == 404
 
 
+def test_a_link_in_place_of_the_worktree_dir_is_not_followed(client, tmp_path):
+    repo = make_repo(tmp_path / "repo")
+    conversation_id, _ = start(client, repo)
+    conversation_dir = tmp_path / "worktrees" / str(conversation_id)
+    subprocess.run(["rm", "-rf", str(conversation_dir)], check=True)
+    precious = tmp_path / "precious"
+    make_repo(precious / "checkout")
+    conversation_dir.symlink_to(precious, target_is_directory=True)
+
+    delete(client, conversation_id)
+
+    assert (precious / "checkout" / "README.md").read_text() == "hi"
+    assert git(precious / "checkout", "status", "--porcelain") == ""
+
+
 def test_deleting_one_conversation_leaves_other_worktrees_alone(client, tmp_path):
     repo = make_repo(tmp_path / "repo")
     users_own = tmp_path / "users-own"

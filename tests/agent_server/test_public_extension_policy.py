@@ -18,7 +18,7 @@ from openhands.sdk.skills.skill import (
     public_catalog_enabled,
     public_skills_enabled,
 )
-from tests.support.marketplace import (
+from tests.sdk.conversation.test_local_conversation_plugins import (
     create_test_marketplace,
     create_test_marketplace_with_standalone_skills,
 )

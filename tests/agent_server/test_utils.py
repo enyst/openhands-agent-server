@@ -20,6 +20,23 @@ def _restore_permissions(path: Path) -> None:
 
 
 @needs_permission_checks
+def test_safe_rmtree_leaves_a_symlink_target_untouched(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "precious").write_text("keep")
+    mode_before = outside.stat().st_mode
+    link = tmp_path / "link"
+    link.symlink_to(outside, target_is_directory=True)
+    try:
+        removed = safe_rmtree(link)
+        assert removed is not link.is_symlink()
+        assert outside.stat().st_mode == mode_before
+    finally:
+        _restore_permissions(outside)
+    assert (outside / "precious").read_text() == "keep"
+
+
+@needs_permission_checks
 def test_safe_rmtree_result_matches_whether_tree_is_gone(tmp_path):
     target = tmp_path / "tree"
     locked = target / "locked"

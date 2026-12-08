@@ -1,6 +1,8 @@
 """Public-key (JWT) authentication of the regular ``/api/*`` routes."""
 
 import base64
+import hashlib
+import hmac
 import json
 import time
 
@@ -159,6 +161,44 @@ def test_token_signed_by_another_key_is_rejected(es384):
     impostor = Issuer(jwk.ECKey.generate_key("P-384"), "ES384", es384.kid)
 
     assert authenticate(config_for(es384), bearer_token=impostor.token()) is None
+
+
+def test_alg_none_is_rejected(es384):
+    now = int(time.time())
+    claims = {
+        "iss": ISSUER,
+        "aud": AUDIENCE,
+        "scope": "api",
+        "nbf": now - 5,
+        "exp": now + 300,
+    }
+
+    def segment(value: dict) -> str:
+
+        raw = json.dumps(value).encode()
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+    token = f"{segment({'alg': 'none', 'kid': es384.kid})}.{segment(claims)}."
+
+    assert authenticate(config_for(es384), bearer_token=token) is None
+
+
+def test_hs256_signed_with_public_key_bytes_is_rejected(es384):
+    now = int(time.time())
+    claims = {
+        "iss": ISSUER,
+        "aud": AUDIENCE,
+        "scope": "api",
+        "nbf": now - 5,
+        "exp": now + 300,
+    }
+    signing_input = f"{_segment({'alg': 'HS256', 'kid': es384.kid})}.{_segment(claims)}"
+    mac = hmac.new(
+        es384.key.as_pem(private=False), signing_input.encode(), hashlib.sha256
+    ).digest()
+    forged = f"{signing_input}.{base64.urlsafe_b64encode(mac).rstrip(b'=').decode()}"
+
+    assert authenticate(config_for(es384), bearer_token=forged) is None
 
 
 def test_garbage_bearer_token_is_rejected(es384):

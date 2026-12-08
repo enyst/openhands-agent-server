@@ -45,7 +45,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parent.parent
-SCAN_ROOT = ROOT / "openhands" / "agent_server"
+SCAN_ROOT = ROOT / "openhands-agent-server" / "openhands" / "agent_server"
 
 STORE_TYPES = frozenset(
     {

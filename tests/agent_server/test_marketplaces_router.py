@@ -256,6 +256,37 @@ async def test_added_marketplace_is_stored_untrusted_and_shares_the_catalog(
     assert DEFAULT in {e["marketplace"] for e in combined["entries"]}
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"name": "a/b"},
+        {"name": ".hidden"},
+        {"name": "has space"},
+        {"name": "x" * 65},
+        {"name": ""},
+        {"source": ""},
+        {"source": "github:", "name": None},
+        {"token_secret": "1starts-with-digit"},
+        {"token_secret": "has-dash"},
+        {"token_secret": "NOT_SET"},
+        {"repo_path": "../up"},
+        {"repo_path": "/abs"},
+    ],
+)
+@pytest.mark.asyncio
+async def test_invalid_additions_are_refused_and_nothing_is_stored(
+    client, tmp_path, server_stores, body
+):
+    request = {"source": str(_repo(tmp_path / "acme", "acme")), "name": "acme", **body}
+    request = {k: v for k, v in request.items() if v is not None}
+
+    response = await client.post("/api/marketplaces", json=request)
+
+    assert response.status_code == 422
+    stored = server_stores.settings.load()
+    assert stored is None or stored.marketplaces == []
+
+
 @pytest.mark.parametrize("name", [DEFAULT, "acme", None])
 @pytest.mark.asyncio
 async def test_names_stay_unique(client, tmp_path, name):
