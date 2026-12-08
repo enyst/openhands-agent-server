@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-AGENT_SERVER = REPO_ROOT / "openhands" / "agent_server"
+AGENT_SERVER = REPO_ROOT / "openhands-agent-server" / "openhands" / "agent_server"
 
 # api.py renders errors: it handles FastAPI's own HTTPException (routing,
 # security dependencies) and builds one to render a domain error.

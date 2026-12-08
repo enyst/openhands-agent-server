@@ -154,6 +154,24 @@ def test_check_invalid_manifest_marks_unvalidated_and_cleans_staging(
     assert _active_version(installed) == "1.0.0"
 
 
+def test_check_escaping_entrypoint_marks_unvalidated_and_cleans_staging(
+    tmp_path: Path, extension_dir: Path, installed: Path
+):
+    outside = tmp_path / "outside.js"
+    outside.write_text("payload")
+    (extension_dir / "escape.js").symlink_to(outside)
+    manifest = json.loads((extension_dir / MANIFEST_FILENAME).read_text())
+    manifest["entrypoint"] = "escape.js"
+    manifest["version"] = "2.0.0"
+    (extension_dir / MANIFEST_FILENAME).write_text(json.dumps(manifest))
+
+    result = check_canvas_extension_update("my-extension", installed_dir=installed)
+
+    assert result is not None
+    assert result.validated is False
+    assert not (installed / ".staging" / "my-extension").exists()
+
+
 def test_check_manifest_name_mismatch_marks_unvalidated(
     extension_dir: Path, installed: Path
 ):
@@ -270,6 +288,23 @@ def test_apply_with_mismatched_resolved_ref_raises(
     assert _active_version(installed) == "1.0.0"
 
 
+def test_apply_rejects_resolved_ref_with_parent_traversal(
+    extension_dir: Path, installed: Path
+):
+    _write_extension(extension_dir, version="2.0.0")
+    check_canvas_extension_update("my-extension", installed_dir=installed)
+
+    with pytest.raises(ValueError, match="Invalid resolved_ref"):
+        apply_canvas_extension_update(
+            "my-extension",
+            resolved_ref="../../../etc",
+            enabled=True,
+            installed_dir=installed,
+        )
+
+    assert _active_version(installed) == "1.0.0"
+
+
 def test_apply_rejects_absolute_resolved_ref(
     extension_dir: Path, installed: Path, tmp_path: Path
 ):
@@ -288,6 +323,13 @@ def test_apply_rejects_absolute_resolved_ref(
         )
 
     assert _active_version(installed) == "1.0.0"
+
+
+def test_staged_path_rejects_traversal_and_absolute_refs(installed_dir: Path):
+    with pytest.raises(ValueError, match="Invalid resolved_ref"):
+        _staged_path(installed_dir, "my-extension", "../escape")
+    with pytest.raises(ValueError, match="Invalid resolved_ref"):
+        _staged_path(installed_dir, "my-extension", "/etc/passwd")
 
 
 def test_staged_path_rejects_empty_string_ref(installed_dir: Path):

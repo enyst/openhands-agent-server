@@ -806,6 +806,26 @@ def test_a_successful_start_returns_the_inner_status_and_releases_its_lease(
     service.refresh_persisted_conversation.assert_awaited_once_with(conversation_id)
 
 
+def test_a_symlinked_conversation_dir_is_rejected(tmp_path, monkeypatch):
+    app, registry = _docker_start_app(tmp_path, monkeypatch)
+    conversation_id = uuid4()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    registry.config.conversations_path.mkdir(parents=True, exist_ok=True)
+    (registry.config.conversations_path / conversation_id.hex).symlink_to(elsewhere)
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/conversations",
+            json={
+                "conversation_id": str(conversation_id),
+                "agent": {"kind": "Agent", "llm": {"model": "test"}},
+            },
+        )
+
+    assert response.status_code == 422
+
+
 def test_a_retried_start_records_the_latest_container_options(tmp_path, monkeypatch):
     app, registry = _docker_start_app(tmp_path, monkeypatch)
     conversation_id = uuid4()

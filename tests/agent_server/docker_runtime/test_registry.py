@@ -1056,6 +1056,27 @@ async def test_prune_is_idempotent_when_cache_is_absent(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_prune_unlinks_symlinked_cache_without_following_it(
+    tmp_path, monkeypatch
+):
+    runtime = registry(tmp_path, monkeypatch)
+    conversation_id, _ = seed_runtime(runtime)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "precious").write_text("keep")
+    cache = cache_dir(runtime, conversation_id)
+    shutil.rmtree(cache)
+    cache.symlink_to(outside, target_is_directory=True)
+
+    await runtime.reclaimer.on_stop(conversation_id)
+    await reclaimed(runtime)
+
+    assert not cache.is_symlink() and not cache.exists()
+    assert (outside / "precious").read_text() == "keep"
+    assert in_trash(runtime) == []
+
+
+@pytest.mark.asyncio
 async def test_startup_prunes_every_runtime_cache(tmp_path, monkeypatch):
     runtime = registry(tmp_path, monkeypatch)
     monkeypatch.setattr(runtime, "cleanup_stale_containers", lambda: None)

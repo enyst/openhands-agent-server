@@ -24,7 +24,7 @@ from openhands.sdk.profiles import OpenHandsAgentProfile
 from openhands.sdk.skills import Skill
 from openhands.sdk.tool.client_tool import ClientToolSpec
 from openhands.sdk.workspace import LocalWorkspace
-from tests.support import launch_fakes as fakes
+from tests.sdk.launch import fakes
 
 
 _RUNTIME_SERVICES = """<RUNTIME_SERVICES>

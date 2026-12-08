@@ -7,7 +7,7 @@ delivered to the client.
 This is a regression test for the issue observed in PR #1829:
 https://github.com/OpenHands/software-agent-sdk/actions/runs/21364607784/job/61492749827?pr=1829#step:7:5709
 
-Run with: python -m pytest tests/cross/test_event_loss_repro.py -v
+Run with: uv run pytest tests/cross/test_event_loss_repro.py -v
 """
 
 import json
@@ -31,6 +31,12 @@ from openhands.workspace.docker.workspace import find_available_tcp_port
 @pytest.fixture
 def server_env_for_repro(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Launch a real FastAPI server for the reproduction test."""
+    import shutil
+
+    cwd_conversations = Path("workspace/conversations")
+    if cwd_conversations.exists():
+        shutil.rmtree(cwd_conversations)
+
     conversations_path = tmp_path / "conversations"
     workspace_path = tmp_path / "workspace"
     conversations_path.mkdir(parents=True, exist_ok=True)
@@ -75,10 +81,12 @@ def server_env_for_repro(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         time.sleep(0.1)
 
     try:
-        yield {"host": base_url, "workspace_path": workspace_path}
+        yield {"host": base_url}
     finally:
         server.should_exit = True
         thread.join(timeout=2)
+        if cwd_conversations.exists():
+            shutil.rmtree(cwd_conversations)
 
 
 def test_event_loss_race_condition_with_ws_delay(
@@ -158,8 +166,7 @@ def test_event_loss_race_condition_with_ws_delay(
     llm = LLM(model="gpt-4o-mini", api_key=SecretStr("test"))
     agent = Agent(llm=llm, tools=[])
     workspace = RemoteWorkspace(
-        host=server_env_for_repro["host"],
-        working_dir=str(server_env_for_repro["workspace_path"]),
+        host=server_env_for_repro["host"], working_dir="/tmp/workspace/project"
     )
     conv: RemoteConversation = Conversation(agent=agent, workspace=workspace)
 

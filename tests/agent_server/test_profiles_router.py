@@ -554,6 +554,18 @@ def test_get_profile_not_found(client):
     assert "not found" in response.json()["detail"].lower()
 
 
+def test_get_profile_invalid_name(client):
+    """GET /api/profiles/{name} rejects invalid profile names."""
+    # Path traversal attempt - may be 404 (decoded and treated as not found)
+    # or 422 (validation error) depending on how the path is parsed
+    response = client.get("/api/profiles/..%2Fetc%2Fpasswd")
+    assert response.status_code in (404, 422)
+
+    # Hidden file attempt
+    response = client.get("/api/profiles/.hidden")
+    assert response.status_code in (400, 404, 422)
+
+
 # ── Save Profile ───────────────────────────────────────────────────────────
 
 
@@ -766,6 +778,19 @@ def test_rename_profile_same_name_missing_returns_404(client):
         json={"new_name": "ghost"},
     )
     assert response.status_code == 404
+
+
+def test_rename_profile_invalid_new_name(client, store):
+    """POST /api/profiles/{name}/rename returns 422 for invalid new_name."""
+    llm = LLM(model="gpt-4o")
+    store.save("valid-name", llm)
+
+    response = client.post(
+        "/api/profiles/valid-name/rename",
+        json={"new_name": "../etc/passwd"},
+    )
+
+    assert response.status_code == 422
 
 
 # ── Profile Name Validation ────────────────────────────────────────────────
@@ -1465,6 +1490,17 @@ def test_list_profiles_shows_active_after_activation(client, store):
     names = {p["name"] for p in body["profiles"]}
     assert "profile-a" in names
     assert "profile-b" in names
+
+
+def test_activate_profile_invalid_name(client):
+    """POST /api/profiles/{name}/activate rejects invalid profile names."""
+    # Path traversal attempt
+    response = client.post("/api/profiles/..%2Fetc%2Fpasswd/activate")
+    assert response.status_code in (404, 422)
+
+    # Hidden file attempt
+    response = client.post("/api/profiles/.hidden/activate")
+    assert response.status_code in (400, 404, 422)
 
 
 # ── Rename Active Profile Tests ───────────────────────────────────────────

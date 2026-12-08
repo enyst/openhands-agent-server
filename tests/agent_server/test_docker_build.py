@@ -594,8 +594,6 @@ def test_all_tags_with_target_suffix():
     assert "ghcr.io/openhands/agent-server:abc1234567890-python-source" in all_tags
 
 
-@pytest.mark.sdk_workspace
-@pytest.mark.usefixtures("sdk_workspace")
 def test_make_build_context_reuses_prebuilt_sdist_without_running_uv_build(
     tmp_path: Path,
 ):
@@ -649,8 +647,6 @@ def test_install_acp_providers_accepts_empty_list():
     assert opts.install_acp_providers == ""
 
 
-@pytest.mark.sdk_workspace
-@pytest.mark.usefixtures("sdk_workspace")
 @pytest.mark.parametrize(
     "install_acp_providers",
     ["claude-code,codex,gemini-cli", "codex", ""],
@@ -708,8 +704,6 @@ def test_build_passes_install_acp_providers_build_arg(
     assert f"INSTALL_ACP_PROVIDERS={install_acp_providers}" in cmd
 
 
-@pytest.mark.sdk_workspace
-@pytest.mark.usefixtures("sdk_workspace")
 @pytest.mark.parametrize(
     "env_value,expected",
     [
@@ -770,8 +764,6 @@ def test_install_capabilities_accepts_empty_list():
     assert opts.install_capabilities == ""
 
 
-@pytest.mark.sdk_workspace
-@pytest.mark.usefixtures("sdk_workspace")
 @pytest.mark.parametrize(
     "install_capabilities",
     ["vscode,browser,docker", "vscode,browser", "docker", ""],
@@ -829,8 +821,6 @@ def test_build_passes_install_capabilities_build_arg(
     assert f"INSTALL_CAPABILITIES={install_capabilities}" in cmd
 
 
-@pytest.mark.sdk_workspace
-@pytest.mark.usefixtures("sdk_workspace")
 @pytest.mark.parametrize(
     "env_value,expected",
     [
@@ -865,8 +855,6 @@ def test_main_resolves_install_capabilities_from_env(
     assert captured["opts"].install_capabilities == expected
 
 
-@pytest.mark.sdk_workspace
-@pytest.mark.usefixtures("sdk_workspace")
 @pytest.mark.parametrize(
     "target,expect_real_context",
     [
@@ -927,8 +915,6 @@ def test_base_image_target_uses_real_build_context(
     assert mock_make_context.called == expect_real_context
 
 
-@pytest.mark.sdk_workspace
-@pytest.mark.usefixtures("sdk_workspace")
 def test_base_image_minimal_stages_acp_install_catalog_without_full_context(
     tmp_path: Path,
 ):
@@ -989,8 +975,6 @@ def test_base_image_minimal_stages_acp_install_catalog_without_full_context(
     )
 
 
-@pytest.mark.sdk_workspace
-@pytest.mark.usefixtures("sdk_workspace")
 def test_build_with_prebuilt_sdist_preserves_tags_and_docker_args(tmp_path: Path):
     from openhands.agent_server.docker.build import (
         BuildOptions,
@@ -1052,8 +1036,6 @@ def test_build_with_prebuilt_sdist_preserves_tags_and_docker_args(tmp_path: Path
         assert tag in cmd
 
 
-@pytest.mark.sdk_workspace
-@pytest.mark.usefixtures("sdk_workspace")
 def test_build_can_reuse_same_prebuilt_sdist_multiple_times(tmp_path: Path):
     from openhands.agent_server.docker.build import (
         BuildOptions,
@@ -1171,8 +1153,6 @@ def test_parse_buildkit_telemetry_cache_export_with_preparing_line():
     assert telemetry.cache_export_seconds == 36.2
 
 
-@pytest.mark.sdk_workspace
-@pytest.mark.usefixtures("sdk_workspace")
 def test_build_with_telemetry_returns_parsed_buildkit_fields(tmp_path: Path):
     from openhands.agent_server.docker.build import (
         BuildOptions,
@@ -1227,8 +1207,6 @@ def test_build_with_telemetry_returns_parsed_buildkit_fields(tmp_path: Path):
     assert result.telemetry.cached_step_count == 1
 
 
-@pytest.mark.sdk_workspace
-@pytest.mark.usefixtures("sdk_workspace")
 def test_build_with_telemetry_preserves_telemetry_on_failure(tmp_path: Path):
     import pytest
 
@@ -1283,8 +1261,6 @@ def test_build_with_telemetry_preserves_telemetry_on_failure(tmp_path: Path):
     assert excinfo.value.telemetry.cache_import_miss_count == 1
 
 
-@pytest.mark.sdk_workspace
-@pytest.mark.usefixtures("sdk_workspace")
 @pytest.mark.parametrize(
     "mode,expect_cache_to,expect_mode_value",
     [

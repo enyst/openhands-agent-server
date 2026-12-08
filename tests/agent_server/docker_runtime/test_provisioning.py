@@ -98,3 +98,18 @@ def test_runtime_creates_a_missing_selected_workspace(tmp_path, monkeypatch):
 
     assert identity.workspace_path == workspace
     assert workspace.is_dir()
+
+
+def test_runtime_mount_rejects_symlink(tmp_path, monkeypatch):
+    runtime_config = config(tmp_path, monkeypatch)
+    runtime_config.workspace_path.mkdir()
+    conversation_id = uuid4()
+    target = tmp_path / "outside"
+    target.mkdir()
+    (runtime_config.workspace_path / conversation_id.hex).symlink_to(
+        target, target_is_directory=True
+    )
+
+    store = RuntimeProvisioningStore(runtime_config)
+    with pytest.raises(ValueError, match="symlink"):
+        store.direct_child(runtime_config.workspace_path, conversation_id.hex)

@@ -507,6 +507,28 @@ class TestStaticFilesServing:
             response = client.get("/static/nonexistent.txt")
             assert response.status_code == 404
 
+    def test_static_files_security_no_directory_traversal(self):
+        """Test that directory traversal attacks are prevented."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            static_dir = Path(temp_dir)
+
+            # Create a file outside the static directory
+            parent_dir = Path(temp_dir).parent
+            secret_file = parent_dir / "secret.txt"
+            secret_file.write_text("Secret content")
+
+            config = Config(static_files_path=static_dir)
+            app = create_app(config)
+            client = TestClient(app)
+
+            # Try directory traversal attack
+            response = client.get("/static/../secret.txt")
+            assert response.status_code == 404
+
+        # Clean up the secret file
+        if secret_file.exists():
+            secret_file.unlink()
+
 
 class TestRootRedirect:
     """Test root endpoint redirect functionality."""

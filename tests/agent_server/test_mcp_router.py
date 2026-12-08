@@ -42,7 +42,7 @@ from tests.agent_server.conftest import FakeMCPTools
 # images (depends on npx, network, etc.), but an in-process FastMCP HTTP server
 # is perfectly portable and exercises the same connect/list-tools code path
 # the endpoint relies on.
-from tests.support.mcp_server import (  # noqa: E402
+from tests.sdk.mcp.test_create_mcp_tool import (  # noqa: E402
     MCPTestServer,
     _find_free_port,
 )

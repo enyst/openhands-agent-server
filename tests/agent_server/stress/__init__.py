@@ -8,8 +8,10 @@ real binary, no real network, no real LLM: everything runs against
 ``ConversationService`` + ``BashEventService`` instances backed by
 ``tmp_path``.
 
-The default marker expression in ``pytest.ini`` deselects stress cases after
-collection, so import-time failures are still visible.
+The suite is excluded from default pytest runs via the ``stress`` marker
+(``addopts = -m 'not stress'`` in pyproject.toml) so it doesn't run on every
+``make test``. Files are still collected, so import-time breakage in a
+stress test surfaces immediately.
 
 POSIX-only by construction: the suite uses ``psutil.num_fds()``, POSIX file
 locks, bash pipelines, and POSIX shell builtins. There are no Windows shims
@@ -38,12 +40,16 @@ Layout
                      docstring names the bug class it catches and any
                      architectural caveats.
 
+Listing and paging 2,000 conversations lives in the verify-agent-server
+feature map as ``F04.search-at-scale``: it drives a real server over REST.
+
 How to run
 ----------
-In the test environment, select the stress marker::
+The suite is a marker-based opt-in. Pass ``-m stress`` to override the
+``-m 'not stress'`` filter set in ``addopts``::
 
-    python -m pytest -m stress
-    python -m pytest -m stress tests/agent_server/stress/test_long_running_command.py
+    uv run pytest -m stress
+    uv run pytest -m stress tests/agent_server/stress/test_long_running_command.py
 
 A bare ``pytest tests/agent_server/stress/`` will collect-then-deselect
 because the addopts filter still applies — pass ``-m stress`` alongside

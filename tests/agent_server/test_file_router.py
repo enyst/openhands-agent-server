@@ -426,6 +426,117 @@ def test_download_trajectory_uses_python_zipfile(client, monkeypatch, tmp_path):
     assert not (conversations_path / f"{conversation_id.hex}.zip").exists()
 
 
+def test_download_trajectory_omits_acp_credential_dir(client, monkeypatch, tmp_path):
+    conversations_path = tmp_path / "conversations"
+    conversation_id = uuid4()
+    conversation_dir = conversations_path / conversation_id.hex
+    acp_dir = conversation_dir / "acp" / "codex"
+    acp_dir.mkdir(parents=True)
+    (conversation_dir / "meta.json").write_text("{}")
+    (conversation_dir / "acp_notes.json").write_text("{}")
+    (acp_dir / "auth.json").write_text('{"refresh_token": "rt-secret-123"}')
+
+    _use_conversations_path(client, conversations_path)
+
+    response = client.get(f"/api/file/download-trajectory/{conversation_id}")
+    assert response.status_code == 200
+
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        names = archive.namelist()
+        blob = b"\n".join(archive.read(n) for n in names if not n.endswith("/"))
+
+    assert f"{conversation_id.hex}/meta.json" in names
+    assert f"{conversation_id.hex}/acp_notes.json" in names
+    assert not any("/acp/" in n or n.endswith("/acp") for n in names)
+    assert b"rt-secret-123" not in blob
+
+
+def test_download_trajectory_redacts_llm_and_condenser_secrets(
+    client, monkeypatch, tmp_path
+):
+    """A downloaded trajectory must never carry LLM/condenser API keys.
+
+    Covers both plaintext keys (no ``OH_SECRET_KEY`` configured) and encrypted
+    Fernet blobs (cipher configured) — neither belongs in a shareable archive.
+    """
+    conversations_path = tmp_path / "conversations"
+    conversation_id = uuid4()
+    conversation_dir = conversations_path / conversation_id.hex
+    events_dir = conversation_dir / "events"
+    events_dir.mkdir(parents=True)
+
+    plaintext_key = "sk-plaintext-main-0123456789"
+    condenser_key = "sk-plaintext-condenser-987654321"
+    encrypted_blob = "gAAAAABencrypted_condenser_blob_value"
+    encrypted_custom_secret = "gAAAAABencrypted_custom_registry_secret"
+
+    # meta.json: plaintext main key + encrypted condenser key
+    meta = {
+        "id": conversation_id.hex,
+        "agent": {
+            "llm": {"model": "gpt-4o", "api_key": plaintext_key},
+            "condenser": {"llm": {"model": "gpt-4o-mini", "api_key": encrypted_blob}},
+        },
+    }
+    (conversation_dir / "meta.json").write_text(json.dumps(meta))
+
+    # base_state.json mirrors the agent config with a plaintext condenser key,
+    # plus a cipher-encrypted custom secret whose field name ("value") is not
+    # in the LLM secret-field list.
+    base_state = {
+        "agent": {
+            "llm": {"model": "gpt-4o", "api_key": plaintext_key},
+            "condenser": {"llm": {"model": "gpt-4o-mini", "api_key": condenser_key}},
+        },
+        "secret_registry": {
+            "secret_sources": {
+                "MY_TOKEN": {"kind": "StaticSecret", "value": encrypted_custom_secret}
+            }
+        },
+    }
+    (conversation_dir / "base_state.json").write_text(json.dumps(base_state))
+
+    # A full_state event (JSONL) embedding the whole agent, plaintext keys
+    event = {
+        "kind": "ConversationStateUpdateEvent",
+        "key": "full_state",
+        "value": {
+            "agent": {
+                "llm": {"model": "gpt-4o", "api_key": plaintext_key},
+                "condenser": {
+                    "llm": {"model": "gpt-4o-mini", "api_key": condenser_key}
+                },
+            }
+        },
+    }
+    (events_dir / "event-00000.json").write_text(json.dumps(event))
+
+    _use_conversations_path(client, conversations_path)
+
+    response = client.get(f"/api/file/download-trajectory/{conversation_id}")
+    assert response.status_code == 200
+
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        blob = b"\n".join(archive.read(name) for name in archive.namelist())
+
+    # No secret material of any kind survives into the archive.
+    for secret in (
+        plaintext_key,
+        condenser_key,
+        encrypted_blob,
+        encrypted_custom_secret,
+    ):
+        assert secret.encode() not in blob
+
+    # The redaction marker is present where keys used to be, and non-secret
+    # content (model names) is preserved.
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        meta_out = json.loads(archive.read(f"{conversation_id.hex}/meta.json"))
+    assert meta_out["agent"]["llm"]["api_key"] == "**********"
+    assert meta_out["agent"]["condenser"]["llm"]["api_key"] == "**********"
+    assert meta_out["agent"]["llm"]["model"] == "gpt-4o"
+
+
 def _trajectory_dir(client, tmp_path):
     """Create a conversation directory served by download-trajectory."""
     conversations_path = tmp_path / "conversations"
@@ -540,6 +651,38 @@ def test_download_trajectory_skips_entries_removed_while_zipping(
     assert not [name for name in names if "gone" in name]
 
 
+def test_download_trajectory_omits_tmp_files(client, monkeypatch, tmp_path):
+    """Files still being written (``*.tmp``) are not archived.
+
+    That covers ``atomic_write_text`` temp files and the conversation lease's
+    ``owner_lease.tmp``. They may be half-written, and their names do not end
+    in ``.json``, so they would also bypass secret redaction.
+    """
+    conversation_id, conversation_dir = _trajectory_dir(client, tmp_path)
+    secret = "sk-in-progress-save-0123456789"
+    (conversation_dir / ".base_state.json.4867ztqe.tmp").write_text(
+        '{"agent": {"llm": {"api_key": "' + secret + '"'
+    )
+    events_dir = conversation_dir / "events"
+    (events_dir / ".event-00001-abc.json.k2_9xq0z.tmp").write_text("{")
+    (conversation_dir / "owner_lease.tmp").write_text('{"owner_instance_id": "')
+
+    response = client.get(f"/api/file/download-trajectory/{conversation_id}")
+
+    assert response.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        names = archive.namelist()
+        blob = b"\n".join(archive.read(name) for name in names)
+    root = conversation_id.hex
+    assert sorted(names) == [
+        f"{root}/",
+        f"{root}/base_state.json",
+        f"{root}/events/",
+        f"{root}/events/event-00000.json",
+    ]
+    assert secret.encode() not in blob
+
+
 def test_download_trajectory_keeps_dotfiles_that_are_not_tmp_files(
     client, monkeypatch, tmp_path
 ):
@@ -555,6 +698,53 @@ def test_download_trajectory_keeps_dotfiles_that_are_not_tmp_files(
     with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
         for name in kept:
             assert archive.read(f"{conversation_id.hex}/{name}") == name.encode()
+
+
+def test_download_trajectory_archives_the_json_bytes_it_checked_for_secrets(
+    client, monkeypatch, tmp_path
+):
+    """A save that lands after a JSON file is read cannot slip in a secret.
+
+    ``base_state.json`` holds no secret when it is read and is replaced right
+    afterwards by a version holding a Fernet token. The archive must contain
+    the content that was read, not the newer file.
+    """
+    conversation_id, conversation_dir = _trajectory_dir(client, tmp_path)
+    base_state = conversation_dir / "base_state.json"
+    first_save = b'{"secret_registry": {"secret_sources": {}}}'
+    base_state.write_bytes(first_save)
+    token = "gAAAAABnewly-saved-fernet-token"
+    replaced = False
+
+    def replace_after_first_read(read):
+        def read_then_save(self, *args, **kwargs):
+            nonlocal replaced
+            content = read(self, *args, **kwargs)
+            if self == base_state and not replaced:
+                replaced = True
+                newer = conversation_dir / ".base_state.json.newsave0.tmp"
+                newer.write_text(
+                    '{"secret_registry": {"secret_sources": '
+                    '{"GITHUB_TOKEN": "' + token + '"}}}'
+                )
+                os.replace(newer, base_state)
+            return content
+
+        return read_then_save
+
+    # Hook both read methods so the test does not depend on which one is used.
+    monkeypatch.setattr(Path, "read_bytes", replace_after_first_read(Path.read_bytes))
+    monkeypatch.setattr(Path, "read_text", replace_after_first_read(Path.read_text))
+
+    response = client.get(f"/api/file/download-trajectory/{conversation_id}")
+
+    assert response.status_code == 200
+    assert replaced
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        archived = archive.read(f"{conversation_id.hex}/base_state.json")
+        blob = b"\n".join(archive.read(name) for name in archive.namelist())
+    assert archived == first_save
+    assert token.encode() not in blob
 
 
 def test_download_trajectory_resolves_dir_from_request_config(
@@ -1509,6 +1699,75 @@ def test_tar_gz_response_includes_repo_metadata_headers(client, tmp_path):
     assert "x-archive-base-commit" not in resp.headers
 
 
+@pytest.mark.parametrize(
+    ("remote_url", "expected_remote"),
+    [
+        pytest.param(
+            "https://user:ghp_secrettoken@github.com/example/repo.git",
+            "https://****@github.com/example/repo.git",
+            id="plain",
+        ),
+        pytest.param(
+            "HTTPS://user:ghp_secrettoken@github.com/example/repo.git",
+            "HTTPS://****@github.com/example/repo.git",
+            id="mixed_case",
+        ),
+        pytest.param(
+            "https://user:ghp_secrettoken@github.com/example/repo.git\nextra",
+            "https://****@github.com/example/repo.git\nextra",
+            id="multiline",
+        ),
+    ],
+)
+def test_archive_redacts_remote_credentials_in_header(
+    client, tmp_path, remote_url, expected_remote
+):
+    _repo_with_remote(tmp_path / "repo", remote_url)
+
+    resp = client.get(
+        "/api/file/archive",
+        params={"path": str(tmp_path / "repo"), "format": "tar.gz"},
+    )
+
+    assert resp.status_code == 200, resp.text
+    remote = resp.headers["x-archive-repo-remote"]
+    assert "ghp_secrettoken" not in remote
+    assert remote == quote(expected_remote, safe="")
+
+
+def test_archive_redacts_remote_query_credentials_in_header(client, tmp_path):
+    _repo_with_remote(
+        tmp_path / "repo",
+        "https://github.com/example/repo.git?access_token=SECRET&depth=1",
+    )
+
+    resp = client.get(
+        "/api/file/archive",
+        params={"path": str(tmp_path / "repo"), "format": "tar.gz"},
+    )
+
+    assert resp.status_code == 200, resp.text
+    remote = unquote(resp.headers["x-archive-repo-remote"])
+    assert "SECRET" not in remote
+    assert "access_token=%3Credacted%3E" in remote
+    assert "depth=1" in remote
+
+
+def test_archive_literal_percent_is_encoded(client, tmp_path):
+    _repo_with_remote(
+        tmp_path / "repo",
+        "https://github.com/example/feature%2Frepo.git",
+    )
+
+    resp = client.get(
+        "/api/file/archive",
+        params={"path": str(tmp_path / "repo"), "format": "tar.gz"},
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert "%252F" in resp.headers["x-archive-repo-remote"]
+
+
 def test_archive_detached_head_reports_detached_branch(client, tmp_path):
     head_sha = _repo_with_remote(
         tmp_path / "repo", "https://github.com/example/repo.git"
@@ -1952,6 +2211,139 @@ def test_tar_gz_default_excludes_drop_dot_git(client, tmp_path):
     assert not any("/.git/" in n or n.endswith("/.git") for n in names)
     assert b"ghs_SECRET" not in resp.content
     assert f"{root.name}/README.md" in names
+
+
+def test_tar_gz_full_capture_still_strips_git_credentials(client, tmp_path):
+    # Even with use_default_excludes=false (a deliberate full capture), the
+    # credential-bearing git internals must never be persisted.
+    root = tmp_path / "project"
+    root.mkdir()
+    _git(["init"], root)
+    (root / "README.md").write_text("# p\n", encoding="utf-8")
+    _git(
+        ["remote", "add", "origin", "https://x-access-token:ghs_SECRET@github.com/o/r"],
+        root,
+    )
+
+    resp = client.get(
+        "/api/file/archive",
+        params={
+            "path": str(root),
+            "format": "tar.gz",
+            "use_default_excludes": "false",
+        },
+    )
+
+    assert resp.status_code == 200, resp.text
+    names = _tar_members(resp.content)
+    # Full capture keeps most of .git (history/objects) for fidelity...
+    assert any("/.git/" in n for n in names)
+    # ...but never the secrets.
+    assert not any(n.endswith("/.git/config") for n in names)
+    assert not any("/.git/logs/" in n for n in names)
+    assert b"ghs_SECRET" not in resp.content
+
+
+def test_tar_gz_strips_credentials_file_and_reflog_with_tokens(client, tmp_path):
+    # Beyond .git/config: a synthetic .git/ carrying a token in .git/credentials
+    # and in a .git/logs/ reflog must never reach the archive bytes, even in a
+    # full capture. Built by hand (not `git init`) so .git/credentials and
+    # .git/logs/ — which git does not write on init — are exercised directly.
+    root = tmp_path / "project"
+    git_dir = root / ".git"
+    (git_dir / "logs").mkdir(parents=True)
+    (root / "README.md").write_text("# p\n", encoding="utf-8")
+    (git_dir / "config").write_text(
+        '[remote "origin"]\n'
+        "\turl = https://x-access-token:ghs_CONFIGTOK@github.com/o/r\n",
+        encoding="utf-8",
+    )
+    (git_dir / "credentials").write_text(
+        "https://x-access-token:ghs_CREDTOK@github.com\n", encoding="utf-8"
+    )
+    (git_dir / "logs" / "HEAD").write_text(
+        "0 1 t <t@t.dev> 0 +0000\tclone: from "
+        "https://x-access-token:ghs_LOGTOK@github.com/o/r\n",
+        encoding="utf-8",
+    )
+    # A non-credential .git internal must survive: proves the credential files
+    # are stripped specifically, not the whole .git tree.
+    (git_dir / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+
+    resp = client.get(
+        "/api/file/archive",
+        params={
+            "path": str(root),
+            "format": "tar.gz",
+            "use_default_excludes": "false",
+        },
+    )
+
+    assert resp.status_code == 200, resp.text
+    names = _tar_members(resp.content)
+    assert not any(n.endswith("/.git/config") for n in names)
+    assert not any(n.endswith("/.git/credentials") for n in names)
+    assert not any("/.git/logs/" in n for n in names)
+    assert any(n.endswith("/.git/HEAD") for n in names)
+    for token in (b"ghs_CONFIGTOK", b"ghs_CREDTOK", b"ghs_LOGTOK"):
+        assert token not in resp.content
+
+
+def test_tar_gz_strips_fetch_head_and_submodule_credentials(client, tmp_path):
+    # enyst review (#3867): the strip must also cover .git/FETCH_HEAD (git writes
+    # the fetched URL — token and all — there) and submodule git dirs under
+    # .git/modules/<name>/, not just the top-level .git/config. Built by hand so
+    # those exact leak surfaces are exercised in a full capture.
+    root = tmp_path / "project"
+    git_dir = root / ".git"
+    sub = git_dir / "modules" / "libfoo"
+    (sub / "logs").mkdir(parents=True)
+    (root / "README.md").write_text("# p\n", encoding="utf-8")
+    (git_dir / "FETCH_HEAD").write_text(
+        "abc\tbranch 'main' of https://x-access-token:ghs_FETCHTOK@github.com/o/r\n",
+        encoding="utf-8",
+    )
+    (sub / "config").write_text(
+        '[remote "origin"]\n'
+        "\turl = https://x-access-token:ghs_SUBCFGTOK@github.com/o/sub\n",
+        encoding="utf-8",
+    )
+    (sub / "FETCH_HEAD").write_text(
+        "def\tbranch 'main' of "
+        "https://x-access-token:ghs_SUBFETCHTOK@github.com/o/sub\n",
+        encoding="utf-8",
+    )
+    (sub / "logs" / "HEAD").write_text(
+        "0 1 t <t@t.dev> 0 +0000\tclone: from "
+        "https://x-access-token:ghs_SUBLOGTOK@github.com/o/sub\n",
+        encoding="utf-8",
+    )
+    # A non-credential .git internal must still survive the strip.
+    (git_dir / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+
+    resp = client.get(
+        "/api/file/archive",
+        params={
+            "path": str(root),
+            "format": "tar.gz",
+            "use_default_excludes": "false",
+        },
+    )
+
+    assert resp.status_code == 200, resp.text
+    names = _tar_members(resp.content)
+    assert not any(n.endswith("/.git/FETCH_HEAD") for n in names)
+    assert not any("/.git/modules/" in n and n.endswith("/config") for n in names)
+    assert not any("/.git/modules/" in n and n.endswith("/FETCH_HEAD") for n in names)
+    assert not any("/.git/modules/libfoo/logs/" in n for n in names)
+    assert any(n.endswith("/.git/HEAD") for n in names)
+    for token in (
+        b"ghs_FETCHTOK",
+        b"ghs_SUBCFGTOK",
+        b"ghs_SUBFETCHTOK",
+        b"ghs_SUBLOGTOK",
+    ):
+        assert token not in resp.content
 
 
 # =============================================================================
