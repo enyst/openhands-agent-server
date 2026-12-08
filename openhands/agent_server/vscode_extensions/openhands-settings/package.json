@@ -1,0 +1,17 @@
+{
+  "name": "openhands-settings",
+  "displayName": "OpenHands Settings",
+  "description": "Auto-configure VSCode settings for OpenHands",
+  "version": "1.0.0",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": ["Other"],
+  "contributes": {
+    "configurationDefaults": {
+      "chat.disableAIFeatures": true
+    }
+  },
+  "activationEvents": ["*"],
+  "main": "./extension.js"
+}
