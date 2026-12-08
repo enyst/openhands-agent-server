@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Install this checkout with the companion packages and test tools from its baseline.
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
+baseline=1647af0ad88c722efc912fd6ff3955c850f28182
+workspace="$root/.test-workspace"
+mkdir -p "$workspace"
+
+if [[ $# -gt 1 ]]; then
+    echo "Usage: scripts/setup-test-env [path-to-software-agent-sdk-checkout]" >&2
+    exit 2
+elif [[ $# -eq 1 ]]; then
+    source_repo=$1
+else
+    source_repo="$workspace/source.git"
+    git init --bare -q "$source_repo"
+    if ! git -C "$source_repo" cat-file -e "$baseline^{commit}" 2>/dev/null; then
+        git -C "$source_repo" fetch --no-tags --depth=1 \
+            https://github.com/OpenHands/software-agent-sdk.git "$baseline"
+    fi
+fi
+
+git -C "$source_repo" archive "$baseline" \
+    .python-version pyproject.toml uv.lock LICENSE README.md MANIFEST.in setup.py \
+    openhands-sdk openhands-tools openhands-workspace | tar -xf - -C "$workspace"
+member="$workspace/openhands-agent-server"
+if [[ ! -e "$member" && ! -L "$member" ]]; then
+    ln -s .. "$member"
+elif [[ ! "$member" -ef "$root" ]]; then
+    echo "Expected $member to point to this checkout." >&2
+    exit 1
+fi
+UV_PROJECT_ENVIRONMENT="$root/.venv" uv sync --frozen --all-packages \
+    --project "$workspace" --python 3.13
