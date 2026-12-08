@@ -10,7 +10,8 @@ from pathlib import Path
 
 
 DOCKERFILE = (
-    Path(__file__).resolve().parents[3] / "openhands/agent_server/docker/Dockerfile"
+    Path(__file__).resolve().parents[3]
+    / "openhands-agent-server/openhands/agent_server/docker/Dockerfile"
 )
 
 

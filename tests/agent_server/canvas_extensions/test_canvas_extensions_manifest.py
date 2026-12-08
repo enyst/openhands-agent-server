@@ -66,6 +66,43 @@ def test_manifest_with_multiple_distinct_pages():
     assert paths == ["/dashboard", "/dashboard/settings"]
 
 
+@pytest.mark.parametrize(
+    "name",
+    ["CamelCase", "", "has_underscore", "../evil", "-leading-hyphen"],
+)
+def test_invalid_name_rejected(name: str):
+    with pytest.raises(ValidationError, match="Invalid extension name"):
+        _manifest(name=name)
+
+
+@pytest.mark.parametrize(
+    "page_id",
+    ["CamelCase", "", "has_underscore", "../evil", "with space"],
+)
+def test_invalid_contribution_id_rejected(page_id: str):
+    with pytest.raises(ValidationError, match="Invalid contribution id"):
+        CanvasExtensionPage(id=page_id, title="Title", path="/valid")
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "dashboard",  # missing leading slash
+        "",  # empty
+        "/",  # root alone — no segment after the slash
+        "/../etc/passwd",  # traversal
+        "//double-slash",  # empty segment
+        "/trailing/",  # trailing slash / empty final segment
+        "/Bad-Case",  # uppercase not allowed
+        "/foo--bar",  # double hyphen: no segment between them
+        "/foo_bar",  # underscore not allowed
+    ],
+)
+def test_invalid_page_path_rejected(path: str):
+    with pytest.raises(ValidationError, match="Invalid page path"):
+        CanvasExtensionPage(id="valid-id", title="Title", path=path)
+
+
 def test_valid_multi_segment_page_path_accepted():
     page = CanvasExtensionPage(
         id="settings", title="Settings", path="/dashboard/settings"
@@ -146,6 +183,38 @@ def test_backend_artifact_accepts_local_or_remote_source():
     assert remote.url.startswith("https://github.com/")
     assert remote.strip_components == 1
     assert "path" in CanvasExtensionBackendArtifact.model_json_schema()["required"]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"sha256": "a" * 64},
+        {
+            "path": "backend/tool.tar.gz",
+            "url": "https://example.com/tool.tar.gz",
+            "sha256": "a" * 64,
+        },
+        {"url": "http://example.com/tool.tar.gz", "sha256": "a" * 64},
+        {"url": "https://user@example.com/tool.tar.gz", "sha256": "a" * 64},
+        {
+            "path": "backend/tool.tar.gz",
+            "sha256": "a" * 64,
+            "strip_components": 1,
+        },
+    ],
+)
+def test_backend_artifact_rejects_unsafe_or_ambiguous_source(payload: dict[str, Any]):
+    with pytest.raises(ValidationError):
+        CanvasExtensionBackendArtifact.model_validate(payload)
+
+
+@pytest.mark.parametrize(
+    "entrypoint",
+    ["", "/absolute/index.js", "../escape/index.js", "nested/../../escape.js"],
+)
+def test_invalid_entrypoint_syntax_rejected(entrypoint: str):
+    with pytest.raises(ValidationError, match="entrypoint"):
+        _manifest(entrypoint=entrypoint)
 
 
 @pytest.mark.parametrize(

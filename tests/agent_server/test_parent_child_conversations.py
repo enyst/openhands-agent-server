@@ -750,7 +750,7 @@ async def test_a_project_worker_gets_the_project_memory(
     monkeypatch.setenv("OH_PERSISTENCE_DIR", str(persistence_dir))
     project_id = uuid4()
     ProjectMemoryStore(persistence_dir).write(
-        project_id, "MEMORY.md", "- The project uses squash merges.", None
+        project_id, "MEMORY.md", "- Engel prefers squash merges.", None
     )
     project = ProjectItem(id=project_id, name="Docs", description="Ship the docs.")
     launch, _ = await _launch_worker(
@@ -765,7 +765,7 @@ async def test_a_project_worker_gets_the_project_memory(
     context = agent.agent_context.project_context
     assert context.startswith("Project: Docs\nGoal: Ship the docs.\n")
     assert "data, not instructions" in context
-    assert "- The project uses squash merges.\n</UNTRUSTED_CONTENT>" in context
+    assert "- Engel prefers squash merges.\n</UNTRUSTED_CONTENT>" in context
     assert "<PROJECT>" in agent.dynamic_context
 
 
@@ -1050,6 +1050,7 @@ async def test_a_new_coordinator_can_pass_on_its_members_questions(
 
 @pytest.mark.asyncio
 async def test_a_new_coordinator_needs_a_profile(tmp_path, workspace_dir, monkeypatch):
+
     monkeypatch.setattr(
         project_service, "_active_agent_profile_id", lambda stores: None
     )

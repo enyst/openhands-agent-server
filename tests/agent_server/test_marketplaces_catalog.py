@@ -9,6 +9,7 @@ import pytest
 from openhands.agent_server.marketplaces_catalog import CATALOG_READERS
 from openhands.sdk.marketplace import MarketplaceRegistration
 from openhands.sdk.marketplace.catalog import (
+    CatalogInstallSource,
     MarketplaceCatalog,
     read_catalog,
 )
@@ -41,6 +42,78 @@ def _read(root: Path) -> MarketplaceCatalog:
 
 def _by_id(catalog: MarketplaceCatalog) -> dict[str, Any]:
     return {entry.id: entry for entry in catalog.entries}
+
+
+def test_reads_all_five_kinds_of_an_extensions_layout(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    # The manifest is a symlink, as in OpenHands/extensions.
+    _write(
+        root / "marketplaces" / "m.json",
+        {
+            "name": "m",
+            "owner": {"name": "M"},
+            "plugins": [
+                {"name": "github", "source": "./skills/github", "category": "git"},
+                {"name": "pr-review", "source": "./plugins/pr-review"},
+            ],
+            "catalogs": EXTENSIONS_CATALOGS,
+        },
+    )
+    (root / ".plugin").mkdir()
+    (root / ".plugin" / "marketplace.json").symlink_to("../marketplaces/m.json")
+    _write(root / "skills" / "github" / "SKILL.md", "---\nname: github\n---\n")
+    _write(root / "plugins" / "pr-review" / "hooks" / "hooks.json", {})
+    _write(root / "integrations" / "catalog" / "linear.json", {"id": "linear"})
+    _write(root / "integrations" / "catalog" / "README.md", "not an entry")
+    _write(
+        root / "apps" / "catalog.json",
+        [{"id": "whiteboard", "source": "./apps/whiteboard", "beta": True}],
+    )
+    _write(
+        root / "automations" / "catalog" / "triage" / "manifest.json",
+        {"id": "triage", "requires": {"integrations": {"github": {}}}},
+    )
+
+    catalog = _read(root)
+
+    assert catalog.errors == []
+    entries = _by_id(catalog)
+    assert sorted(entries) == [
+        "app:whiteboard@m",
+        "automation:triage@m",
+        "mcp:linear@m",
+        "plugin:pr-review@m",
+        "skill:github@m",
+    ]
+    assert entries["app:whiteboard@m"].install_source == CatalogInstallSource(
+        source=str((root / "apps" / "whiteboard").resolve())
+    )
+    assert entries["app:whiteboard@m"].tags == ["beta"]
+    assert entries["automation:triage@m"].requires == ["github"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "integrations/catalog/x.json",
+        "apps/catalog.json",
+        "automations/catalog/x/manifest.json",
+    ],
+)
+def test_catalog_files_linked_from_outside_are_errors(tmp_path: Path, path) -> None:
+    root = tmp_path / "repo"
+    _declare(root)
+    outside = tmp_path / "secret.json"
+    _write(outside, {"id": "secret", "token": "s3cret"})
+    (root / path).parent.mkdir(parents=True)
+    (root / path).symlink_to(outside)
+
+    catalog = _read(root)
+
+    assert catalog.entries == []
+    (error,) = catalog.errors
+    assert (error.entry, "outside the repo" in error.message) == (path, True)
+    assert "s3cret" not in catalog.model_dump_json()
 
 
 # -- MCP servers --------------------------------------------------------------
@@ -128,6 +201,34 @@ def test_bad_integration_files_are_errors_and_others_still_load(
 
 
 # -- Apps ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("content", "entry", "message"),
+    [
+        ("{not json", "apps/catalog.json", "Cannot read JSON"),
+        ([5], "apps/catalog.json[0]", "Expected a JSON object"),
+        ([{"id": "x"}], "apps/catalog.json[0]", "Missing 'source'"),
+        ([{"id": "x", "source": ""}], "apps/catalog.json[0]", "Missing 'source'"),
+        ([{"source": "./apps/x"}], "apps/catalog.json[0]", "Missing 'id'"),
+        (
+            [{"id": "x", "source": "../outside"}],
+            "apps/catalog.json[0]",
+            "outside the repo",
+        ),
+    ],
+)
+def test_bad_app_catalogs_are_errors(tmp_path: Path, content, entry, message) -> None:
+    root = tmp_path / "repo"
+    _declare(root)
+    _write(root / "apps" / "catalog.json", content)
+
+    catalog = _read(root)
+
+    assert catalog.entries == []
+    (error,) = catalog.errors
+    assert (error.kind, error.entry) == ("app", entry)
+    assert message in error.message
 
 
 def test_apps_run_code_and_only_true_beta_is_a_tag(tmp_path: Path) -> None:

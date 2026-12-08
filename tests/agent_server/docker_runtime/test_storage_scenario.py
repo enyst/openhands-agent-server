@@ -1,6 +1,6 @@
 """Storage reclaim against a real Docker daemon and agent-server image.
 
-Requires a Docker daemon and a matching Agent Server image.
+See STORAGE_SCENARIO.md next to this file.
 """
 
 import hashlib
@@ -209,6 +209,45 @@ def test_stop_and_budget_drop_only_what_a_runtime_can_rebuild(server):
         assert _registry(client).get(running) is not None
         assert _snapshot(running_dir) == before
         assert list(_registry(client).reclaimer.trash.dir.iterdir()) == []
+
+
+def test_links_planted_by_the_sandbox_are_removed_not_followed(server, tmp_path):
+    # Paths outside the runtime that a sandbox could guess and point at.
+    outside = tmp_path / "outside"
+    for name in ("npm", "build"):
+        (outside / name).mkdir(parents=True)
+        (outside / name / "precious").write_text("keep")
+    with server(OH_CONVERSATION_STORAGE_DISK_BUDGET="0.01") as client:
+        conversation_id = _start(client)
+        _exec(
+            client,
+            conversation_id,
+            f"""
+            set -e
+            mkdir -p /workspace/precious && echo keep > /workspace/precious/data
+            ln -s {outside}/npm "$HOME/.npm"
+            # Relative: inside the sandbox it dangles, on the host it lands in
+            # the runtime's own workspace.
+            # The server creates ~/.cache at boot; replace it with the link.
+            rm -rf "$HOME/.cache"
+            ln -s ../workspace/precious "$HOME/.cache"
+            cd /workspace && git init -q && echo build/ > .gitignore
+            mkdir build && ln -s {outside}/build build/out
+            """,
+        )
+        home = _home(client, conversation_id)
+        workspace = _workspace(client, conversation_id)
+        assert (home / ".cache" / "data").is_file()  # it does resolve on the host
+
+        _stop(client, conversation_id)
+        _pass(client)
+
+        assert not os.path.lexists(home / ".cache")
+        assert not os.path.lexists(home / ".npm")
+        assert not os.path.lexists(workspace / "build")
+        assert (workspace / "precious" / "data").read_text() == "keep\n"
+        for name in ("npm", "build"):
+            assert (outside / name / "precious").read_text() == "keep"
 
 
 def test_a_caller_supplied_workspace_is_never_shed(server, tmp_path):

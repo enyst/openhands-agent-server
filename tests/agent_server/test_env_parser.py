@@ -43,7 +43,7 @@ from openhands.agent_server.env_parser import (
     to_env,
 )
 from openhands.sdk.security.risk import SecurityRisk
-from tests.support.union_models import Animal, Dog
+from tests.sdk.utils.test_discriminated_union import Animal, Dog
 
 
 class NodeModel(BaseModel):
@@ -1250,7 +1250,7 @@ def test_discriminated_union_full_class_name_imports_and_registers(clean_env):
     parser = DiscriminatedUnionEnvParser(parsers={})
 
     # Set KIND to a full class name (using the test Dog class)
-    os.environ["TEST_KIND"] = "tests.support.union_models.Dog"
+    os.environ["TEST_KIND"] = "tests.sdk.utils.test_discriminated_union.Dog"
     os.environ["TEST_NAME"] = "Fido"
     os.environ["TEST_BARKING"] = "1"
 
@@ -1272,7 +1272,7 @@ def test_discriminated_union_full_class_name_already_registered(clean_env):
     parser = DiscriminatedUnionEnvParser(parsers={"Dog": dog_parser})
 
     # Set KIND to a full class name for the already registered class
-    os.environ["TEST_KIND"] = "tests.support.union_models.Dog"
+    os.environ["TEST_KIND"] = "tests.sdk.utils.test_discriminated_union.Dog"
     os.environ["TEST_NAME"] = "Rex"
     os.environ["TEST_BARKING"] = "0"
 
@@ -1287,7 +1287,7 @@ def test_discriminated_union_full_class_name_different_classes(clean_env):
     parser = DiscriminatedUnionEnvParser(parsers={})
 
     # First, import Dog using full class name
-    os.environ["TEST_KIND"] = "tests.support.union_models.Dog"
+    os.environ["TEST_KIND"] = "tests.sdk.utils.test_discriminated_union.Dog"
     os.environ["TEST_NAME"] = "Fido"
     os.environ["TEST_BARKING"] = "1"
 
@@ -1299,7 +1299,7 @@ def test_discriminated_union_full_class_name_different_classes(clean_env):
     del os.environ["TEST_BARKING"]
 
     # Now import Cat using full class name
-    os.environ["TEST_KIND"] = "tests.support.union_models.Cat"
+    os.environ["TEST_KIND"] = "tests.sdk.utils.test_discriminated_union.Cat"
     os.environ["TEST_NAME"] = "Whiskers"
 
     result = parser.from_env("TEST")
@@ -1324,7 +1324,9 @@ def test_discriminated_union_full_class_name_invalid_class(clean_env):
     """Test that invalid class names raise AttributeError."""
     parser = DiscriminatedUnionEnvParser(parsers={})
 
-    os.environ["TEST_KIND"] = "tests.support.union_models.NonexistentClass"
+    os.environ["TEST_KIND"] = (
+        "tests.sdk.utils.test_discriminated_union.NonexistentClass"
+    )
     os.environ["TEST_NAME"] = "Test"
 
     with pytest.raises(AttributeError):

@@ -964,6 +964,15 @@ def test_rename_conflict(client, store):
     assert "already exists" in response.json()["detail"].lower()
 
 
+def test_rename_invalid_new_name_returns_422(client, store):
+    store.save(OpenHandsAgentProfile(name="valid", llm_profile_ref="x"))
+    response = client.post(
+        "/api/agent-profiles/valid/rename",
+        json={"new_name": "../etc/passwd"},
+    )
+    assert response.status_code == 422
+
+
 def test_rename_preserves_active_pointer(client, store):
     """The id-keyed active pointer survives a rename (id is stable)."""
     store.save(OpenHandsAgentProfile(name="before", llm_profile_ref="x"))

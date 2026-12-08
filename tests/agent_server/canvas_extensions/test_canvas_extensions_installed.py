@@ -258,6 +258,64 @@ def test_install_without_force_raises_when_already_installed(
     assert info.enabled is True
 
 
+def test_install_rejects_manifest_with_escaping_entrypoint(
+    tmp_path: Path, installed_dir: Path
+):
+    outside = tmp_path / "outside.js"
+    outside.write_text("payload")
+
+    malicious = tmp_path / "source" / "evil-extension"
+    malicious.mkdir(parents=True)
+    (malicious / MANIFEST_FILENAME).write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "name": "evil-extension",
+                "display_name": "Evil",
+                "version": "1.0.0",
+                "entrypoint": "escape.js",
+            }
+        )
+    )
+    (malicious / "escape.js").symlink_to(outside)
+
+    with pytest.raises(ValueError, match="resolves outside"):
+        install_canvas_extension(str(malicious), installed_dir=installed_dir)
+
+    # Rejected before anything was tracked or copied.
+    assert not (installed_dir / "evil-extension").exists()
+    assert list_installed_canvas_extensions(installed_dir=installed_dir) == []
+
+
+def test_discovery_skips_directory_with_escaping_entrypoint(
+    tmp_path: Path, installed_dir: Path
+):
+    installed_dir.mkdir(parents=True)
+    outside = tmp_path / "outside.js"
+    outside.write_text("payload")
+
+    manual = installed_dir / "evil-extension"
+    manual.mkdir(parents=True)
+    (manual / MANIFEST_FILENAME).write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "name": "evil-extension",
+                "display_name": "Evil",
+                "version": "1.0.0",
+                "entrypoint": "escape.js",
+            }
+        )
+    )
+    (manual / "escape.js").symlink_to(outside)
+
+    discovered = list_installed_canvas_extensions(installed_dir=installed_dir)
+
+    assert discovered == []
+    on_disk = InstallationMetadata.load_from_dir(installed_dir)
+    assert "evil-extension" not in on_disk.extensions
+
+
 @pytest.mark.parametrize(
     "drop_field,name_override",
     [

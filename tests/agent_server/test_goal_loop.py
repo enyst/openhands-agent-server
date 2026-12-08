@@ -27,7 +27,7 @@ from openhands.sdk.testing import TestLLM
 from openhands.sdk.tool import Tool
 from openhands.sdk.workspace import LocalWorkspace
 from openhands.tools.ask_user import AskUserTool
-from tests.support.ask_user import QUESTION
+from tests.tools.ask_user.test_ask_user import QUESTION
 
 
 def _scripted(*texts: str, usage_id: str) -> TestLLM:

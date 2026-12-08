@@ -755,6 +755,64 @@ async def test_upload_list_download_delete_artifact(client, persistence_dir):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "name",
+    [".hidden", "../escape", "a/b.txt", "", "notes.md\n", "trailing.", "NUL.txt"],
+)
+async def test_upload_refuses_unsafe_names(client, name):
+    project = (await client.post("/api/projects", json={"name": "P"})).json()
+
+    response = await client.post(
+        f"/api/projects/{project['id']}/artifacts",
+        files={"file": ("ok.txt", b"x")},
+        data={"name": name} if name else {"name": ".."},
+    )
+
+    assert response.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_save_from_member_workspace(client, service, tmp_path):
+    project = (await client.post("/api/projects", json={"name": "P"})).json()
+    member = await _start(service, tmp_path, tags={"project": project["id"]})
+    outsider = await _start(service, tmp_path)
+    workspace = tmp_path / "workspace"
+    (workspace / "out").mkdir()
+    (workspace / "out" / "report.md").write_text("done")
+    secret = tmp_path / "secret.txt"
+    secret.write_text("nope")
+    (workspace / "link.txt").symlink_to(secret)
+    url = f"/api/projects/{project['id']}/artifacts/from-conversation"
+
+    saved = await client.post(
+        url, json={"conversation_id": member.hex, "path": "out/report.md"}
+    )
+    escaped = await client.post(
+        url, json={"conversation_id": member.hex, "path": "../secret.txt"}
+    )
+    via_link = await client.post(
+        url, json={"conversation_id": member.hex, "path": "link.txt"}
+    )
+    not_member = await client.post(
+        url, json={"conversation_id": outsider.hex, "path": "out/report.md"}
+    )
+
+    assert saved.status_code == 201
+    assert saved.json()["source"] == "agent"
+    assert saved.json()["conversation_id"] == member.hex
+    assert escaped.status_code == 400
+    assert via_link.status_code == 400
+    assert not_member.status_code == 404
+    names = [
+        a["name"]
+        for a in (await client.get(f"/api/projects/{project['id']}/artifacts")).json()[
+            "artifacts"
+        ]
+    ]
+    assert names == ["report.md"]
+
+
+@pytest.mark.asyncio
 async def test_deleting_a_project_deletes_its_artifacts(client, persistence_dir):
     project = (await client.post("/api/projects", json={"name": "P"})).json()
     await client.post(
@@ -1067,13 +1125,13 @@ async def test_memory_write_read_list_and_delete(client, persistence_dir):
     assert (await client.get(f"{base}/MEMORY.md")).status_code == 404
 
     index = await client.put(
-        f"{base}/MEMORY.md", json={"content": "- The project uses squash merges.\n"}
+        f"{base}/MEMORY.md", json={"content": "- Engel prefers squash merges.\n"}
     )
     topic = await client.put(f"{base}/deploy.md", json={"content": "Use staging."})
     assert index.status_code == topic.status_code == 200
 
     read = (await client.get(f"{base}/MEMORY.md")).json()
-    assert read["content"] == "- The project uses squash merges.\n"
+    assert read["content"] == "- Engel prefers squash merges.\n"
     assert read["revision"] == index.json()["revision"]
     assert [f["name"] for f in (await client.get(base)).json()["files"]] == [
         "MEMORY.md",
@@ -1850,7 +1908,7 @@ async def test_with_projects_off_a_patch_sets_and_clears_the_project_keys(
 
 @pytest.mark.asyncio
 async def test_the_recipient_sees_the_senders_id(client, service, tmp_path):
-    """A client may show the sender's mention as its title alone, but
+    """Engel: a client may show the sender's mention as its title alone, but
     the stored message, which is what the recipient's model reads, carries the
     sender's id."""
     sender = await _start(service, tmp_path, title="Reply with OK")

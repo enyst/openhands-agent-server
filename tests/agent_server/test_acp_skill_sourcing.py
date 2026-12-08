@@ -224,6 +224,18 @@ def test_acp_skills_are_listed_by_path_for_every_provider(
     assert "invoke_skill" not in suffix
 
 
+def test_skill_names_cannot_escape_the_skills_directory(tmp_path: Path) -> None:
+    project = _workspace(tmp_path)
+    agent = _acp_agent(
+        skills=[Skill(name="../evil", content="x", is_agentskills_format=True)]
+    )
+    _installed_suffix(agent, project)
+
+    written = [p for p in project.rglob("SKILL.md") if "evil" in str(p)]
+    assert written
+    assert all(_skills_dir(project) in p.parents for p in written)
+
+
 def test_skills_hidden_from_the_model_are_not_written_or_listed(tmp_path: Path) -> None:
     project = _workspace(tmp_path)
     agent = _acp_agent(
