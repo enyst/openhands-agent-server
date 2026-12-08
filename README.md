@@ -16,6 +16,18 @@ uv sync --frozen --all-packages
 uv run --no-sync python -m openhands.agent_server --host 127.0.0.1
 ```
 
-To test edits from this repository, apply the changed files under `openhands-agent-server/` in that checkout and run `uv run --no-sync pytest tests/agent_server` from its root. The upstream Docker and PyInstaller builds also use the sibling `openhands-workspace` package and the monorepo layout. A standalone build would need its own dependency pins and build inputs.
+## Test this checkout
+
+From the repository root, install the pinned test environment with Git and uv. The setup script installs this checkout as the server alongside the SDK, Tools and Workspace packages from the baseline above. It keeps the upstream lockfile and companion sources under `.test-workspace/` for the editable installs.
+
+```sh
+scripts/setup-test-env
+.venv/bin/python -m pytest --collect-only -q
+.agents/skills/verify-agent-server/scripts/control-agent-server smoke
+```
+
+The test guide covers running a credential-free selection, using a local SDK checkout for setup, and opting into Docker, stress and packaging tests. The verification skill exercises a real loopback server and cleans up its temporary state. [Test guide](tests/README.md) · [Verification skill](.agents/skills/verify-agent-server/SKILL.md)
+
+The upstream Docker and PyInstaller builds still depend on the monorepo layout and its build inputs.
 
 The source is distributed under the [upstream MIT license](LICENSE).
