@@ -766,6 +766,13 @@ class ConversationService:
         state = self._load_persisted_state_sync(conversation_id)
         return state.agent if state is not None else None
 
+    def workspace_dirs(self) -> list[str]:
+        """The working directory of every conversation this service knows."""
+        return [
+            str(record.stored.workspace.working_dir)
+            for record in list(self._conversation_records.values())
+        ]
+
     def _children_index(self) -> dict[UUID, list[UUID]]:
         """Reverse map parent_id -> child ids; rebuilt per call because the
         catalog is mutated from several places and a cache could go stale."""

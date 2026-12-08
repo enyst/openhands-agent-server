@@ -35,7 +35,9 @@ from openhands.agent_server._secret_redaction import (
 )
 from openhands.agent_server.config import Config
 from openhands.agent_server.dependencies import get_config
+from openhands.agent_server.file_access import FileAccessPolicy, file_access_policy
 from openhands.agent_server.models import FileUploadResult, Success
+from openhands.agent_server.server_context import ServerContext, get_server_context
 from openhands.agent_server.server_details_router import update_last_execution_time
 from openhands.sdk.errors import (
     DomainError,
@@ -135,26 +137,47 @@ async def _upload_file(path: str, file: UploadFile) -> FileUploadResult:
         raise OperationFailed(f"Failed to upload file: {str(e)}")
 
 
-def _download_file(path: str) -> FileResponse:
+class _OpenFileResponse(FileResponse):
+    """Serve a file opened (and checked) before the response was built.
+
+    On Linux the body is read through ``/proc/self/fd/<fd>``, the very file
+    that was checked, so replacing the path afterwards changes nothing. The
+    descriptor is closed once the response has been sent.
+    """
+
+    def __init__(self, fd: int, path: Path, **kwargs: Any) -> None:
+        proc_path = Path(f"/proc/self/fd/{fd}")
+        super().__init__(
+            path=proc_path if proc_path.exists() else path,
+            filename=path.name,
+            stat_result=os.fstat(fd),
+            **kwargs,
+        )
+        self._fd: int | None = fd
+
+    def _close(self) -> None:
+        fd, self._fd = self._fd, None
+        if fd is not None:
+            with contextlib.suppress(OSError):
+                os.close(fd)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._close()
+
+    def __del__(self) -> None:
+        self._close()
+
+
+def _download_file(path: str, policy: FileAccessPolicy) -> FileResponse:
     """Internal helper to download a file from the workspace."""
     update_last_execution_time()
     logger.info(f"Downloading file: {path}")
     try:
-        target_path = Path(path)
-        if not target_path.is_absolute():
-            raise Invalid("Path must be absolute")
-
-        if not target_path.exists():
-            raise NotFound("File not found")
-
-        if not target_path.is_file():
-            raise Invalid("Path is not a file")
-
-        return FileResponse(
-            path=target_path,
-            filename=target_path.name,
-            media_type="application/octet-stream",
-        )
+        fd, resolved = policy.open_file(Path(path))
+        return _OpenFileResponse(fd, resolved, media_type="application/octet-stream")
 
     except DomainError:
         raise
@@ -784,10 +807,20 @@ async def upload_file_query(
     "/download", responses=_FILE_DOWNLOAD_RESPONSES, response_class=FileResponse
 )
 def download_file_query(
-    path: Annotated[str, Query(description="Absolute file path")],
+    path: Annotated[
+        str,
+        Query(
+            description=(
+                "Absolute file path inside a workspace: the default workspace, "
+                "a conversation's working directory, a saved workspace or a "
+                "configured file access root. Other paths are 403."
+            )
+        ),
+    ],
+    context: ServerContext = Depends(get_server_context),
 ) -> FileResponse:
     """Download a file from the workspace using query parameter (preferred method)."""
-    return _download_file(path)
+    return _download_file(path, file_access_policy(context))
 
 
 @file_router.post("/create_directory")
@@ -1031,7 +1064,9 @@ async def archive_directory(
         str,
         Query(
             description=(
-                "Absolute path of the directory to archive. If it is not a git "
+                "Absolute path of the directory to archive, inside a workspace "
+                "(the roots GET /api/file/download accepts; other paths are "
+                "403). If it is not a git "
                 "repository but holds exactly one git repository (up to three "
                 "levels down), that repository is archived instead, for both "
                 "formats; pass the repository itself, or a directory holding "
@@ -1089,20 +1124,23 @@ async def archive_directory(
             )
         ),
     ] = None,
+    context: ServerContext = Depends(get_server_context),
 ) -> FileResponse:
     """Archive a workspace directory for persistence before runtime deletion.
 
-    Produces a downloadable archive of ``path``. Symlinks are never followed
-    out of the requested directory, so the archive cannot include files from
-    outside it. The temporary archive is created outside ``path`` and removed
-    after the response is sent.
+    Produces a downloadable archive of ``path``, which must be inside a
+    workspace (the roots ``GET /api/file/download`` accepts) and must not
+    contain the server's own state or a credential directory; otherwise 403.
+    Symlinks are never followed out of the requested directory, so the archive
+    cannot include files from outside it. The temporary archive is created
+    outside ``path`` and removed after the response is sent.
     """
     update_last_execution_time()
 
-    target = Path(path)
-    if not target.is_absolute():
-        raise Invalid("Path must be absolute")
+    policy = await asyncio.to_thread(file_access_policy, context)
+    target = await asyncio.to_thread(policy.check, Path(path))
     target = await asyncio.to_thread(_existing_directory, target)
+    policy.check_directory_tree(target)
     if base_ref is not None and base_ref.startswith("-"):
         raise Invalid("base_ref must not start with '-'")
 

@@ -324,6 +324,16 @@ class Config(BaseModel):
             "worktree=True."
         ),
     )
+    file_access_roots: list[Path] = Field(
+        default_factory=list,
+        description=(
+            "Extra directories that GET /api/file/download and GET "
+            "/api/file/archive may read, besides workspace_path, "
+            "conversation_worktree_root, every conversation's working "
+            "directory and the saved workspaces. Paths outside these roots "
+            "are refused with 403."
+        ),
+    )
     bash_events_dir: Path = Field(
         default=Path("workspace/bash_events"),
         description=(
