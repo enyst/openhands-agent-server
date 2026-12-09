@@ -1672,6 +1672,7 @@ def ws_session(
     sink: Callable[[dict[str, Any]], None],
     extra_headers: dict[str, str] | None = None,
     explicit_key: str | None = None,
+    token_ttl: int = 300,
 ) -> dict[str, Any]:
     params = dict(query)
     headers: dict[str, str] = dict(extra_headers or {})
@@ -1695,7 +1696,7 @@ def ws_session(
         mode = {"jwt-read-header": "jwt-read", "jwt-read-frame": "jwt-read"}.get(
             auth, "jwt" if auth in ("jwt-header", "jwt-frame") else "jwt-expired"
         )
-        token = mint_jwt(run, mode)[0]
+        token = mint_jwt(run, mode, ttl=token_ttl)[0]
         if auth.endswith("-header"):
             headers["Authorization"] = f"Bearer {token}"
             token = None
@@ -1807,6 +1808,7 @@ def cmd_ws_listen(args: argparse.Namespace) -> dict[str, Any]:
             sink=sink,
             extra_headers=parse_headers(args.header),
             explicit_key=args.key,
+            token_ttl=args.token_ttl,
         )
         sink(
             {
@@ -5997,6 +5999,12 @@ jwt-bad-header|jwt-bad-frame (expired).""",
         default="first-frame",
     )
     wl.add_argument("--query", "-q", action="append", metavar="K=V")
+    wl.add_argument(
+        "--token-ttl",
+        type=int,
+        default=300,
+        help="with a jwt-* --auth: seconds until the signed token expires",
+    )
     wl.add_argument(
         "--header",
         action="append",

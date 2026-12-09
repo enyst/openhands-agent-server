@@ -43,6 +43,7 @@ from openhands.agent_server.sockets import (
     _close_subscribed_websocket,
     _is_auth_control_message,
     _is_websocket_connected,
+    _receive_json_until_expiry,
     _safe_close_websocket,
 )
 from openhands.sdk import Event, Message
@@ -558,7 +559,9 @@ async def _inbound_loop(
     closed_waiter = asyncio.ensure_future(writer.closed_event.wait())
     try:
         while True:
-            receiver = asyncio.ensure_future(websocket.receive_json())
+            receiver = asyncio.ensure_future(
+                _receive_json_until_expiry(websocket, principal)
+            )
             done, _ = await asyncio.wait(
                 {receiver, closed_waiter}, return_when=asyncio.FIRST_COMPLETED
             )

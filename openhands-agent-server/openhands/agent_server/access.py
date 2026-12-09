@@ -50,10 +50,6 @@ _RUNTIME: Final = "/api/conversations/{runtime_conversation_id}"
 READ_ROUTES: Final[frozenset[tuple[str, str]]] = frozenset(
     {
         ("POST", "/api/conversations/{conversation_id}/events/batch"),
-        ("POST", "/api/skills"),
-        ("POST", "/api/plugins"),
-        ("POST", "/api/sub-agents"),
-        ("POST", "/api/hooks"),
         # The workspace cookie keeps the role of the caller that minted it.
         ("POST", "/api/auth/workspace-session"),
         ("DELETE", "/api/auth/workspace-session"),

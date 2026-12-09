@@ -17,6 +17,7 @@ authentication.  Three auth methods are supported (highest to lowest precedence)
 import asyncio
 import json
 import logging
+import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Annotated, Literal
@@ -343,7 +344,7 @@ async def events_socket(
         # Listen for messages over the socket
         while True:
             try:
-                data = await websocket.receive_json()
+                data = await _receive_json_until_expiry(websocket, principal)
                 if _is_auth_control_message(data):
                     logger.debug(
                         "ignoring redundant auth control frame: %s",
@@ -446,7 +447,7 @@ async def bash_events_socket(
         while True:
             try:
                 # Keep the connection alive and handle any incoming messages
-                data = await websocket.receive_json()
+                data = await _receive_json_until_expiry(websocket, principal)
                 if _is_auth_control_message(data):
                     continue
                 logger.info("Received bash request")
@@ -494,6 +495,20 @@ async def _send_event(event: Event, websocket: WebSocket):
         logger.debug("error_sending_event_disconnected: %r (%s)", event, e)
     except Exception:
         logger.exception("error_sending_event: %r", event, stack_info=True)
+
+
+async def _receive_json_until_expiry(websocket: WebSocket, principal: Principal):
+    """The client's next frame. A token's socket is closed (4001) when the
+    token lapses, idle or not, so a removed or demoted member reconnects with
+    a fresh token instead of keeping an old role."""
+    if principal.expires_at is None:
+        return await websocket.receive_json()
+    remaining = max(principal.expires_at - time.time(), 0)
+    try:
+        return await asyncio.wait_for(websocket.receive_json(), timeout=remaining)
+    except TimeoutError:
+        await _safe_close_websocket(websocket, code=4001, reason="Token expired")
+        raise WebSocketDisconnect(code=4001, reason="Token expired")
 
 
 def _is_auth_control_message(data: object) -> bool:

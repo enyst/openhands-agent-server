@@ -2,6 +2,7 @@
 that writes, and every write that passes is logged."""
 
 import json
+import time
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
@@ -9,6 +10,7 @@ from uuid import uuid4
 import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from openhands.agent_server import access
 from openhands.agent_server.access import route_role
@@ -17,7 +19,16 @@ from openhands.agent_server.auth import Role, authenticate
 from openhands.agent_server.bash_service import BashEventService
 from openhands.agent_server.config import Config
 from openhands.agent_server.dependencies import get_server_bash_event_service
-from tests.agent_server.conftest import Issuer, bearer, config_for
+from tests.agent_server.conftest import Issuer, bearer
+
+
+def member_config(issuer: Issuer, **overrides) -> Config:
+    """A server whose issuer may sign write and read member tokens."""
+    return Config(
+        session_api_keys=[],
+        auth_public_keys=[issuer.public_key_config(scopes=["api", "api:read"])],
+        **overrides,
+    )
 
 
 READER_ROUTES = Path(__file__).with_name("reader_routes.txt")
@@ -28,7 +39,7 @@ CID = "6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f"
 def make_client(es384: Issuer):
     def _make(**overrides) -> TestClient:
         return TestClient(
-            create_app(config_for(es384, **overrides)), raise_server_exceptions=False
+            create_app(member_config(es384, **overrides)), raise_server_exceptions=False
         )
 
     return _make
@@ -66,7 +77,7 @@ def test_reader_routes_match_the_reviewed_list():
 
 
 def test_read_token_is_refused_where_the_caller_does_not_check_roles(es384):
-    config = config_for(es384)
+    config = member_config(es384)
     token = es384.token(scope="api:read")
 
     assert authenticate(config, bearer_token=token) is None
@@ -77,7 +88,7 @@ def test_read_token_is_refused_where_the_caller_does_not_check_roles(es384):
 def test_token_with_both_scopes_writes(es384):
     token = es384.token(scope="api:read api")
 
-    principal = authenticate(config_for(es384), bearer_token=token, allow_read=True)
+    principal = authenticate(member_config(es384), bearer_token=token, allow_read=True)
 
     assert principal is not None and principal.role is Role.WRITE
 
@@ -89,9 +100,18 @@ def test_reader_reads(make_client, reader):
 
 
 def test_reader_may_post_a_query(make_client, reader):
-    response = make_client().post("/api/skills", headers=reader, json={})
+    response = make_client().post(
+        f"/api/conversations/{CID}/events/batch", headers=reader, json=[]
+    )
 
     assert response.status_code not in (401, 403)
+
+
+def test_default_issuer_key_admits_no_readers(es384):
+    legacy = Config(session_api_keys=[], auth_public_keys=[es384.public_key_config()])
+    token = es384.token(scope="api:read")
+
+    assert authenticate(legacy, bearer_token=token, allow_read=True) is None
 
 
 @pytest.mark.parametrize(
@@ -110,6 +130,11 @@ def test_reader_may_post_a_query(make_client, reader):
         ("GET", "/api/llm/subscription/openai/status"),
         ("POST", "/app-backends/notes/session"),
         ("GET", "/api/mcp/oauth/status/job-1"),
+        # Caller-chosen project dirs, org repos and marketplaces.
+        ("POST", "/api/skills"),
+        ("POST", "/api/plugins"),
+        ("POST", "/api/sub-agents"),
+        ("POST", "/api/hooks"),
     ],
 )
 def test_reader_cannot_write(make_client, reader, method, path):
@@ -161,7 +186,7 @@ def test_write_that_cannot_be_logged_is_refused(make_client, reader, writer, tmp
 
 
 def _bash_client(es384: Issuer, **overrides) -> tuple[TestClient, MagicMock]:
-    app = create_app(config_for(es384, **overrides))
+    app = create_app(member_config(es384, **overrides))
     bash_service = MagicMock(spec=BashEventService)
     bash_service.subscribe_to_events = AsyncMock(return_value=uuid4())
     bash_service.unsubscribe_from_events = AsyncMock(return_value=True)
@@ -201,7 +226,7 @@ def test_docker_runtime_routes_need_write(es384, reader):
     """Docker runtimes are not classified for readers: every route into one
     needs write access, even a GET."""
     app = create_app(
-        config_for(es384, secret_key="x" * 32, conversation_runtime="docker")
+        member_config(es384, secret_key="x" * 32, conversation_runtime="docker")
     )
     client = TestClient(app, raise_server_exceptions=False)
 
@@ -248,3 +273,14 @@ def test_reader_gets_diffs_only_inside_the_serving_root(
     assert inside.status_code == 200, inside.text
     assert refused.status_code == 403, refused.text
     assert by_writer.status_code == 200, by_writer.text
+
+
+def test_token_socket_closes_when_the_token_expires(es384):
+    client, _ = _bash_client(es384)
+    token = es384.token(scope="api:read", exp=int(time.time()) + 2)
+
+    with client.websocket_connect("/sockets/bash-events", headers=bearer(token)) as ws:
+        with pytest.raises(WebSocketDisconnect) as closed:
+            ws.receive_json()
+
+    assert closed.value.code == 4001
