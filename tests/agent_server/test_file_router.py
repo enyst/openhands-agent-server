@@ -1451,9 +1451,8 @@ def test_archive_cleans_up_temp_file(client, tmp_path):
     resp = client.get("/api/file/archive", params={"path": str(repo)})
 
     assert resp.status_code == 200
-    # The scratch archive is built on the workspace volume (the target's parent)
-    # rather than the system temp dir, and the BackgroundTask unlinks it once the
-    # response is fully sent — so nothing is left behind next to the repo.
+    # Both the archive and its private Git index leave no residue on the
+    # workspace volume after the response.
     leftovers = [p for p in repo.parent.iterdir() if p.name != "repo"]
     assert leftovers == []
 
@@ -1876,6 +1875,36 @@ def test_archive_non_ascii_branch_is_percent_encoded_not_dropped(client, tmp_pat
 def _tar_members(content: bytes) -> list[str]:
     with tarfile.open(fileobj=io.BytesIO(content), mode="r:gz") as tar:
         return tar.getnames()
+
+
+def test_archive_rechecks_selected_repository(client, workspace, tmp_path, monkeypatch):
+    unselected = tmp_path / "other-project"
+    unselected.mkdir()
+    (unselected / "notes.txt").write_text("another project")
+    monkeypatch.setattr(
+        file_router_module, "_resolve_git_repo_root", lambda _: unselected
+    )
+
+    response = client.get(
+        "/api/file/archive", params={"path": str(workspace), "format": "tar.gz"}
+    )
+    assert response.status_code == 403
+
+
+def test_tar_gz_refuses_a_member_denied_at_open(client, workspace, monkeypatch):
+    policy = file_router_module.FileAccessPolicy
+    original = policy.open_file
+
+    def open_file(self, path):
+        if path == workspace / "README.md":
+            raise file_router_module.Forbidden("Fixture access denied")
+        return original(self, path)
+
+    monkeypatch.setattr(policy, "open_file", open_file)
+    response = client.get(
+        "/api/file/archive", params={"path": str(workspace), "format": "tar.gz"}
+    )
+    assert response.status_code == 403
 
 
 def test_tar_gz_on_non_git_directory_succeeds(client, workspace):
