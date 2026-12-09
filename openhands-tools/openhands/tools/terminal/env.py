@@ -15,6 +15,36 @@ logger = get_logger(__name__)
 ENV_VAR_NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
 UTF8_FALLBACK_LOCALE = "C.UTF-8"
 
+# Model credentials used by the SDK and its supported provider CLIs. A task
+# can receive its own credential via extra_env, without inheriting the server's.
+_MODEL_CREDENTIAL_ENV_VARS = (
+    "ACP_LLM_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "AZURE_AD_TOKEN",
+    "AZURE_API_KEY",
+    "AZURE_OPENAI_AD_TOKEN",
+    "AZURE_OPENAI_API_KEY",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "CODEX_API_KEY",
+    "CODEX_AUTH_JSON",
+    "CRITIC_API_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "GOOGLE_APPLICATION_CREDENTIALS_JSON",
+    "KIMI_API_KEY",
+    "KIMI_CODE_CONFIG_TOML",
+    "KIMI_MODEL_API_KEY",
+    "LLM_API_KEY",
+    "OH_LLM_API_KEY_REFRESH_HEADERS",
+    "OH_LLM_API_KEY_REFRESH_URL",
+    "OPENAI_API_KEY",
+    "OPENCODE_API_KEY",
+    "OPENCODE_AUTH_CONTENT",
+    "OPENROUTER_API_KEY",
+    "PI_AUTH_JSON",
+)
+
 
 def normalize_terminal_env(
     extra_env: Mapping[str, str] | None,
@@ -39,6 +69,8 @@ def normalize_terminal_env(
 def build_terminal_env(extra_env: Mapping[str, str] | None = None) -> dict[str, str]:
     """Return the sanitized process environment plus client-provided overrides."""
     env = sanitized_env()
+    for key in _MODEL_CREDENTIAL_ENV_VARS:
+        env.pop(key, None)
     normalized = normalize_terminal_env(extra_env)
     if normalized:
         env.update(normalized)
