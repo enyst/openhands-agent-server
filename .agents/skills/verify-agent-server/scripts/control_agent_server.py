@@ -373,6 +373,10 @@ def jwt_issuer_env(run: Run) -> dict[str, str]:
         "OH_AUTH_PUBLIC_KEYS_0_PUBLIC_KEY": public,
         "OH_AUTH_PUBLIC_KEYS_0_ISSUER": JWT_ISSUER,
         "OH_AUTH_PUBLIC_KEYS_0_AUDIENCE": JWT_AUDIENCE,
+        # The key may sign init tokens too, so jwt-init-scope proves that a
+        # valid init token is refused on /api/*, not that the key forbids it.
+        "OH_AUTH_PUBLIC_KEYS_0_SCOPES_0": "api",
+        "OH_AUTH_PUBLIC_KEYS_0_SCOPES_1": "init",
     }
 
 
@@ -390,6 +394,7 @@ def mint_jwt(
         "aud": JWT_AUDIENCE,
         "sub": subject,
         "scope": "api",
+        "iat": now,
         "nbf": now - 5,
         "exp": now + ttl,
     }

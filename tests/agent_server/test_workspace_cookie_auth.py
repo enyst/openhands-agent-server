@@ -14,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from openhands.agent_server.api import create_app
+from openhands.agent_server.auth import CredentialKind, Principal
 from openhands.agent_server.config import Config
 from openhands.agent_server.conversation_service import ConversationService
 from openhands.agent_server.dependencies import (
@@ -21,7 +22,10 @@ from openhands.agent_server.dependencies import (
     get_conversation_service,
 )
 from openhands.agent_server.event_service import EventService
-from openhands.agent_server.workspace_session import WORKSPACE_SESSION_TTL_SECONDS
+from openhands.agent_server.workspace_session import (
+    WORKSPACE_SESSION_TTL_SECONDS,
+    WorkspaceSessionStore,
+)
 from openhands.sdk.utils.internal_credential import internal_credential_headers
 from openhands.sdk.workspace import LocalWorkspace
 from tests.agent_server.conftest import bearer
@@ -488,3 +492,53 @@ def test_workspace_accepts_bearer_jwt(client_factory, workspace_with_index, es38
 
     assert ok.status_code == 200
     assert init_scope.status_code == 401
+
+
+def test_jwt_minted_cookie_ends_when_the_token_does(
+    client_factory, workspace_with_index, es384, monkeypatch
+):
+    cid = uuid4()
+    client = client_factory(
+        conversation_id=cid,
+        workspace_dir=workspace_with_index,
+        auth_public_keys=[es384.public_key_config()],
+    )
+    token_exp = int(time.time()) + 120
+
+    mint = client.post(
+        "/api/auth/workspace-session", headers=bearer(es384.token(exp=token_exp))
+    )
+
+    max_age = int(mint.headers["set-cookie"].split("Max-Age=")[1].split(";")[0])
+    assert 100 <= max_age <= 120
+    assert client.get(_workspace_url(cid)).status_code == 200
+    monkeypatch.setattr(
+        "openhands.agent_server.workspace_session.time.time",
+        lambda: token_exp + 1,
+    )
+    assert client.get(_workspace_url(cid)).status_code == 401
+
+
+# ---- The session store -----------------------------------------------------
+
+
+def test_store_remembers_who_minted_a_session():
+    store = WorkspaceSessionStore()
+    member = Principal(CredentialKind.JWT, subject="github:1", expires_at=None)
+
+    session = store.create(member)
+
+    assert store.lookup(session.token) == member
+    assert store.lookup("not-a-session") is None
+    assert store.lookup(None) is None
+
+
+def test_store_drops_the_oldest_session_past_its_limit():
+    store = WorkspaceSessionStore(limit=2)
+    key = Principal(CredentialKind.SESSION_API_KEY)
+
+    first, second, third = (store.create(key) for _ in range(3))
+
+    assert store.lookup(first.token) is None
+    assert store.lookup(second.token) == key
+    assert store.lookup(third.token) == key

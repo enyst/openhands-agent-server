@@ -184,7 +184,7 @@ def check_workspace_session(
     token = bearer.credentials if bearer else None
     if authenticate(config, header_key, bearer_token=token) is not None:
         return
-    if not sessions.is_valid(cookie_token):
+    if sessions.lookup(cookie_token) is None:
         raise Unauthenticated()
 
 

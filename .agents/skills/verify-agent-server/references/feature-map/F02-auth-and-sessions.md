@@ -47,7 +47,7 @@ Routes: `POST /api/auth/workspace-session`, `DELETE /api/auth/workspace-session`
 - `F02.workspace-cookie-root-path`: behind a path prefix (`OH_WEB_URL` with a path), a cookie minted through the prefixed URL is sent back by the browser to the prefixed workspace file URLs.
 - `F02.jwt-http`: with an issuer key configured, an `api`-scope token in `Authorization: Bearer` serves `/api/*` routes; an expired token, a wrong audience and an `init`-scope token all get 401.
 - `F02.jwt-sockets`: an `api`-scope token opens `/sockets/events/{id}`, `/sockets/session/{id}` and `/sockets/bash-events`, both as a first frame `{"type": "auth", "token": T}` and as `Authorization: Bearer` on the upgrade; an expired token closes with 4001 as a first frame (no command runs) and refuses the handshake (HTTP 403) as a header.
-- `F02.jwt-workspace`: workspace file routes accept the bearer token directly, and a token caller can mint the workspace cookie, which then opens workspace files alone but no other `/api/*` route; an expired token can neither read nor mint.
+- `F02.jwt-workspace`: workspace file routes accept the bearer token directly, and a token caller can mint the workspace cookie, which ends no later than the token (`Max-Age` at most its remaining lifetime) and opens workspace files alone but no other `/api/*` route; an expired token can neither read nor mint.
 - `F02.jwt-openai-gateway`: the OpenAI-compatible `/v1/*` gateway reads its bearer as a session key or an `api`-scope token; an expired token gets 401.
 - `F02.workspace-session-ipv6-loopback`: a mint reached through the IPv6 loopback (`Host: [::1]:PORT`) gets `Secure; Partitioned`, like `localhost` and `127.0.0.1`.
 
@@ -480,7 +480,8 @@ Preconditions:
   control-agent-server api GET "/api/conversations/$JCID/workspace/qa-f02.html" --run "$JWT" --auth jwt --expect 200 --save F02.jwt-workspace/bearer
   control-agent-server api GET "/api/conversations/$JCID/workspace/qa-f02.html" --run "$JWT" --auth jwt-expired --expect 401
   control-agent-server api POST /api/auth/workspace-session --run "$JWT" --auth jwt-expired --expect 401 | jq -e '.response.headers["set-cookie"] == null'
-  control-agent-server api POST /api/auth/workspace-session --run "$JWT" --auth jwt --jar f02-jwt --expect 204 --save F02.jwt-workspace/mint
+  control-agent-server api POST /api/auth/workspace-session --run "$JWT" --auth jwt --jar f02-jwt --expect 204 --save F02.jwt-workspace/mint \
+    | jq -e '.response.headers["set-cookie"] | capture("Max-Age=(?<age>[0-9]+)").age | tonumber | . > 0 and . <= 300'
   control-agent-server api GET "/api/conversations/$JCID/workspace/qa-f02.html" --run "$JWT" --auth none --jar f02-jwt --expect 200 --save F02.jwt-workspace/cookie
   control-agent-server api GET /api/conversations/count --run "$JWT" --auth none --jar f02-jwt --expect 401
   control-agent-server api GET /v1/models --run "$JWT" --auth jwt --expect 200 --save F02.jwt-openai-gateway/valid
@@ -489,8 +490,10 @@ Preconditions:
   ```
   The valid token reaches every surface; each socket shows it by what it
   sends next (a full-state event, a `sync` frame, a command's output). The
-  bad tokens are refused the same way a wrong session key is, and the
-  token-minted cookie is a random value that opens workspace files only.
+  bad tokens are refused the same way a wrong session key is (the run's key
+  may sign `init` tokens, so `jwt-init-scope` is a valid token in the wrong
+  scope), and the token-minted cookie is a random value that lasts no longer
+  than the token (the CLI signs for 300 seconds) and opens workspace files only.
 - **Legacy `SESSION_API_KEY` (`F02.legacy-env-key`).** A second server whose
   only key is the legacy variable.
 
@@ -601,9 +604,10 @@ Preconditions:
   there); a copied cookie keeps working until it expires, and a server
   restart invalidates every cookie at once.
 - A token is checked on every request and on every socket upgrade or first
-  frame, but an open socket is not closed when its token later expires. The
-  workspace cookie a token minted lives its own hour, independent of the
-  token's `exp`.
+  frame, but an open socket is not closed when its token later expires. A
+  workspace cookie minted with a token ends at the token's `exp` when that
+  comes before the hour (`Max-Age` says so), so a member page re-mints as
+  often as it refreshes its token.
 - `Path=/api/conversations` (prefixed with the root path, if any) makes
   browsers send the cookie to every conversation route, not just workspace
   files; the server ignores it there (`F02.http-header-only`). Keep it that way: honoring it would open those

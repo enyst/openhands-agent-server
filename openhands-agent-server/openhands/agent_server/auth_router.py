@@ -166,18 +166,20 @@ async def create_workspace_session(
 
     Caller must already be authenticated by the parent router's dependency
     (``X-Session-API-Key`` or an ``api``-scope bearer JWT). The cookie value
-    is a random token that expires after one hour, not the caller's
-    credential. It is only honored by the workspace routes and is HttpOnly so
-    JS in workspace HTML cannot read it back.
+    is a random token that expires after one hour, or when the caller's token
+    does if that is sooner, and is not the caller's credential. It is only
+    honored by the workspace routes and is HttpOnly so JS in workspace HTML
+    cannot read it back.
     """
     if principal.kind is CredentialKind.INTERNAL:
         raise Unauthenticated()
+    session = sessions.create(principal)
     _set_workspace_cookie(
         response,
-        value=sessions.create(),
+        value=session.token,
         path=_cookie_path(request),
         secure=_request_is_secure_context(request),
-        max_age=sessions.ttl_seconds,
+        max_age=session.max_age_seconds,
     )
     response.status_code = status.HTTP_204_NO_CONTENT
     return response

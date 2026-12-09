@@ -122,7 +122,8 @@ verified against configured public keys (`auth_public_keys`). A JWT must carry t
 The workspace cookie (`oh_workspace_session_key`) exists because browsers cannot
 attach headers to `<iframe src>` or `<img src>` requests. A caller holding either
 credential calls `POST /api/auth/workspace-session` and receives an HttpOnly cookie
-whose value is a random token valid for one hour. It is not a credential: only the
+whose value is a random token valid for one hour, or until the minting JWT expires
+if that is sooner. The server remembers which principal minted it. It is not a credential: only the
 workspace routes accept it, and it is kept in memory, so a server restart or its
 expiry makes the workspace routes answer `401` until the client mints a new one.
 
