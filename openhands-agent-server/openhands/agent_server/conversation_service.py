@@ -40,10 +40,6 @@ from openhands.agent_server.experimental_features import (
     experimental_feature_tools,
     host_experimental_features,
 )
-from openhands.agent_server.file_access import (
-    FileAccessPolicy,
-    workspace_policy as build_workspace_policy,
-)
 from openhands.agent_server.launch import (
     is_codex_source,
     launch_source,
@@ -132,7 +128,7 @@ from openhands.sdk.tool.client_tool import register_client_tools
 from openhands.sdk.tool.registry import get_tool_module_qualnames, is_tool_available
 from openhands.sdk.utils.cipher import Cipher
 from openhands.sdk.utils.pydantic_secrets import cipher_context, client_context
-from openhands.sdk.workspace import BaseWorkspace, LocalWorkspace
+from openhands.sdk.workspace import LocalWorkspace
 
 
 if TYPE_CHECKING:
@@ -628,9 +624,6 @@ class ConversationService:
     acp_skill_sourcing: ACPSkillSourcing = "native"
     enable_browser: bool = True
     registered_marketplaces: list[MarketplaceRegistration] = field(default_factory=list)
-    # Where conversations may run. ``None`` places no limit: a service built
-    # without a server config (tests, embedding) keeps today's behaviour.
-    workspace_policy: Callable[[], FileAccessPolicy] | None = None
     _event_services: dict[UUID, EventService] | None = field(default=None, init=False)
     _conversation_records: dict[UUID, _ConversationRecord] = field(
         default_factory=dict, init=False
@@ -772,17 +765,6 @@ class ConversationService:
         """
         state = self._load_persisted_state_sync(conversation_id)
         return state.agent if state is not None else None
-
-    def _check_working_dir(self, workspace: BaseWorkspace) -> None:
-        """400 unless ``workspace`` runs inside a workspace root.
-
-        The agent reads and writes there and the workspace route serves it,
-        so a conversation must not run in the server's state, ``HOME`` or any
-        other directory outside the configured roots.
-        """
-        if self.workspace_policy is None or not isinstance(workspace, LocalWorkspace):
-            return
-        self.workspace_policy().check_working_dir(workspace.working_dir)
 
     def _children_index(self) -> dict[UUID, list[UUID]]:
         """Reverse map parent_id -> child ids; rebuilt per call because the
@@ -1699,7 +1681,6 @@ class ConversationService:
         gateway_run: bool = False,
         project_role: ProjectRole | None = None,
     ) -> tuple[ConversationInfo, bool]:
-        await asyncio.to_thread(self._check_working_dir, request.workspace)
         # The link is immutable after creation, so cycles beyond self-parent are
         # impossible; allowing reparenting would require a real ancestor walk.
         if request.parent_conversation_id is not None:
@@ -2314,11 +2295,6 @@ class ConversationService:
         if source_service is None:
             return None
 
-        # A conversation stored before the workspace limit may run elsewhere;
-        # it stays readable but cannot spread to new conversations.
-        await asyncio.to_thread(
-            self._check_working_dir, source_service.stored.workspace
-        )
         source_conversation = source_service.get_conversation()
         fork_conv_id = fork_id or uuid4()
 
@@ -2436,7 +2412,6 @@ class ConversationService:
             max_budget_per_run = parent_service.get_conversation().max_budget_per_run
             child_id = uuid4()
 
-            await asyncio.to_thread(self._check_working_dir, parent_stored.workspace)
             # Reuse the worktree machinery of a regular start: a worktree is
             # planned (and its guidance appended to the child's agent) only when
             # the parent workspace has a usable git base commit; otherwise
@@ -2769,7 +2744,6 @@ class ConversationService:
             enable_browser=config.enable_browser,
             registered_marketplaces=config.registered_marketplaces,
             reconcile_projects_on_start=True,
-            workspace_policy=lambda: build_workspace_policy(config, stores),
         )
 
     async def _start_event_service(

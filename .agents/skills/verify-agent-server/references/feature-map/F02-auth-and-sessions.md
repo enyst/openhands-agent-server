@@ -97,7 +97,7 @@ Preconditions:
   cookie and CORS recipes.
 - The block below creates a workspace with one HTML file, a conversation on
   it that never runs (`CID`), and `jar.sh`: one browser-like `curl` request
-  that keeps cookies in `<run>/fixtures/qa-f02-cookies.txt`, sends the run's
+  that keeps cookies in `<run>/private/qa-f02-cookies.txt`, sends the run's
   key only when told `key`, prints headers, body and status, and fails unless
   the status matches and every `has:TEXT` / `lacks:TEXT` (case-insensitive)
   holds. Run it through `control-agent-server exec`, which injects
@@ -118,8 +118,9 @@ Preconditions:
 
   ```sh
   F02="$AGENT_SERVER_VERIFY_RUN/fixtures/qa-f02"
-  mkdir -p "$F02/workspace"
-  printf '<p>qa-f02-workspace-file</p>\n' > "$F02/workspace/qa-f02.html"
+  F02_WS="$AGENT_SERVER_VERIFY_RUN/fixtures/served/qa-f02"
+  mkdir -p "$F02" "$F02_WS"
+  printf '<p>qa-f02-workspace-file</p>\n' > "$F02_WS/qa-f02.html"
   cat > "$F02/jar.sh" <<'EOF'
   # jar.sh METHOD PATH key|nokey STATUS [has:TEXT|lacks:TEXT]... [-- CURL_ARGS...]
   method=$1 path=$2 auth=$3 want=$4
@@ -128,7 +129,7 @@ Preconditions:
   while [ $# -gt 0 ] && [ "$1" != "--" ]; do checks+=("$1"); shift; done
   [ "${1:-}" = "--" ] && shift
   if [ "$auth" = key ]; then set -- "$@" -H "X-Session-API-Key: $SESSION_API_KEY"; fi
-  jar="$AGENT_SERVER_VERIFY_RUN/fixtures/qa-f02-cookies.txt"
+  jar="$AGENT_SERVER_VERIFY_RUN/private/qa-f02-cookies.txt"
   out=$(curl -sS --noproxy '*' -D - -b "$jar" -c "$jar" -X "$method" -w '\nstatus=%{http_code}\n' "$@" "$AGENT_SERVER_URL$path")
   printf '%s\n' "$out"
   printf '%s\n' "$out" | grep -qx "status=$want" || { echo "FAIL: status is not $want" >&2; exit 1; }
@@ -164,7 +165,7 @@ Preconditions:
     *) echo "FAIL: no listening socket on port 8000 (${addr:-none})" >&2; exit 1 ;;
   esac
   EOF
-  CID=$(control-agent-server conversation start --no-run --tools none --no-autotitle --workspace "$F02/workspace" --print-id)
+  CID=$(control-agent-server conversation start --no-run --placeholder-agent --tools none --no-autotitle --workspace "$F02_WS" --print-id)
   control-agent-server api GET "/api/conversations/$CID/workspace/qa-f02.html" --expect 200
   ```
 
@@ -288,7 +289,7 @@ Preconditions:
   also after a restart.
   ```sh
   control-agent-server exec --save F02.workspace-cookie-access/mint -- bash "$F02/jar.sh" POST /api/auth/workspace-session key 204 'has:set-cookie: oh_workspace_session_key='
-  grep -q oh_workspace_session_key "$AGENT_SERVER_VERIFY_RUN/fixtures/qa-f02-cookies.txt"
+  grep -q oh_workspace_session_key "$AGENT_SERVER_VERIFY_RUN/private/qa-f02-cookies.txt"
   control-agent-server exec --save F02.workspace-cookie-access/file-with-cookie -- bash "$F02/jar.sh" GET "/api/conversations/$CID/workspace/qa-f02.html" nokey 200 'has:qa-f02-workspace-file'
   control-agent-server restart
   control-agent-server exec --save F02.workspace-cookie-access/after-restart -- bash "$F02/jar.sh" GET "/api/conversations/$CID/workspace/qa-f02.html" nokey 200 'has:qa-f02-workspace-file'
@@ -306,7 +307,7 @@ Preconditions:
     | jq -e '.response.headers["set-cookie"] | startswith("oh_workspace_session_key=\"\"") and contains("Max-Age=0") and contains("Path=/api/conversations") and contains("HttpOnly")'
   control-agent-server api DELETE /api/auth/workspace-session --auth none --expect 401 --check detail eq Unauthorized
   control-agent-server exec --save F02.workspace-session-delete/jar-delete -- bash "$F02/jar.sh" DELETE /api/auth/workspace-session key 204 'has:max-age=0'
-  if grep oh_workspace_session_key "$AGENT_SERVER_VERIFY_RUN/fixtures/qa-f02-cookies.txt"; then false; fi
+  if grep oh_workspace_session_key "$AGENT_SERVER_VERIFY_RUN/private/qa-f02-cookies.txt"; then false; fi
   control-agent-server exec --save F02.workspace-session-delete/file-after-delete -- bash "$F02/jar.sh" GET "/api/conversations/$CID/workspace/qa-f02.html" nokey 401
   ```
   The clearing cookie has an empty value, `Max-Age=0` and the same path, so
@@ -484,15 +485,16 @@ Preconditions:
   through its prefixed URLs like a browser behind a path-prefix proxy.
   ```sh
   PREFIXED=$(control-agent-server launch --new --name f02-prefix --env OH_WEB_URL=http://127.0.0.1/qa-f02-prefix --print-run)
-  cp -a "$F02/workspace" "$PREFIXED/fixtures/qa-f02-workspace"
   trap 'control-agent-server stop --run "$PREFIXED" >/dev/null' EXIT
-  PCID=$(control-agent-server conversation start --run "$PREFIXED" --no-run --tools none --no-autotitle --workspace "$PREFIXED/fixtures/qa-f02-workspace" --print-id)
+  mkdir -p "$PREFIXED/fixtures/served"
+  cp -R "$F02_WS" "$PREFIXED/fixtures/served/qa-f02"
+  PCID=$(control-agent-server conversation start --run "$PREFIXED" --no-run --placeholder-agent --tools none --no-autotitle --workspace "$PREFIXED/fixtures/served/qa-f02" --print-id)
   control-agent-server api GET /openapi.json --run "$PREFIXED" --auth none --max-chars 200 --check servers.0.url eq /qa-f02-prefix
   control-agent-server exec --run "$PREFIXED" -- bash "$F02/jar.sh" GET "/qa-f02-prefix/api/conversations/$PCID/workspace/qa-f02.html" key 200 'has:qa-f02-workspace-file'
   control-agent-server exec --run "$PREFIXED" --save F02.workspace-cookie-root-path/mint -- bash "$F02/jar.sh" POST /qa-f02-prefix/api/auth/workspace-session key 204
-  grep -q oh_workspace_session_key "$PREFIXED/fixtures/qa-f02-cookies.txt"
+  grep -q oh_workspace_session_key "$PREFIXED/private/qa-f02-cookies.txt"
   control-agent-server exec --run "$PREFIXED" --save F02.workspace-cookie-root-path/file-with-cookie -- bash "$F02/jar.sh" GET "/qa-f02-prefix/api/conversations/$PCID/workspace/qa-f02.html" nokey 200 'has:qa-f02-workspace-file'
-  grep -qE '[[:space:]]/qa-f02-prefix/api/conversations[[:space:]].*[[:space:]]oh_workspace_session_key[[:space:]]' "$PREFIXED/fixtures/qa-f02-cookies.txt"
+  grep -qE '[[:space:]]/qa-f02-prefix/api/conversations[[:space:]].*[[:space:]]oh_workspace_session_key[[:space:]]' "$PREFIXED/private/qa-f02-cookies.txt"
   control-agent-server stop --run "$PREFIXED"
   ```
   The server advertises `servers: [{"url": "/qa-f02-prefix"}]` and serves

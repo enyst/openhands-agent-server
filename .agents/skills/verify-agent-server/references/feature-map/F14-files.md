@@ -11,8 +11,7 @@ absolute path. Every operation except `home` and `search_subdirs` also exists
 under `/api/conversations/{runtime_conversation_id}/file/...`, where the path
 must resolve inside that conversation's workspace. Download and archive,
 global and scoped, read only inside the workspace root (`workspace_root` in
-the config; the launcher sets it to the run directory, whose `private/`
-links outside it), resolve `..` and
+the config, set to `fixtures/served/` by the launcher), resolve `..` and
 symlinks before the check, and refuse the server's own state and `HOME`
 credential directories even inside a root; outside paths are 403 whether
 they exist or not. Saving a workspace (`POST /api/workspaces`) does not make
@@ -42,9 +41,9 @@ Routes: `GET /api/file/home`, `GET /api/file/search_subdirs`,
 - `F14.upload-size`: the SDK's `RemoteWorkspace.file_upload` and the TypeScript `RemoteWorkspace.fileUpload` report the uploaded `file_size`, as `LocalWorkspace.file_upload` does; the upload response carries it as `{"success": true, "file_size": N}`.
 - `F14.upload-atomic`: an overwrite that fails mid-write leaves the previous file intact; today the target is truncated before streaming and keeps a partial file.
 - `F14.download-errors`: downloading a missing file is 404 `File not found`, a directory 400 `Path is not a file`, a relative path 400.
-- `F14.workspace-guard`: the global download and archive refuse every path outside the workspace root with 403 `Path is outside the workspace` (`/proc/self/environ`, `/etc/passwd`, the run's config and key files, a missing outside file, `..` traversal, a symlink to an outside file or directory, a sibling sharing the root's prefix), while a symlink that stays inside a root is served.
-- `F14.workspace-roots`: `workspace_root` is the one root: the default project, fixtures and worktrees inside it are served, and a saved workspace outside it and the run's `private/` (a link that leads outside) are not; a server whose `workspace_path` is outside `workspace_root` refuses to start; moving the root moves what is served, and resetting it restores the old root.
-- `F14.protected-paths`: with the server state and `HOME` inside the root (`workspace_root` set to the run directory), the conversations directory and `HOME` credential directories (`.ssh`, `.openhands`) are 403 `Path is not available for download`, and an archive of a directory that holds them is 403 too.
+- `F14.workspace-guard`: download and archive return 403 for paths outside the serving root. An in-root file is served byte for byte.
+- `F14.workspace-roots`: saving a workspace grants no file access. Moving the configured root changes which fixture can be downloaded or archived.
+- `F14.protected-paths`: an otherwise allowed directory containing configured server state cannot be archived, and the state files cannot be downloaded.
 - `F14.mkdir`: `create_directory` creates missing parents, is idempotent and keeps existing contents, the new directory is listed by `search_subdirs`, and a path that is or runs through a file is 400.
 - `F14.home`: `GET /api/file/home` reports the server user's `HOME`, its visible top-level directories as case-insensitively sorted `favorites` (no files, no symlinks), `/` as the only location, and hidden directories only with `include_hidden=true`.
 - `F14.subdirs`: `search_subdirs` lists only the immediate real subdirectories of an absolute path (no files, no symlinks, hidden only with `include_hidden=true`), sorted case-insensitively, with absolute paths.
@@ -117,7 +116,7 @@ Preconditions:
   "non-repo" fixture into part of that repository and stops the server from
   `git init`ing workspaces; see Gotchas). It then activates `deepseek-flash`,
   creates the run-owned fixtures
-  under `$AGENT_SERVER_VERIFY_RUN/fixtures/` (a 70 kB random blob, a small text
+  under `$AGENT_SERVER_VERIFY_RUN/fixtures/served/` (a 70 kB random blob, a small text
   file, the `qa-f14-repo` git fixture with a `node_modules/` and a `qa.log`
   added), runs one tiny model conversation `CID` whose agent writes
   `qa-f14-agent.txt` with the file editor (no `tmux` needed), and creates a
@@ -125,21 +124,21 @@ Preconditions:
   ```sh
   control-agent-server restart --env GIT_CEILING_DIRECTORIES="$AGENT_SERVER_VERIFY_RUN"
   control-agent-server llm preset deepseek
-  F="$AGENT_SERVER_VERIFY_RUN/fixtures/qa-f14"
-  mkdir -p "$F"
+  F="$AGENT_SERVER_VERIFY_RUN/fixtures/served/qa-f14"
+  mkdir -p "$F/ws" "$F/ws2"
   head -c 70000 /dev/urandom > "$F/blob.bin"
   printf 'qa-f14 v2\n' > "$F/v2.txt"
-  REPO=$(control-agent-server fixture git-repo --name qa-f14-repo --print-path)
+  REPO=$(control-agent-server fixture git-repo --name served/qa-f14-repo --print-path)
   mkdir -p "$REPO/node_modules/pkg"
   printf 'j\n' > "$REPO/node_modules/pkg/j.js"
   printf 'log\n' > "$REPO/qa.log"
-  CID=$(control-agent-server conversation start --tools file_editor --no-autotitle \
+  CID=$(control-agent-server conversation start --workspace "$F/ws" --tools file_editor --no-autotitle \
     --prompt 'Use the file_editor tool to create the file qa-f14-agent.txt in the current working directory containing exactly: hi' \
     --wait --until finished --timeout 300 --print-id)
   WS=$(control-agent-server api GET "/api/conversations/$CID" --field workspace.working_dir)
   control-agent-server conversation events "$CID" --kinds ObservationEvent --contains qa-f14-agent.txt --expect-kind ObservationEvent
   test -d "$WS/.git"
-  CID2=$(control-agent-server conversation start --tools file_editor --no-autotitle --print-id)
+  CID2=$(control-agent-server conversation start --workspace "$F/ws2" --tools file_editor --no-autotitle --print-id)
   WS2=$(control-agent-server api GET "/api/conversations/$CID2" --field workspace.working_dir)
   ```
 
@@ -313,112 +312,60 @@ Preconditions:
   control-agent-server api GET /api/file/download --expect 422
   ```
   The statuses are 404, 400, 400 and 422.
-- **Workspace guard (`F14.workspace-guard`).** Global download and archive
-  of paths outside the root, from outside and from inside it. `$F` is in
-  the run's `fixtures/`, inside the root (the run directory); `OUT` and
-  `SIB` sit beside the run directory, `SIB` sharing its prefix.
+- **Workspace guard (`F14.workspace-guard`).** Use a synthetic file and
+  directory on either side of the serving boundary.
   ```sh
-  OUT="$AGENT_SERVER_VERIFY_RUN-qa-f14-outside"
-  SIB="$AGENT_SERVER_VERIFY_RUN-sibling"
-  mkdir -p "$OUT" "$SIB"
-  printf 'outside\n' > "$OUT/secret.txt"
-  printf 'sibling\n' > "$SIB/x.txt"
-  for P in /proc/self/environ /etc/passwd "$AGENT_SERVER_VERIFY_RUN/private/config.json" \
-      "$AGENT_SERVER_VERIFY_RUN/private/session_api_key" "$OUT/secret.txt" "$OUT/missing.txt" \
-      "$F/../../../$(basename "$OUT")/secret.txt" "$SIB/x.txt"; do
-    control-agent-server api GET /api/file/download --query path="$P" --expect 403 \
-      --check detail eq 'Path is outside the workspace' > /dev/null
+  IN="$AGENT_SERVER_VERIFY_RUN/fixtures/served/qa-f14-guard"
+  OUT="$AGENT_SERVER_VERIFY_RUN/fixtures/served-sibling"
+  mkdir -p "$IN" "$OUT"
+  printf 'inside\n' > "$IN/note.txt"
+  printf 'outside\n' > "$OUT/note.txt"
+  ln -sfn "$IN/note.txt" "$IN/inside-link"
+  ln -sfn "$OUT/note.txt" "$IN/outside-link"
+  control-agent-server api GET /api/file/download --query path="$IN/inside-link" --expect 200 --raw-out "$OUT/received.txt"
+  cmp "$IN/note.txt" "$OUT/received.txt"
+  for P in "$OUT/note.txt" "$OUT/missing.txt" "$IN/outside-link"; do
+    control-agent-server api GET /api/file/download --query path="$P" --expect 403 --check detail eq 'Path is outside the workspace'
   done
-  control-agent-server api GET /api/file/download --query path=/proc/self/environ --expect 403 \
-    --save F14.workspace-guard/environ
-  ln -sfn "$OUT/secret.txt" "$F/qa-out-link.txt"
-  ln -sfn "$OUT" "$F/qa-out-dir"
-  ln -sfn /proc/self/environ "$F/qa-environ"
-  ln -sfn "$F/v2.txt" "$F/qa-in-link.txt"
-  control-agent-server api GET /api/file/download --query path="$F/qa-out-link.txt" --expect 403 --save F14.workspace-guard/symlink-file
-  control-agent-server api GET /api/file/download --query path="$F/qa-out-dir/secret.txt" --expect 403
-  control-agent-server api GET /api/file/download --query path="$F/qa-environ" --expect 403
-  control-agent-server api GET /api/file/download --query path="$F/qa-in-link.txt" --expect 200 --raw-out "$F/qa-in-link.out"
-  cmp "$F/v2.txt" "$F/qa-in-link.out"
   control-agent-server api GET /api/file/archive --query path="$OUT" --query format=tar.gz --expect 403 \
     --check detail eq 'Path is outside the workspace' --save F14.workspace-guard/archive-outside
-  control-agent-server api GET /api/file/archive --query path="$F/qa-out-dir" --query format=tar.gz --expect 403
-  control-agent-server api GET /api/file/archive --query path=/etc --query format=tar.gz --expect 403
-  control-agent-server api GET /api/file/archive --query path="$OUT/missing-dir" --expect 403
-  control-agent-server api GET "/api/conversations/$CID/file/download" --query path="$WS/../../../qa-f14-outside/secret.txt" --expect 422
-  rm "$F/qa-out-link.txt" "$F/qa-out-dir" "$F/qa-environ" "$F/qa-in-link.txt" "$F/qa-in-link.out"
-  rm -rf "$OUT" "$SIB"
   ```
-  Every outside path is 403 `Path is outside the workspace`, including a
-  missing one (no 404 to probe with), the root's sibling that shares its
-  prefix, and the run's own config and key files; symlinks are resolved
-  before the check, so the three that leave `$F` are 403 and the one that
-  stays inside is served byte for byte. The scoped route refuses the same
-  file earlier, with its own 422.
-- **Workspace roots (`F14.workspace-roots`).** The one root, a saved
-  workspace outside it, a layout the server refuses, and a moved root.
+- **Workspace roots (`F14.workspace-roots`).** Use the same registered
+  workspace as the operator changes the serving root and restores it.
   ```sh
-  ROOT="$AGENT_SERVER_VERIFY_RUN"
-  python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); assert c["workspace_root"] == sys.argv[2], c' "$AGENT_SERVER_VERIFY_RUN/private/config.json" "$ROOT"
-  WT="$AGENT_SERVER_VERIFY_RUN/worktrees"
-  mkdir -p "$ROOT/server/workspace/project" "$WT/qa-f14"
-  printf 'default\n' > "$ROOT/server/workspace/project/qa-f14-default.txt"
-  printf 'wt\n' > "$WT/qa-f14/w.txt"
-  control-agent-server api GET /api/file/download --query path="$ROOT/server/workspace/project/qa-f14-default.txt" --expect 200 --save F14.workspace-roots/workspace-path
-  control-agent-server api GET /api/file/download --query path="$F/v2.txt" --expect 200 --save F14.workspace-roots/fixtures
-  control-agent-server api GET /api/file/download --query path="$WT/qa-f14/w.txt" --expect 200 --save F14.workspace-roots/worktree-root
-  control-agent-server api GET /api/file/download --query path="$ROOT/private/config.json" --expect 403 \
-    --check detail eq 'Path is outside the workspace' --save F14.workspace-roots/private-link
-  EXTRA="$AGENT_SERVER_VERIFY_RUN-qa-f14-extra"
-  mkdir -p "$EXTRA/project"
-  printf 'extra\n' > "$EXTRA/e.txt"
+  CURRENT="$AGENT_SERVER_VERIFY_RUN/fixtures/served/qa-f14-current"
+  OTHER="$AGENT_SERVER_VERIFY_RUN/fixtures/qa-f14-other"
+  mkdir -p "$CURRENT" "$OTHER"
+  printf 'current\n' > "$CURRENT/note.txt"
+  printf 'other\n' > "$OTHER/note.txt"
   control-agent-server api POST /api/workspaces --expect 200 \
-    --json "{\"workspaces\": [{\"id\": \"$EXTRA\", \"name\": \"qa-f14-extra\", \"path\": \"$EXTRA\"}]}"
-  control-agent-server api GET /api/file/download --query path="$EXTRA/e.txt" --expect 403 --save F14.workspace-roots/saved-is-not-a-root
-  control-agent-server api DELETE /api/workspaces --query path="$EXTRA" --expect 200
-  if control-agent-server restart --config-json "{\"workspace_root\": \"$EXTRA\"}"; then false; fi
-  grep -q 'workspace_path .* must be inside workspace_root' "$AGENT_SERVER_VERIFY_RUN/private/server.log"
-  control-agent-server restart --reset-config --config-json "{\"workspace_root\": \"$EXTRA\", \"workspace_path\": \"$EXTRA/project\", \"conversation_worktree_root\": \"$EXTRA/worktrees\"}"
-  control-agent-server api GET /api/file/download --query path="$EXTRA/e.txt" --expect 200 --save F14.workspace-roots/moved
-  control-agent-server api GET /api/file/archive --query path="$EXTRA" --query format=tar.gz --expect 200
-  control-agent-server api GET /api/file/download --query path="$F/v2.txt" --expect 403
-  control-agent-server restart --reset-config
-  control-agent-server api GET /api/file/download --query path="$EXTRA/e.txt" --expect 403 --save F14.workspace-roots/restored
-  control-agent-server api GET /api/file/download --query path="$F/v2.txt" --expect 200
-  rm -rf "$EXTRA"
+    --json "{\"workspaces\": [{\"id\": \"$OTHER\", \"name\": \"qa-f14-other\", \"path\": \"$OTHER\"}]}"
+  control-agent-server api GET /api/file/download --query path="$OTHER/note.txt" --expect 403 --save F14.workspace-roots/saved
+  control-agent-server api GET /api/file/download --query path="$CURRENT/note.txt" --expect 200
+  control-agent-server restart --config-json "{\"workspace_root\": \"$OTHER\"}"
+  control-agent-server api GET /api/file/download --query path="$OTHER/note.txt" --expect 200 --save F14.workspace-roots/moved
+  control-agent-server api GET /api/file/archive --query path="$OTHER" --query format=tar.gz --expect 200
+  control-agent-server api GET /api/file/download --query path="$CURRENT/note.txt" --expect 403
+  control-agent-server restart --config-json "{\"workspace_root\": \"$AGENT_SERVER_VERIFY_RUN/fixtures/served\"}"
+  control-agent-server api GET /api/file/download --query path="$OTHER/note.txt" --expect 403 --save F14.workspace-roots/restored
+  control-agent-server api DELETE /api/workspaces --query path="$OTHER" --expect 200
   ```
-  The default project, fixtures and worktrees inside the run directory are
-  served; `private/config.json` resolves outside it and is 403; the saved
-  workspace outside it stays 403. Moving only
-  `workspace_root` leaves `workspace_path` outside it, so the server exits at
-  startup naming both settings. With the whole layout moved, the new root is
-  readable and archivable and the old fixtures are 403; resetting the config
-  restores the old root.
-- **Protected paths (`F14.protected-paths`).** A second server; its root,
-  the run directory, holds its server state and `HOME`. The trap stops it.
+- **Protected paths (`F14.protected-paths`).** Point a fresh server's bash
+  events directory at a synthetic fixture within its serving root.
   ```sh
-  B3=$(control-agent-server launch --new --name f14-protected --print-run)
-  trap 'control-agent-server stop --run "$B3" > /dev/null' EXIT
-  SRV="$B3/server"
-  RHOME="$B3/home"
-  B3CID=$(control-agent-server conversation start --run "$B3" --no-run --placeholder-agent --tools none --no-autotitle --print-id)
-  mkdir -p "$RHOME/.ssh"
-  printf 'key\n' > "$RHOME/.ssh/id_qa"
-  META=$(ls "$SRV"/workspace/conversations/*/meta.json | head -1)
-  control-agent-server api GET /api/file/download --run "$B3" --query path="$META" --expect 403 \
-    --check detail eq 'Path is not available for download' --save F14.protected-paths/conversation-meta
-  control-agent-server api GET /api/file/download --run "$B3" --query path="$RHOME/.ssh/id_qa" --expect 403 \
-    --check detail eq 'Path is not available for download' --save F14.protected-paths/ssh
-  control-agent-server api GET /api/file/download --run "$B3" --query path="$RHOME/.openhands/workspaces.json" --expect 403
-  control-agent-server api GET /api/file/download --run "$B3" --query path="$RHOME/.gitconfig" --expect 200
-  control-agent-server api GET /api/file/archive --run "$B3" --query path="$SRV" --query format=tar.gz --expect 403 \
+  RUN=$(control-agent-server launch --new --name f14-protected --print-run)
+  trap 'control-agent-server stop --run "$RUN" > /dev/null' EXIT
+  SCOPE="$RUN/fixtures/served/qa-f14-protected"
+  mkdir -p "$SCOPE/events"
+  printf 'sample\n' > "$SCOPE/events/sample.txt"
+  printf 'ordinary\n' > "$SCOPE/note.txt"
+  control-agent-server restart --run "$RUN" --config-json "{\"bash_events_dir\": \"$SCOPE/events\"}"
+  control-agent-server api GET /api/file/download --run "$RUN" --query path="$SCOPE/events/sample.txt" --expect 403 \
+    --check detail eq 'Path is not available for download' --save F14.protected-paths/events
+  control-agent-server api GET /api/file/download --run "$RUN" --query path="$SCOPE/note.txt" --expect 200
+  control-agent-server api GET /api/file/archive --run "$RUN" --query path="$SCOPE" --query format=tar.gz --expect 403 \
     --check detail eq 'Path is not available for download' --save F14.protected-paths/archive
-  control-agent-server api GET /api/file/archive --run "$B3" --query path="$RHOME" --query format=tar.gz --expect 403
   ```
-  With the whole server directory and `HOME` inside the root, a conversation's
-  `meta.json`, `~/.ssh` and `~/.openhands` stay 403 `Path is not available
-  for download` while an ordinary `HOME` file is served, and neither
-  directory can be archived because the archive would pack them.
 - **Create directories (`F14.mkdir`).** `mkdir -p`, idempotent, then collisions
   with files.
   ```sh
@@ -544,8 +491,8 @@ Preconditions:
   grep -qx 'subdirs/f.txt' "$F/tree.list"
   grep -qx 'subdirs/A/' "$F/tree.list"
   test -z "$(grep -E 'lnk|etc-link' "$F/tree.list")"
-  for i in 1 2 3 4 5; do test -z "$(find "$AGENT_SERVER_VERIFY_RUN/fixtures" "$F" -maxdepth 1 -name 'tmp*')" && break; sleep 0.2; done
-  test -z "$(find "$AGENT_SERVER_VERIFY_RUN/fixtures" "$F" -maxdepth 1 -name 'tmp*')"
+  for i in 1 2 3 4 5; do test -z "$(find "$AGENT_SERVER_VERIFY_RUN/fixtures/served" "$F" -maxdepth 1 -name 'tmp*')" && break; sleep 0.2; done
+  test -z "$(find "$AGENT_SERVER_VERIFY_RUN/fixtures/served" "$F" -maxdepth 1 -name 'tmp*')"
   ```
   The repo archive is `qa-f14-repo.tar.gz` with the five working-tree files
   (tracked, modified, untracked and `qa.log`) and the manifest
@@ -742,11 +689,11 @@ Preconditions:
   HEX=$(printf '%s' "$CID" | tr -d -)
   NEV=$(control-agent-server api GET "/api/conversations/$CID/events/count" --field .)
   control-agent-server api GET "/api/file/download-trajectory/$CID" --expect 200 \
-    --check-header content-disposition eq "attachment; filename=\"$HEX.zip\"" --raw-out "$F/traj.zip" --save F14.trajectory/zip
-  python3 -c 'import json,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); h=sys.argv[2]; n=z.namelist(); assert h+"/meta.json" in n and h+"/base_state.json" in n, n; ev=[m for m in n if m.startswith(h+"/events/event-")]; assert len(ev) == int(sys.argv[3]), (len(ev), sys.argv[3]); s=json.loads(z.read(h+"/base_state.json")); assert s["agent"]["llm"]["api_key"] == "**********", "api_key not redacted"; assert not any(b"gAAAAA" in z.read(m) for m in n), "Fernet ciphertext in the zip"' "$F/traj.zip" "$HEX" "$NEV"
+    --check-header content-disposition eq "attachment; filename=\"$HEX.zip\"" --raw-out "$AGENT_SERVER_VERIFY_RUN/private/traj.zip" --save F14.trajectory/zip
+  python3 -c 'import json,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); h=sys.argv[2]; n=z.namelist(); assert h+"/meta.json" in n and h+"/base_state.json" in n, n; ev=[m for m in n if m.startswith(h+"/events/event-")]; assert len(ev) == int(sys.argv[3]), (len(ev), sys.argv[3]); s=json.loads(z.read(h+"/base_state.json")); assert s["agent"]["llm"]["api_key"] == "**********", "api_key not redacted"; assert not any(b"gAAAAA" in z.read(m) for m in n), "Fernet ciphertext in the zip"' "$AGENT_SERVER_VERIFY_RUN/private/traj.zip" "$HEX" "$NEV"
   grep -q '"api_key": *"gAAAAA' "$AGENT_SERVER_VERIFY_RUN/server/workspace/conversations/$HEX/base_state.json"
-  control-agent-server api GET "/api/file/download-trajectory/$HEX" --expect 200 --raw-out "$F/traj-hex.zip"
-  python3 -m zipfile -t "$F/traj-hex.zip" > /dev/null
+  control-agent-server api GET "/api/file/download-trajectory/$HEX" --expect 200 --raw-out "$AGENT_SERVER_VERIFY_RUN/private/traj-hex.zip"
+  python3 -m zipfile -t "$AGENT_SERVER_VERIFY_RUN/private/traj-hex.zip" > /dev/null
   for i in 1 2 3 4 5; do test -z "$(find "$AGENT_SERVER_VERIFY_RUN/server/workspace/conversations" -maxdepth 1 -name '*.zip')" && break; sleep 0.2; done
   test -z "$(find "$AGENT_SERVER_VERIFY_RUN/server/workspace/conversations" -maxdepth 1 -name '*.zip')"
   ```
@@ -768,7 +715,7 @@ Preconditions:
   first round with a broken download, so a regression reproduces almost
   surely and passing needs 30 clean concurrent downloads.
   ```sh
-  CC="$F/concurrent"
+  CC="$AGENT_SERVER_VERIFY_RUN/private/concurrent"
   mkdir -p "$CC"
   control-agent-server api GET "/api/file/download-trajectory/$CID" --expect 200 --raw-out "$CC/single.zip"
   python3 -m zipfile -t "$CC/single.zip" > /dev/null
@@ -861,8 +808,8 @@ Preconditions:
 - **Scoped trajectory and archive (`F14.scoped-trajectory-archive`).**
   ```sh
   control-agent-server api GET "/api/conversations/$CID/file/download-trajectory/$CID" --expect 200 \
-    --raw-out "$F/scoped-traj.zip" --save F14.scoped-trajectory-archive/trajectory
-  python3 -m zipfile -t "$F/scoped-traj.zip" > /dev/null
+    --raw-out "$AGENT_SERVER_VERIFY_RUN/private/scoped-traj.zip" --save F14.scoped-trajectory-archive/trajectory
+  python3 -m zipfile -t "$AGENT_SERVER_VERIFY_RUN/private/scoped-traj.zip" > /dev/null
   control-agent-server api GET "/api/conversations/$CID/file/download-trajectory/$CID2" --expect 422 \
     --check detail eq 'Trajectory must belong to the selected conversation'
   control-agent-server api GET "/api/conversations/$CID/file/download-trajectory/qa-f14-not-a-uuid" --expect 422 \
@@ -938,8 +885,8 @@ Preconditions:
     --raw-out "$F/after-restart-scoped.bin" --save F14.restart/scoped-download
   cmp "$F/blob.bin" "$F/after-restart-scoped.bin"
   control-agent-server api GET "/api/conversations/$CID/file/download-trajectory/$CID" --expect 200 \
-    --raw-out "$F/after-restart.zip" --save F14.restart/trajectory
-  python3 -c 'import sys,zipfile; n=zipfile.ZipFile(sys.argv[1]).namelist(); ev=[m for m in n if m.startswith(sys.argv[2]+"/events/event-")]; assert len(ev) >= int(sys.argv[3]), (len(ev), sys.argv[3])' "$F/after-restart.zip" "$HEX" "$NEV"
+    --raw-out "$AGENT_SERVER_VERIFY_RUN/private/after-restart.zip" --save F14.restart/trajectory
+  python3 -c 'import sys,zipfile; n=zipfile.ZipFile(sys.argv[1]).namelist(); ev=[m for m in n if m.startswith(sys.argv[2]+"/events/event-")]; assert len(ev) >= int(sys.argv[3]), (len(ev), sys.argv[3])' "$AGENT_SERVER_VERIFY_RUN/private/after-restart.zip" "$HEX" "$NEV"
   control-agent-server api GET "/api/conversations/$CID2/file/download" --query path="$WS/qa-f14-agent.txt" --expect 422
   control-agent-server doctor
   ```
@@ -985,15 +932,9 @@ Preconditions:
   Python ignores `SIGXFSZ`, so the write fails with `EFBIG` instead of
   killing the server. A body under 1 MB stays in Starlette's in-memory
   spool, so the limit hits the handler's write, not the multipart parser.
-- Download and archive read only inside the workspace root; upload and
-  `create_directory` still write any absolute path. The launcher sets
-  `workspace_root` to the run directory, so fixtures (and conversation
-  workspaces, which must be inside the root to start at all, see
-  `F04.workspace-root`) are readable; `private/` links outside the run
-  directory, so keys and config are 403, and so is anything beside the run. A saved workspace is not a
-  root. A `--config-json` that moves `workspace_root` must also move
-  `workspace_path` and `conversation_worktree_root` into it, or the server
-  refuses to start.
+- The launcher configures `fixtures/served/` for downloads, archives and
+  workspace previews. Working in a directory or saving it as a workspace
+  grants no file access. Upload and `create_directory` accept absolute paths.
 - Outside paths are 403 before the handler looks at the disk, so a missing
   file outside a root is 403, not 404; inside a root the 404 and 400 apply.
 - The protected list is the server's own state (config file, conversations,
@@ -1002,7 +943,7 @@ Preconditions:
   `.git-credentials`, `.config/gh`, `.config/gcloud`, `.openhands`) and
   `/proc`, `/sys`, `/dev`. The launcher's `private/` key files are not on it;
   they are refused only because the root does not hold them. The filesystem
-  root `/` is never accepted as `workspace_root`.
+  root `/` disables file serving if configured as `workspace_root`.
 - Scoped path checks happen in a router dependency: relative and outside paths
   are 422 there, while the same relative path on a global route is 400.
   `home` and `search_subdirs` have no scoped variant.

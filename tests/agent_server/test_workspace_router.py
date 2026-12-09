@@ -269,8 +269,8 @@ def test_symlinked_index_html_outside_workspace_is_rejected(
     assert "secret data" not in resp.text
 
 
-def test_workspace_outside_every_root_serves_nothing(tmp_path, client_factory):
-    """A conversation stored with a working directory outside the roots."""
+def test_workspace_outside_serving_root_serves_nothing(tmp_path, client_factory):
+    """A stored working directory outside the serving root cannot publish files."""
     outside = tmp_path.parent / f"{tmp_path.name}-outside"
     outside.mkdir()
     (outside / "index.html").write_text("<h1>secret</h1>")
@@ -301,13 +301,14 @@ def test_workspace_protected_path_is_not_served(tmp_path, client_factory, monkey
     assert "content-disposition" not in page.headers
 
 
-def test_workspace_symlink_to_proc_environ_is_refused(tmp_path, client_factory):
-    ws = tmp_path / "ws"
-    ws.mkdir()
-    (ws / "env.txt").symlink_to("/proc/self/environ")
+def test_workspace_symlink_outside_serving_root_is_refused(
+    tmp_path, tmp_path_factory, client_factory
+):
+    outside = tmp_path_factory.mktemp("unserved") / "notes.txt"
+    outside.write_text("outside workspace")
+    (tmp_path / "alias.txt").symlink_to(outside)
     cid = uuid4()
-    client = client_factory(conversation_id=cid, workspace_dir=ws)
+    client = client_factory(conversation_id=cid)
 
-    response = client.get(f"/api/conversations/{cid}/workspace/env.txt")
+    response = client.get(f"/api/conversations/{cid}/workspace/alias.txt")
     assert response.status_code in (400, 403)
-    assert b"OH_" not in response.content

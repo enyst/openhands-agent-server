@@ -190,10 +190,16 @@ Preconditions:
   test -z "$(find clients/typescript/src -newer clients/typescript/dist/index.js -print -quit)"
   control-agent-server llm preset deepseek
   F34="$AGENT_SERVER_VERIFY_RUN/fixtures/qa-f34"
-  mkdir -p "$F34/work" "$F34/files" "$F34/scoped"
+  SERVED34="$AGENT_SERVER_VERIFY_RUN/fixtures/served/qa-f34"
+  mkdir -p "$F34"
+  # Keep the downloadable workspaces separate from probe programs and transcripts.
+  for name in work files scoped; do
+    mkdir -p "$SERVED34/$name"
+    ln -sfn "$SERVED34/$name" "$F34/$name"
+  done
   SCID=$(control-agent-server conversation start --no-run --placeholder-agent --tools none --no-autotitle --workspace "$F34/scoped" \
     --prompt 'qa-f34-scoped: never run' --print-id)
-  control-agent-server api GET "/api/conversations/$SCID" --expect 200 --check execution_status eq idle --check workspace.working_dir eq "$F34/scoped"
+  control-agent-server api GET "/api/conversations/$SCID" --expect 200 --check execution_status eq idle --check workspace.working_dir eq "$SERVED34/scoped"
   cat > "$F34/lib.mjs" <<'JS'
   import assert from 'node:assert/strict';
   const root = 'file://' + process.cwd() + '/';
@@ -349,7 +355,7 @@ Preconditions:
   ```sh
   cat > "$F34/exec.mjs" <<'JS'
   import { m, host, apiKey, F34, assert } from './lib.mjs';
-  const dir = `${F34}/work`;
+  const dir = (await import('node:fs')).realpathSync(`${F34}/work`);
   const workspace = new m.RemoteWorkspace({ host, apiKey, workingDir: dir });
   const command = 'echo qa-f34-out; echo qa-f34-err >&2; pwd; printf qa-f34-exec > qa-f34-exec.txt';
   assert.deepEqual(await workspace.executeCommand(command, dir), {
@@ -366,7 +372,7 @@ Preconditions:
   test "$(cat "$F34/work/qa-f34-exec.txt")" = qa-f34-exec
   control-agent-server api GET /api/bash/bash_events/search --query kind__eq=BashCommand --query sort_order=TIMESTAMP_DESC --query limit=3 \
     --check items.0.command eq 'sleep 5' --check items.0.timeout eq 1 --check items.1.command eq 'exit 3' \
-    --check items.2.command contains qa-f34-out --check items.2.cwd eq "$F34/work" --save F34.workspace-exec/history
+    --check items.2.command contains qa-f34-out --check items.2.cwd eq "$SERVED34/work" --save F34.workspace-exec/history
   ```
   The first result is exact; `exit 3` reports 3; `sleep 5` with a 1 s timeout
   returns after about a second with exit `-1` (`timeout_occurred` stays
@@ -440,7 +446,8 @@ Preconditions:
   import { m, host, apiKey, F34, NOPE, assert } from './lib.mjs';
   const scid = process.argv[2];
   const workspace = new m.RemoteWorkspace({ host, apiKey, workingDir: '/qa-f34-ignored', conversationId: scid });
-  assert.equal((await workspace.executeCommand('pwd')).stdout, `${F34}/scoped\n`);
+  const cwd = (await import('node:fs')).realpathSync(`${F34}/scoped`);
+  assert.equal((await workspace.executeCommand('pwd')).stdout, cwd + '\n');
   await workspace.uploadText('qa-f34-scoped', `${F34}/scoped/qa-f34-scoped.txt`);
   assert.equal(await workspace.downloadAsText(`${F34}/scoped/qa-f34-scoped.txt`), 'qa-f34-scoped');
   await assert.rejects(workspace.uploadText('x', `${F34}/qa-f34-outside.txt`),
@@ -456,7 +463,7 @@ Preconditions:
   test "$(cat "$F34/scoped/qa-f34-scoped.txt")" = qa-f34-scoped
   test ! -e "$F34/qa-f34-outside.txt"
   control-agent-server api GET "/api/conversations/$SCID/bash/bash_events/search" --query kind__eq=BashCommand \
-    --check items len-eq 1 --check items.0.command eq pwd --check items.0.cwd eq "$F34/scoped" --save F34.workspace-scoped/history
+    --check items len-eq 1 --check items.0.command eq pwd --check items.0.cwd eq "$SERVED34/scoped" --save F34.workspace-scoped/history
   ```
   The workspace's own `workingDir` is ignored: `pwd` prints the
   conversation's workspace, the upload lands there, the outside path and
@@ -1487,7 +1494,7 @@ Preconditions:
   `AgentServerClient.git` and standalone), on a fresh `git-repo` fixture
   (commits `Initial commit` and `Add util`).
   ```sh
-  TREPO=$(control-agent-server fixture git-repo --name qa-f34-typed-repo --print-path)
+  TREPO=$(control-agent-server fixture git-repo --name served/qa-f34-typed-repo --print-path)
   THEAD=$(git -C "$TREPO" rev-parse HEAD)
   TROOT=$(git -C "$TREPO" rev-parse HEAD~1)
   cat > "$F34/typed-git.mjs" <<'JS'
@@ -1713,11 +1720,6 @@ Preconditions:
   `/server_info` probes and the count but no gated route.
 
 ## Gotchas
-
-- Conversations start, and `GET /api/file/download` and `GET /api/file/archive`
-  read, only inside the workspace root (`F04.workspace-root`,
-  `F14.workspace-guard`). The launcher's root is the run directory, so keep fixtures, fixture repositories and workspaces there;
-  elsewhere a start is 400 and a download 403.
 
 - The package is ESM only. Import `clients/typescript/dist/index.js` (most
   classes) and `dist/clients.js` (`ServerClient`, `FileClient`,

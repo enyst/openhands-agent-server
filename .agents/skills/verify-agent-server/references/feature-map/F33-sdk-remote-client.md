@@ -161,6 +161,7 @@ Preconditions:
   ```sh
   control-agent-server llm preset deepseek
   export F33="$AGENT_SERVER_VERIFY_RUN/fixtures/qa-f33"
+  export SERVED33="$AGENT_SERVER_VERIFY_RUN/fixtures/served/qa-f33"
   export OPENHANDS_SUPPRESS_BANNER=1
   mkdir -p "$F33"
   cat > "$F33/f33.py" <<'EOF'
@@ -387,7 +388,7 @@ Preconditions:
   import os
   import f33
 
-  ws = f33.workspace("files")
+  ws = f33.workspace(os.path.join(os.environ["SERVED33"], "files"))
   src = os.path.join(f33.DIR, "qa-f33-upload.bin")
   remote = os.path.join(ws.working_dir, "sub", "qa-f33-upload.bin")
   up = ws.file_upload(src, remote)
@@ -403,10 +404,10 @@ Preconditions:
   f33.emit("files", remote=remote, size=down.file_size)
   PY
   cmp "$F33/qa-f33-upload.bin" "$F33/qa-f33-download.bin"
-  control-agent-server api GET /api/file/download --query path="$F33/files/sub/qa-f33-upload.bin" --expect 200 \
+  control-agent-server api GET /api/file/download --query path="$SERVED33/files/sub/qa-f33-upload.bin" --expect 200 \
     --raw-out "$F33/qa-f33-rest.bin" --quiet --save F33.workspace-files/rest-download
   cmp "$F33/qa-f33-upload.bin" "$F33/qa-f33-rest.bin"
-  test "$(cat "$F33/files/qa-f33-bytes.txt")" = qa-f33-bytes
+  test "$(cat "$SERVED33/files/qa-f33-bytes.txt")" = qa-f33-bytes
   test ! -e "$F33/qa-f33-missing.bin"
   test ! -e "$AGENT_SERVER_VERIFY_RUN/server/qa-f33-relative.txt"
   ```
@@ -476,7 +477,7 @@ Preconditions:
 
 
   async def main():
-      path = os.path.join(f33.DIR, "async")
+      path = os.path.join(os.environ["SERVED33"], "async")
       os.makedirs(path, exist_ok=True)
       async with AsyncRemoteWorkspace(host=f33.URL, api_key=f33.KEY, working_dir=path) as ws:
           r = await ws.execute_command("printf qa-f33-async; pwd >&2", cwd=path)
@@ -509,7 +510,7 @@ Preconditions:
   PY
   test "$(cat "$F33/async-down.txt")" = qa-f33-async-bytes
   control-agent-server api GET /api/bash/bash_events/search --query kind__eq=BashCommand --query sort_order=TIMESTAMP_DESC --query limit=2 \
-    --check items.1.command contains qa-f33-async --check items.1.cwd eq "$F33/async" \
+    --check items.1.command contains qa-f33-async --check items.1.cwd eq "$SERVED33/async" \
     --check items.0.command contains qa-f33-async-bg --save F33.async-workspace/command
   control-agent-server api GET /api/bash/bash_events/search --query kind__eq=BashOutput --query command_id__eq="$(jq -r .command_id "$F33/async.json")" \
     --check items.-1.exit_code eq "$(jq .exit_code "$F33/async.json")" --check items.-1.exit_code ne 0 \
@@ -2037,10 +2038,8 @@ Preconditions:
 
 ## Gotchas
 
-- Conversations start, and `GET /api/file/download` and `GET /api/file/archive`
-  read, only inside the workspace root (`F04.workspace-root`,
-  `F14.workspace-guard`). The launcher's root is the run directory, so keep fixtures, fixture repositories and workspaces there;
-  elsewhere a start is 400 and a download 403.
+- File downloads and archives use the operator's serving root
+  (`F14.workspace-guard`). The launcher uses `fixtures/served/`.
 
 - `exec` reports the probe's stdout in `stdout_tail` and the full transcript
   under `evidence/<ID>/probe.json`; the SDK logs (and, without

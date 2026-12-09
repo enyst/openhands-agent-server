@@ -10,10 +10,7 @@ Behaves like a plain static file server:
 - A request that resolves to a directory serves ``index.html`` if present,
   otherwise returns 404.
 - Path traversal outside of the workspace is rejected.
-- Only files inside a workspace root are served (see ``file_access``): a
-  conversation stored with a working directory outside every root, or inside
-  a protected path, serves nothing (403), and a symlink in the workspace that
-  leads outside the roots is refused the same way.
+- The workspace and the file must also pass the server's file-serving policy.
 """
 
 import asyncio
@@ -82,8 +79,7 @@ def _resolve_target(workspace_dir: Path, file_path: str) -> Path:
 def _serve_path(
     workspace_dir: Path, file_path: str, policy: FileAccessPolicy
 ) -> FileResponse:
-    # The whole workspace must be inside a root, so a conversation stored
-    # before the limit (or with a root that changed since) serves nothing.
+    # An otherwise valid conversation can work outside the serving root.
     policy.check(workspace_dir)
     target = _resolve_target(workspace_dir, file_path)
 

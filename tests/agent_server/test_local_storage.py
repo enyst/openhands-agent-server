@@ -45,7 +45,6 @@ def client(tmp_path, monkeypatch) -> Iterator[TestClient]:
         "OH_CONVERSATION_RUNTIME": "local",
         "OH_CONVERSATIONS_PATH": str(tmp_path / "conversations"),
         "OH_CONVERSATION_WORKTREE_ROOT": str(tmp_path / "worktrees"),
-        "OH_WORKSPACE_PATH": str(tmp_path),
         "OH_PERSISTENCE_DIR": str(tmp_path / "persistence"),
         "OH_SECRET_KEY": "key",
     }.items():

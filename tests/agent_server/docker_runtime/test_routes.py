@@ -160,6 +160,72 @@ def test_root_conversation_proxy_preserves_canonical_path(tmp_path, monkeypatch)
     assert captured["upstream_path"] == f"/api/conversations/{conversation_id}"
 
 
+@pytest.mark.parametrize(
+    ("workspace", "expected"),
+    [("served/site", 200), ("outside", 403), ("served", 403)],
+)
+async def test_proxy_checks_host_workspace_for_reads(
+    tmp_path, monkeypatch, workspace, expected
+):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("OH_PERSISTENCE_DIR", str(tmp_path / "persistence"))
+    config = Config(
+        workspace_root=tmp_path / "served",
+        conversations_path=tmp_path / "served" / "state",
+        secret_key=SecretStr("outer-key"),
+        session_api_keys=["outer-key"],
+        conversation_runtime="docker",
+        preload_tools=False,
+    )
+    app = create_app(config)
+    service = AsyncMock()
+    app.dependency_overrides[routers.get_conversation_service] = lambda: service
+    registry = server_context_of(app).conversation_registry
+    assert isinstance(registry, DockerConversationRegistry)
+    cid = uuid4()
+    registry.provisioning.create(cid, tmp_path / workspace)
+    monkeypatch.setattr(
+        registry,
+        "get_or_create",
+        AsyncMock(
+            return_value=SimpleNamespace(host="http://inner", api_key="inner-key")
+        ),
+    )
+
+    async def proxy(*args, on_close, **kwargs):
+        await on_close()
+        return Response(content=b"fixture")
+
+    monkeypatch.setattr(routers, "proxy_http", proxy)
+    base = f"/api/conversations/{cid}"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        for route in (
+            "workspace/page.txt",
+            "workspace",
+            "file/download",
+            "file/archive",
+        ):
+            url = f"{base}/{route}"
+            params = (
+                {"path": "/workspace/page.txt"} if route.startswith("file/") else {}
+            )
+            assert (await client.get(url, params=params)).status_code == 401
+            response = await client.get(
+                url, params=params, headers={"X-Session-API-Key": "outer-key"}
+            )
+            assert response.status_code == expected
+            if expected == 200:
+                assert response.content == b"fixture"
+        upload = await client.post(
+            f"{base}/file/upload",
+            params={"path": "/workspace/new.txt"},
+            headers={"X-Session-API-Key": "outer-key"},
+        )
+        assert upload.status_code == 200
+
+
 @pytest.mark.parametrize("is_git_repository", [False, True])
 def test_worktree_start_forwards_only_mounted_host_paths(
     tmp_path, monkeypatch, is_git_repository

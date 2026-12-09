@@ -28,7 +28,6 @@ Routes: `GET /api/conversations/search`, `GET /api/conversations/count`,
 - `F04.create-agent-profile`: `agent_profile_id` resolves a stored Agent Profile and its LLM profile and records `launched_agent_profile`.
 - `F04.create-validation`: a missing agent source, two agent sources, a missing workspace, a bad tag key, `max_iterations` 0 and invalid `agent_settings` are 422; an unknown `agent_profile_id` is 404; a profile with a dangling LLM reference is 422 `unresolved_profile_references`; no key is 401; nothing is created.
 - `F04.create-validation-redaction`: a 422 caused by a wrongly typed field next to the LLM key (in an inline `agent.llm` and in `agent_settings.llm`) never contains the posted key; where the error echoes the enclosing object, the key reads `<redacted>`.
-- `F04.workspace-root`: a conversation starts only with a working directory inside the workspace root (`workspace_root`; the launcher sets it to the run directory). A directory beside the root, `/`, a `..` that leaves it and a symlink inside it that leads out are 400 `The conversation's working directory must be inside the workspace root`, and nothing is created.
 - `F04.create-idempotent`: re-posting an existing client `conversation_id` returns 200 with the same conversation, creates nothing and does not resend the initial message.
 - `F04.create-initial-message-run-false`: an `initial_message` with `"run": false` is recorded without starting a run (the same body with `"run": true` runs).
 - `F04.create-initial-sender`: an `initial_message` with `sender_conversation_id` naming another conversation saves the first user message with `sender: "conversation:<sender id hex>"` and a first text part naming the sender (`[Sent by [<title>](conversation:<hex>), another conversation, not by the user. ...]`); an unknown sender or the new conversation's own id is 422 and creates nothing.
@@ -293,29 +292,6 @@ EOF
   Both are 422 naming `num_retries`; the inline-agent error carries only the
   bad value, and the `agent_settings` error echoes the whole body with
   `api_key` replaced by `<redacted>`. Neither raw body contains a sentinel.
-- **Working directory inside the workspace root (`F04.workspace-root`).**
-  Four ways to point a new conversation outside the root (the run directory).
-  ```sh
-  BEFORE=$(control-agent-server api GET /api/conversations/count --field .)
-  OUTW="$AGENT_SERVER_VERIFY_RUN-qa-f04-outside"
-  mkdir -p "$OUTW"
-  ln -sfn "$OUTW" "$F/qa-f04-out-link"
-  for D in "$OUTW" / "$F/../../$(basename "$OUTW")" "$F/qa-f04-out-link"; do
-    control-agent-server api POST /api/conversations \
-      --json "{\"workspace\": {\"working_dir\": \"$D\"}, \"agent\": $OFFLINE_AGENT, \"autotitle\": false}" \
-      --expect 400 --check detail contains 'must be inside the workspace root' > /dev/null
-  done
-  control-agent-server api POST /api/conversations \
-    --json "{\"workspace\": {\"working_dir\": \"$OUTW\"}, \"agent\": $OFFLINE_AGENT, \"autotitle\": false}" \
-    --expect 400 --save F04.workspace-root/outside
-  control-agent-server api GET /api/conversations/count --check . eq "$BEFORE"
-  rm "$F/qa-f04-out-link"
-  rm -rf "$OUTW"
-  ```
-  All four are 400 and the count does not move: the path is resolved before
-  the check, so `..` and the symlink are refused like the plain outside
-  directory. Every other recipe here starts inside `$F`, which shows that a
-  directory inside the root is accepted.
 - **Idempotent create with a client id (`F04.create-idempotent`).** The same
   body twice, with an initial message that the stub answers with `finish`.
   ```sh
@@ -873,12 +849,10 @@ EOF
   call occupies the only run slot, so a child is rejected before creation.
   ```sh
   CRUN=$(control-agent-server launch --new --name f04-child-capacity --config-json '{"max_concurrent_runs":1}' --print-run)
-  CREPO="$CRUN/fixtures/qa-f04-repo"
-  cp -a "$REPO" "$CREPO"
   trap 'control-agent-server stop --run "$CRUN" >/dev/null' EXIT
   control-agent-server doctor --run "$CRUN"
   FULL_PARENT=$(control-agent-server api POST /api/conversations --run "$CRUN" \
-    --json "{\"workspace\":{\"working_dir\":\"$CREPO\"},\"agent\":$HANG_AGENT,\"autotitle\":false,\"initial_message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Wait.\"}]}}" \
+    --json "{\"workspace\":{\"working_dir\":\"$REPO\"},\"agent\":$HANG_AGENT,\"autotitle\":false,\"initial_message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Wait.\"}]}}" \
     --expect 201 --field id)
   control-agent-server conversation wait "$FULL_PARENT" --run "$CRUN" --until running --timeout 30
   control-agent-server api POST "/api/conversations/$FULL_PARENT/children" --run "$CRUN" \

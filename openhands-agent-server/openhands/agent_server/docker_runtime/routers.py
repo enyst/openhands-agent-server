@@ -53,6 +53,7 @@ from openhands.sdk.conversation.request import ConversationContainerOptions
 from openhands.sdk.errors import (
     Conflict,
     DomainError,
+    Forbidden,
     Gone,
     Invalid,
     NotFound,
@@ -117,6 +118,31 @@ async def _proxy_with_session(
     client disconnects), so a long-lived proxied stream keeps the container
     from being evicted while a client is still reading from it.
     """
+    if request.method in {"GET", "HEAD"}:
+        # Apply the host boundary to the actual destination of both the
+        # preview router and the generic conversation proxy, including
+        # containers whose image predates the serving root.
+        url = httpx.URL(container.host + strip_auth_query(upstream_path))
+        prefix = f"/api/conversations/{conversation_id}"
+        path = url.path.rstrip("/")
+        if path != prefix and not path.startswith(prefix + "/"):
+            raise Invalid("Invalid conversation route")
+        tail = path.removeprefix(prefix + "/")
+        file_read = tail in {"file/download", "file/archive"}
+        if file_read or tail == "workspace" or tail.startswith("workspace/"):
+            root = await run_store(registry.container_serving_root, conversation_id)
+            if root == "/":
+                raise Forbidden("Path is outside the workspace")
+            if file_read:
+                paths = url.params.get_list("path")
+                if len(paths) != 1:
+                    raise Unprocessable("Expected one absolute workspace path")
+                requested = Path(paths[0])
+                if not requested.is_relative_to(root) or ".." in requested.parts:
+                    raise Unprocessable(
+                        "path must be inside the conversation workspace"
+                    )
+
     registry.attach_session(conversation_id)
     release = registry.acquire_lease(conversation_id)
 

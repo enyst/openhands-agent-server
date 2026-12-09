@@ -1097,8 +1097,8 @@ async def archive_directory(
 ) -> FileResponse:
     """Archive a workspace directory for persistence before runtime deletion.
 
-    Produces a downloadable archive of ``path``, which must be inside a
-    workspace (the roots ``GET /api/file/download`` accepts) and must not
+    Produces a downloadable archive of ``path``, which must be inside the
+    configured serving root, as for ``GET /api/file/download``, and must not
     contain the server's own state or a credential directory; otherwise 403.
     Symlinks are never followed out of the requested directory, so the archive
     cannot include files from outside it. The temporary archive is created

@@ -51,8 +51,6 @@ def run_agent_server(port, api_key):
     # stable across different config parsing behaviors.
     os.environ["OH_SESSION_API_KEYS_0"] = api_key
     os.environ["SESSION_API_KEY"] = api_key
-    # The conversations below run in /tmp/test-workspace: make it the root.
-    os.environ["OH_WORKSPACE_PATH"] = "/tmp/test-workspace"
     sys.argv = ["agent-server", "--port", str(port)]
     from openhands.agent_server.__main__ import main
 
