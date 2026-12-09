@@ -1,4 +1,4 @@
-"""Agent terminals must not expose credentials stripped by ``sanitized_env``."""
+"""Agent terminals only receive credentials meant for task commands."""
 
 import tempfile
 
@@ -15,9 +15,16 @@ STRIPPED = {
     "OH_SESSION_API_KEYS_0": "session-key-for-test",
     "SESSION_API_KEY": "legacy-session-key-for-test",
     "OH_SECRET_KEY": "cipher-key-for-test",
+    "OPENAI_API_KEY": "server-provider-key-for-test",
+    "LLM_API_KEY": "server-llm-key-for-test",
+    "OH_LLM_API_KEY_REFRESH_HEADERS": "server-refresh-header-for-test",
+    "CLAUDE_CODE_OAUTH_TOKEN": "server-oauth-token-for-test",
 }
-KEPT = {"OH_WEBHOOKS_0_BASE_URL": "https://app.example.com/api/v1/webhooks"}
-LIST_ENV_NAMES = "env | cut -d= -f1 | grep -E '^(OH|SESSION)_'"
+KEPT = {
+    "OH_WEBHOOKS_0_BASE_URL": "https://app.example.com/api/v1/webhooks",
+    "TASK_API_KEY": "unrelated-task-key-for-test",
+}
+LIST_ENV_NAMES = "env | cut -d= -f1"
 
 
 @pytest.fixture(autouse=True)
@@ -58,6 +65,26 @@ def test_pooled_terminal_does_not_expose_sanitized_env_vars():
             executor.close()
 
     _assert_sanitized(obs)
+
+
+def test_task_can_supply_its_own_model_key(tmp_path):
+    session = create_terminal_session(
+        work_dir=str(tmp_path),
+        terminal_type="tmux",
+        env={"OPENAI_API_KEY": "task-provider-key", "OH_SECRET_KEY": "still-stripped"},
+    )
+    try:
+        session.initialize()
+        obs = session.execute(
+            TerminalAction(
+                command='test "$OPENAI_API_KEY" = task-provider-key '
+                '&& test -z "${OH_SECRET_KEY+x}" '
+                "&& ! tmux show-environment -g OPENAI_API_KEY >/dev/null 2>&1"
+            )
+        )
+    finally:
+        session.close()
+    assert obs.exit_code == 0
 
 
 @pytest.mark.parametrize("terminal_type", ["tmux", "subprocess"])

@@ -332,7 +332,90 @@ def http_client(timeout: float = 60.0) -> Any:
     return httpx.Client(timeout=timeout, follow_redirects=False, trust_env=False)
 
 
+# A run launched with --jwt-issuer holds its own P-384 (ES384) signing key, and the
+# server trusts its public half (OH_AUTH_PUBLIC_KEYS_0_*), like a real token
+# issuer such as the Canvas host. The CLI mints tokens for it on demand.
+JWT_ISSUER = "https://qa-issuer.invalid"
+JWT_AUDIENCE = "agent-server"
+JWT_KID = "qa-es384"
+JWT_MODES = ["jwt", "jwt-expired", "jwt-wrong-aud", "jwt-init-scope"]
+
+
+def jwt_issuer_path(run: Run) -> Path:
+    return run.private / "jwt_issuer.json"
+
+
+def write_jwt_issuer(run: Run) -> None:
+    from joserfc import jwk
+
+    key = jwk.ECKey.generate_key("P-384")
+    jwt_issuer_path(run).write_text(json.dumps(key.as_dict(private=True)))
+
+
+def _jwt_issuer_key(run: Run) -> Any:
+    from joserfc import jwk
+
+    path = jwt_issuer_path(run)
+    if not path.exists():
+        usage_error(
+            "JWT auth needs a run launched with --jwt-issuer",
+            example=f"{CLI} launch --new --jwt-issuer",
+        )
+    return jwk.ECKey.import_key(json.loads(path.read_text()))
+
+
+def jwt_issuer_env(run: Run) -> dict[str, str]:
+    if not jwt_issuer_path(run).exists():
+        return {}
+    public = _jwt_issuer_key(run).as_pem(private=False).decode()
+    return {
+        "OH_AUTH_PUBLIC_KEYS_0_KID": JWT_KID,
+        "OH_AUTH_PUBLIC_KEYS_0_PUBLIC_KEY": public,
+        "OH_AUTH_PUBLIC_KEYS_0_ISSUER": JWT_ISSUER,
+        "OH_AUTH_PUBLIC_KEYS_0_AUDIENCE": JWT_AUDIENCE,
+        # The key may sign init tokens too, so jwt-init-scope proves that a
+        # valid init token is refused on /api/*, not that the key forbids it.
+        "OH_AUTH_PUBLIC_KEYS_0_SCOPES_0": "api",
+        "OH_AUTH_PUBLIC_KEYS_0_SCOPES_1": "init",
+    }
+
+
+def mint_jwt(
+    run: Run, mode: str = "jwt", *, subject: str = "qa-member", ttl: int = 300
+) -> tuple[str, dict[str, Any]]:
+    """Sign a token with the run's issuer key. ``jwt`` is valid; the other
+    modes are each wrong in one way the server must refuse."""
+    from joserfc import jwt
+
+    key = _jwt_issuer_key(run)
+    now = int(time.time())
+    claims: dict[str, Any] = {
+        "iss": JWT_ISSUER,
+        "aud": JWT_AUDIENCE,
+        "sub": subject,
+        "scope": "api",
+        "iat": now,
+        "nbf": now - 5,
+        "exp": now + ttl,
+    }
+    if mode == "jwt-expired":
+        claims.update(nbf=now - 600, exp=now - 300)
+    elif mode == "jwt-wrong-aud":
+        claims["aud"] = "qa-other-audience"
+    elif mode == "jwt-init-scope":
+        claims["scope"] = "init"
+    elif mode != "jwt":
+        usage_error(f"unknown JWT mode {mode}; one of {', '.join(JWT_MODES)}")
+    token = jwt.encode(
+        {"alg": "ES384", "kid": JWT_KID}, claims, key, algorithms=["ES384"]
+    )
+    REDACT.add(token, mode)
+    return token, claims
+
+
 def auth_headers(run: Run, mode: str = "header") -> dict[str, str]:
+    if mode in JWT_MODES:
+        return {"Authorization": f"Bearer {mint_jwt(run, mode)[0]}"}
     key = run.session_key
     if mode == "none" or not key:
         return {}
@@ -541,6 +624,7 @@ def server_env(
     previous_secret = run.private / "previous_secret_key"
     if run.data.get("keep_previous_secret_key") and previous_secret.exists():
         env["OH_PREVIOUS_SECRET_KEYS_0"] = previous_secret.read_text().strip()
+    env.update(jwt_issuer_env(run))
     env.update(extra)
     return env
 
@@ -698,6 +782,7 @@ def cmd_launch(args: argparse.Namespace) -> dict[str, Any]:
         "preload_tools": args.preload_tools,
         "deferred_init": args.deferred_init,
         "auth": not args.no_auth,
+        "jwt_issuer": bool(args.jwt_issuer),
         "checkout": str(checkout),
         "checkout_sha": git("rev-parse", "HEAD", cwd=checkout),
         "checkout_ref": git("rev-parse", "--abbrev-ref", "HEAD", cwd=checkout),
@@ -710,6 +795,8 @@ def cmd_launch(args: argparse.Namespace) -> dict[str, Any]:
         (run.private / "session_api_key").write_text(secrets.token_urlsafe(24))
     if not args.no_secret_key:
         (run.private / "secret_key").write_text(secrets.token_urlsafe(32))
+    if args.jwt_issuer:
+        write_jwt_issuer(run)
     run.register_secrets()
     write_git_identity(run.dir / "home")
     overrides = json.loads(args.config_json) if args.config_json else {}
@@ -1018,6 +1105,21 @@ def ws_probe(run: Run, path: str, auth: str) -> dict[str, Any]:
     return result
 
 
+def cmd_jwt(args: argparse.Namespace) -> dict[str, Any]:
+    run = resolve_run(args.run, require_alive=False)
+    token, claims = mint_jwt(run, args.mode, subject=args.subject, ttl=args.ttl)
+    if args.print_token:
+        print(token)
+        raise SystemExit(0)
+    return {
+        "ok": True,
+        "run": str(run.dir),
+        "mode": args.mode,
+        "token": token,
+        "claims": claims,
+    }
+
+
 def cmd_doctor(args: argparse.Namespace) -> dict[str, Any]:
     run = resolve_run(args.run, require_alive=False)
     checks: list[dict[str, Any]] = []
@@ -1121,6 +1223,12 @@ def cmd_doctor(args: argparse.Namespace) -> dict[str, Any]:
             "first-frame" if run.data.get("auth") else "none",
         )
         check("ws-accepts-first-frame-auth", allowed_socket["open"], allowed_socket)
+    if not dormant and jwt_issuer_path(run).exists():
+        with http_client(timeout=10) as client:
+            jwt_status = client.get(
+                run.url + "/api/conversations/count", headers=auth_headers(run, "jwt")
+            ).status_code
+        check("http-accepts-jwt", jwt_status == 200, {"status": jwt_status})
     if run.log_path.exists():
         text = run.log_path.read_text(errors="replace")
         tracebacks = text.count("Traceback (most recent call last)")
@@ -1504,6 +1612,10 @@ WS_AUTH_MODES = [
     "bad-header",
     "previous",
     "key",
+    "jwt-header",
+    "jwt-frame",
+    "jwt-bad-header",
+    "jwt-bad-frame",
 ]
 SESSION_FRAME_TYPES = {
     "sync",
@@ -1565,6 +1677,14 @@ def ws_session(
         params["session_api_key"] = "qa-wrong-key"
     if auth == "bad-header":
         headers[SESSION_HEADER] = "qa-wrong-key"
+    token: str | None = None
+    if auth in ("jwt-header", "jwt-bad-header", "jwt-frame", "jwt-bad-frame"):
+        token = mint_jwt(
+            run, "jwt" if auth in ("jwt-header", "jwt-frame") else "jwt-expired"
+        )[0]
+        if auth.endswith("-header"):
+            headers["Authorization"] = f"Bearer {token}"
+            token = None
     url = ws_url(run, path) + (f"?{urlencode(params)}" if params else "")
     frames = 0
     kinds: dict[str, int] = {}
@@ -1586,6 +1706,8 @@ def ws_session(
                 ws.send(json.dumps({"type": "auth", "session_api_key": key}))
             elif auth == "bad":
                 ws.send(json.dumps({"type": "auth", "session_api_key": "qa-wrong-key"}))
+            elif token is not None:
+                ws.send(json.dumps({"type": "auth", "token": token}))
             for message in sends:
                 ws.send(message)
                 sink(
@@ -4639,6 +4761,7 @@ NEEDS = (
     "chromium",
     "vscode",
     "network",
+    "root",
 )
 
 
@@ -4730,6 +4853,14 @@ def machine_capabilities() -> dict[str, dict[str, Any]]:
             vscode or f"no code-server at {code_server}",
         ),
         "network": network_reachable("https://github.com"),
+        # Recipes that run the server as a throwaway OS account (useradd, setpriv).
+        "root": (
+            os.geteuid() == 0
+            and bool(shutil.which("useradd") and shutil.which("setpriv")),
+            "root with useradd and setpriv"
+            if os.geteuid() == 0
+            else "not running as root",
+        ),
     }
     return {
         name: {"available": ok, "detail": detail}
@@ -5475,6 +5606,7 @@ def build_parser() -> argparse.ArgumentParser:
   export {RUN_ENV}=$({CLI} launch --new --print-run)
   {CLI} launch --new --name baseline --checkout ../agent-sdk-base
   {CLI} launch --new --no-auth                    # exercise the unauthenticated mode
+  {CLI} launch --new --jwt-issuer                 # also trust signed tokens; then --auth jwt
   {CLI} launch --new --deferred-init              # dormant until POST /api/init
   {CLI} launch --new --webhook-sink                # then: {CLI} sink read --path /events
   {CLI} launch --new --share-conversations-from $RUN_A   # a second instance on A's conversations
@@ -5495,6 +5627,11 @@ secret key all private to the run. Without --new, an already-live run
     p.add_argument("--port", type=int, help="port (default: a free one)")
     p.add_argument("--name", help="label appended to the run directory name")
     p.add_argument("--no-auth", action="store_true", help="no session API key")
+    p.add_argument(
+        "--jwt-issuer",
+        action="store_true",
+        help="give the run a signing key the server trusts (api and ws --auth jwt*)",
+    )
     p.add_argument(
         "--no-secret-key",
         action="store_true",
@@ -5634,6 +5771,28 @@ secret key all private to the run. Without --new, an already-live run
 
     p = sub(
         commands,
+        "jwt",
+        "Mint a token signed by the run's issuer key (launch --jwt-issuer).",
+        f"""\
+  TOKEN=$({CLI} jwt --print-token)
+  curl -H "Authorization: Bearer $TOKEN" "$URL/api/conversations/count"
+  {CLI} jwt --mode jwt-expired --print-token
+  {CLI} jwt --subject github:6080905 --ttl 900
+
+The token is ES384-signed, kid {JWT_KID}, iss {JWT_ISSUER}, aud {JWT_AUDIENCE},
+scope api, the shape a member-session issuer such as the Canvas host sends.
+Output is redacted unless --print-token is given.""",
+        cmd_jwt,
+    )
+    p.add_argument("--mode", choices=JWT_MODES, default="jwt")
+    p.add_argument("--subject", default="qa-member", help="sub claim")
+    p.add_argument("--ttl", type=int, default=300, help="seconds until exp")
+    p.add_argument(
+        "--print-token", action="store_true", help="print only the raw token"
+    )
+
+    p = sub(
+        commands,
         "logs",
         "Tail or grep the server log.",
         f"""\
@@ -5672,7 +5831,9 @@ secret key all private to the run. Without --new, an already-live run
   CID=$({CLI} api POST /v1/chat/completions --auth bearer --json-file req.json --print-header X-OpenHands-ServerConversation-ID)
   {CLI} api POST /v1/chat/completions --auth bearer --json-file stream.json --sse --check frames.-1 eq '[DONE]'
 
---auth: header (default), none, bad (wrong key). --expect accepts 200, 2xx,
+--auth: header (default), none, bad (wrong key); with launch --jwt-issuer,
+jwt (a valid api-scope token as Authorization: Bearer), jwt-expired,
+jwt-wrong-aud, jwt-init-scope. --expect accepts 200, 2xx,
 or a list like 404,422. --check FIELD OP [VALUE] asserts on the JSON body
 (dotted paths; '.' is the whole body; numbers compare numerically; contains
 works on lists and strings). --field prints one value instead of JSON, for
@@ -5700,7 +5861,16 @@ under <run>/evidence/FEATURE/NAME.json.""",
     p.add_argument("--cookie", help="raw Cookie header value")
     p.add_argument(
         "--auth",
-        choices=["header", "none", "bad", "previous", "bearer", "bearer-bad", "init"],
+        choices=[
+            "header",
+            "none",
+            "bad",
+            "previous",
+            "bearer",
+            "bearer-bad",
+            "init",
+            *JWT_MODES,
+        ],
         default="header",
     )
     p.add_argument("--expect", help="expected status: 200, 2xx, 404,422")
@@ -5778,6 +5948,8 @@ under <run>/evidence/FEATURE/NAME.json.""",
   {CLI} conversation send <id> --text 'say hi'
   {CLI} ws stop live --expect-kind MessageEvent
   {CLI} ws listen /sockets/bash-events --auth bad --expect-close 4001
+  {CLI} ws listen /sockets/bash-events --auth jwt-header --send '{{"command":"echo hi"}}' --until-kind BashOutput
+  {CLI} ws listen /sockets/bash-events --auth jwt-bad-frame --expect-close 4001
   {CLI} ws listen /sockets/bash-events --auth query --query session_api_key=wrong --expect-reject 403
   {CLI} ws listen /app-backends/qa-backend/ws --auth none --header 'Origin: http://127.0.0.1:8000' \
       --header "Cookie: oh_app_backend_session=$TOKEN" --send hello --count 1""",
@@ -5792,6 +5964,8 @@ under <run>/evidence/FEATURE/NAME.json.""",
   {CLI} ws listen /sockets/events/<id> --query resend_mode=all --duration 5
   {CLI} ws listen /sockets/events/<id> --until-kind ConversationStateUpdateEvent --duration 30
   {CLI} ws listen /sockets/bash-events --auth bad --expect-close 4001
+  {CLI} ws listen /sockets/bash-events --auth jwt-header --send '{{"command":"echo hi"}}' --until-kind BashOutput
+  {CLI} ws listen /sockets/bash-events --auth jwt-bad-frame --expect-close 4001
   {CLI} ws listen /sockets/events/<id> --send '{{"role":"user","content":[{{"type":"text","text":"hi"}}],"run":true}}' --duration 20
 
 --auth: first-frame (default; sends {{"type":"auth",...}} first), query

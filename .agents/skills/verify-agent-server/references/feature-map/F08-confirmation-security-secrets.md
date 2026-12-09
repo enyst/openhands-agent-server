@@ -40,6 +40,8 @@ Routes: `POST /api/conversations/{conversation_id}/events/respond_to_confirmatio
 - `F08.secrets-errors`: a missing or non-object `secrets`, an unknown secret kind and a `LookupSecret` without `url` are 422; an unknown conversation is 404; no key is 401; nothing is stored.
 - `F08.secrets-bad-value`: a number, `null` or a boolean as a secret value is refused with 422, not a 500.
 - `F08.secrets-terminal`: a terminal command that names a runtime secret receives its value, while the observation and the next request to the model show `<secret-hidden>` and the plaintext is stored nowhere.
+- `F08.terminal-server-credentials`: the agent's terminal never inherits the server's model credentials (`OPENAI_API_KEY`, `LLM_API_KEY` and the rest of `_MODEL_CREDENTIAL_ENV_VARS` in `openhands-tools/openhands/tools/terminal/env.py`) nor the conversation's own `llm.api_key`, while a runtime secret with one of those names still reaches a command that names it; the global `/api/bash` service on the same server still passes the server's value (`F13.env-config-credentials`).
+- `F08.terminal-nologin-account`: on a server running as a non-root account whose passwd shell is `/usr/sbin/nologin`, with `SHELL` unset, the agent's terminal still starts Bash in tmux as that account, and the conversation finishes.
 - `F08.secrets-task-delegate`: a runtime secret of the conversation reaches the terminal of a sub-agent its task tool delegates to; the delegate's observation and its next model request show `<secret-hidden>`, and the plaintext is stored nowhere.
 - `F08.secrets-agent-message`: a registered secret value in the model's text reply is stored and returned as `<secret-hidden>` in the agent's `MessageEvent`, and the plaintext is stored nowhere.
 - `F08.secrets-git-provider`: a `GITHUB_TOKEN` runtime secret is what the agent's `git` uses for `https://github.com`, without the command naming the secret.
@@ -520,6 +522,85 @@ KID=$(control-agent-server api POST /api/conversations \
   recorded model requests carry the masked text and never the value, and no
   server file holds the plaintext although the name is stored (the positive
   control for the glob). The run saved the state, so GET lists the name.
+- **The server's model keys stay out of the terminal (`F08.terminal-server-credentials`).**
+  A second run whose environment carries two model credentials. The first
+  conversation prints what its terminal sees; the second posts a runtime
+  secret named `OPENAI_API_KEY` first, and its command names it.
+  ```sh
+  MK=$(control-agent-server launch --new --name f08-modelkeys --print-run \
+    --env OPENAI_API_KEY=qa-f08-server-openai --env LLM_API_KEY=qa-f08-server-llm)
+  trap 'control-agent-server stop --run "$MK" >/dev/null 2>&1 || true' EXIT
+  control-agent-server config --run "$MK" | jq -e '.server_env.OPENAI_API_KEY == "<set>" and .server_env.LLM_API_KEY == "<set>"'
+  mkdir -p "$W/modelkeys" "$W/modelkeys-secret"
+  MK_STUB=$(control-agent-server fixture llm-stub --run "$MK" --name qa-f08-modelkeys \
+    --step 'tool:terminal:{"command":"echo \"oa=${OPENAI_API_KEY:-unset} llm=${LLM_API_KEY:-unset}\" > qa-f08-modelkeys.txt"}' \
+    --step "$FINISH" --print-path)
+  MK_AGENT="{\"llm\": {\"model\": \"openai/qa-stub\", \"api_key\": \"qa-f08-conv-key\", \"base_url\": \"$MK_STUB/v1\", \"num_retries\": 0}, \"tools\": [{\"name\": \"terminal\"}]}"
+  MKC=$(control-agent-server api POST /api/conversations --run "$MK" \
+    --json "{\"workspace\": {\"working_dir\": \"$W/modelkeys\"}, \"agent\": $MK_AGENT, \"autotitle\": false}" --expect 201 --field id)
+  control-agent-server api POST "/api/conversations/$MKC/events" --run "$MK" --json "$(jq -c '. + {run: true}' <<<"$MSG")" \
+    --expect 200 --save F08.terminal-server-credentials/send
+  control-agent-server conversation wait "$MKC" --run "$MK" --until finished --timeout 120
+  test "$(cat "$W/modelkeys/qa-f08-modelkeys.txt")" = 'oa=unset llm=unset'
+  test -z "$(grep -rl qa-f08-conv-key "$W/modelkeys")"
+  MKS_STUB=$(control-agent-server fixture llm-stub --run "$MK" --name qa-f08-modelkeys-secret \
+    --step 'tool:terminal:{"command":"printf %s \"$OPENAI_API_KEY\" > qa-f08-modelkeys-secret.txt"}' \
+    --step "$FINISH" --print-path)
+  MKS=$(control-agent-server api POST /api/conversations --run "$MK" \
+    --json "{\"workspace\": {\"working_dir\": \"$W/modelkeys-secret\"}, \"agent\": ${MK_AGENT/$MK_STUB/$MKS_STUB}, \"autotitle\": false}" --expect 201 --field id)
+  control-agent-server api POST "/api/conversations/$MKS/secrets" --run "$MK" --json '{"secrets": {"OPENAI_API_KEY": "qa-f08-runtime-openai"}}' \
+    --expect 200 --save F08.terminal-server-credentials/secret
+  control-agent-server api POST "/api/conversations/$MKS/events" --run "$MK" --json "$(jq -c '. + {run: true}' <<<"$MSG")" --expect 200
+  control-agent-server conversation wait "$MKS" --run "$MK" --until finished --timeout 120
+  test "$(cat "$W/modelkeys-secret/qa-f08-modelkeys-secret.txt")" = qa-f08-runtime-openai
+  control-agent-server api POST /api/bash/execute_bash_command --run "$MK" \
+    --json '{"command": "echo \"oa=${OPENAI_API_KEY:-unset}\""}' \
+    --check stdout eq 'oa=qa-f08-server-openai'$'\n' --save F08.terminal-server-credentials/global-bash
+  control-agent-server stop --run "$MK"
+  ```
+  Both server credentials are unset in the agent's terminal and the
+  conversation's own `api_key` is nowhere in its workspace, yet the runtime
+  secret of the same name reaches the command that names it. The global
+  `/api/bash` command on the same server still prints the server's
+  `OPENAI_API_KEY`: the filter lives in the terminal tool
+  (`build_terminal_env`), not in `sanitized_env`.
+- **Terminal under a `nologin` service account (`F08.terminal-nologin-account`).**
+  Needs: `root`
+
+  A throwaway account whose passwd shell is `/usr/sbin/nologin` runs a
+  second server of this checkout, with a clean environment (no `SHELL`).
+  The checkout must be readable by that account; run it on a disposable
+  host. Before the fix, tmux started the passwd shell for its first pane,
+  the pane exited, and conversation start failed with tmux `no server
+  running`.
+  ```sh
+  id qa-f08-nologin >/dev/null 2>&1 || useradd --create-home --shell /usr/sbin/nologin qa-f08-nologin
+  test "$(getent passwd qa-f08-nologin | cut -d: -f7)" = /usr/sbin/nologin
+  NL_HOME=$(getent passwd qa-f08-nologin | cut -d: -f6)
+  as_nologin() {
+    setpriv --reuid=qa-f08-nologin --regid=qa-f08-nologin --init-groups \
+      env -i PATH="$PATH" HOME="$NL_HOME" TMPDIR="$NL_HOME" LANG=C.UTF-8 OPENHANDS_SUPPRESS_BANNER=1 "$@"
+  }
+  NL=$(as_nologin control-agent-server launch --new --name f08-nologin --print-run)
+  trap 'as_nologin control-agent-server stop --run "$NL" >/dev/null 2>&1 || true' EXIT
+  NL_W="$NL_HOME/qa-f08-nologin-work"
+  as_nologin mkdir -p "$NL_W"
+  NL_STUB=$(as_nologin control-agent-server fixture llm-stub --run "$NL" --name qa-f08-nologin \
+    --step 'tool:terminal:{"command":"echo \"uid=$(id -u) shell=$0 tmux=${TMUX:+yes}\" > qa-f08-nologin.txt"}' \
+    --step "$FINISH" --print-path)
+  NLC=$(as_nologin control-agent-server api POST /api/conversations --run "$NL" \
+    --json "{\"workspace\": {\"working_dir\": \"$NL_W\"}, \"agent\": {\"llm\": {\"model\": \"openai/qa-stub\", \"api_key\": \"qa-stub-key\", \"base_url\": \"$NL_STUB/v1\", \"num_retries\": 0}, \"tools\": [{\"name\": \"terminal\"}]}, \"autotitle\": false}" \
+    --expect 201 --field id)
+  as_nologin control-agent-server api POST "/api/conversations/$NLC/events" --run "$NL" \
+    --json "$(jq -c '. + {run: true}' <<<"$MSG")" --expect 200 --save F08.terminal-nologin-account/send
+  as_nologin control-agent-server conversation wait "$NLC" --run "$NL" --until finished --timeout 120
+  test "$(cat "$NL_W/qa-f08-nologin.txt")" = "uid=$(id -u qa-f08-nologin) shell=/bin/bash tmux=yes"
+  as_nologin control-agent-server stop --run "$NL"
+  ```
+  The command ran as the service account, in Bash inside tmux, and the
+  conversation finished. A server account that is itself named `openhands`
+  or `root` also gets Bash directly: `su` is used only for a different
+  account.
 - **Secrets in a delegated task (`F08.secrets-task-delegate`).** The
   conversation's agent has only the task tool; its create request defines
   the sub-agent `qa-f08-delegate` with the terminal. The stub delegates,
@@ -834,6 +915,23 @@ KID=$(control-agent-server api POST /api/conversations \
   in the text of the model's reply (`F08.secrets-agent-message`). A
   sub-agent started by the task tool gets the conversation's secrets under
   the same rules (`F08.secrets-task-delegate`).
+- The agent's terminal (tmux, subprocess and Windows alike, through
+  `build_terminal_env`) drops a fixed list of model credential names from
+  the server's environment; it is a deny list, so a provider key not on it
+  (for example `DEEPSEEK_API_KEY`) still comes through, and other
+  credential-bearing variables such as webhook headers do too
+  (`F13.env-config-credentials`). Runtime secrets and the client's own
+  terminal `env` are applied after the filter, so a conversation can still
+  give its terminal a key on purpose (`F08.terminal-server-credentials`).
+- tmux task shells are started as an argv, never through the account's
+  passwd shell: the bootstrap pane runs `/usr/bin/env -i /bin/cat`, and a
+  task window runs `/bin/bash -i` under the priority prefix when the
+  requested account (`root` or `openhands`) is the server's own, or
+  `su <account> -` for another one. On the same account the shell is
+  therefore not a login shell: it keeps the server's sanitized environment
+  instead of a fresh login environment. A `su` that fails (no such account,
+  or a `nologin` target) makes the window exit, and terminal start fails
+  with a `RuntimeError` naming the command.
 - Runtime secret changes made through `POST .../secrets` live only in
   `base_state.json` and are never written to `meta.json`, so a runtime secret
   survives a reload (restart, idle eviction, sandbox pause) only once a state

@@ -33,7 +33,7 @@ Routes: `GET /api/conversations/{runtime_conversation_id}/bash/bash_events/searc
 - `F13.execute-sync`: `POST /api/bash/execute_bash_command` blocks until the command exits and returns its final `BashOutput` with the real exit code and separate stdout and stderr; a body without `command` or with a non-integer `timeout` is 422.
 - `F13.global-cwd`: global commands run in the server process cwd by default, accept any explicit cwd, and a cwd that does not exist yields 200 with `exit_code` -1 and an `Error executing command` stderr.
 - `F13.env-sanitized`: commands run without `OH_SESSION_API_KEYS_*`, `SESSION_API_KEY` and `OH_SECRET_KEY` in their environment and with `AI_AGENT=openhands`.
-- `F13.env-config-credentials`: only those three names are stripped: other credential-bearing configuration variables (`OH_TELEMETRY_HTTP_TOKEN`, `OH_WEBHOOKS_0_HEADERS`) reach commands unchanged.
+- `F13.env-config-credentials`: only those three names are stripped: other credential-bearing configuration variables (`OH_TELEMETRY_HTTP_TOKEN`, `OH_WEBHOOKS_0_HEADERS`) and the server's model credentials (`OPENAI_API_KEY`) reach commands unchanged, unlike in the agent's terminal (`F08.terminal-server-credentials`).
 - `F13.start-async`: `POST /api/bash/start_bash_command` returns the `BashCommand` before the command finishes; its `BashOutput` with `exit_code` appears later in search.
 - `F13.ws-live`: `WS /sockets/bash-events` streams `BashCommand` and `BashOutput` frames for commands started over REST, and `resend_mode=all` replays stored events on connect.
 - `F13.ws-command`: a client frame shaped like `ExecuteBashRequest` starts a command on the socket; an invalid frame gets a `BashError` frame and the socket keeps working.
@@ -202,14 +202,16 @@ Preconditions:
   (aimed at the discard port; it has no conversation, so nothing is posted).
   ```sh
   CRED=$(control-agent-server launch --new --name f13-envcred --env OH_TELEMETRY_HTTP_TOKEN=qa-f13-telemetry-tok \
+    --env OPENAI_API_KEY=qa-f13-openai-key \
     --env OH_WEBHOOKS_0_BASE_URL=http://127.0.0.1:9/qa-f13 \
     --env 'OH_WEBHOOKS_0_HEADERS={"Authorization": "Bearer qa-f13-webhook-tok"}' --print-run)
   trap 'control-agent-server stop --run "$CRED" > /dev/null 2>&1 || true' EXIT
   control-agent-server config --run "$CRED" | jq -e '.server_env.OH_SECRET_KEY == "<set>" and .server_env.OH_SESSION_API_KEYS_0 == "<set>"'
   control-agent-server api POST /api/bash/execute_bash_command --run "$CRED" \
-    --json '{"command": "env | grep -E \"^(OH_TELEMETRY_HTTP_TOKEN|OH_WEBHOOKS_0_HEADERS|OH_SECRET_KEY|OH_SESSION_API_KEYS_0)=\" | sort"}' \
+    --json '{"command": "env | grep -E \"^(OH_TELEMETRY_HTTP_TOKEN|OH_WEBHOOKS_0_HEADERS|OPENAI_API_KEY|OH_SECRET_KEY|OH_SESSION_API_KEYS_0)=\" | sort"}' \
     --check exit_code eq 0 --check stdout not-contains OH_SECRET_KEY --check stdout not-contains OH_SESSION_API_KEYS_0 \
     --check stdout contains 'OH_TELEMETRY_HTTP_TOKEN=qa-f13-telemetry-tok' \
+    --check stdout contains 'OPENAI_API_KEY=qa-f13-openai-key' \
     --check stdout contains 'OH_WEBHOOKS_0_HEADERS={"Authorization": "Bearer qa-f13-webhook-tok"}' \
     --save F13.env-config-credentials/env
   ```
@@ -218,7 +220,9 @@ Preconditions:
   `Authorization` header come through verbatim: `sanitized_env`
   (`openhands-sdk/openhands/sdk/utils/command.py`) strips by name only
   `SESSION_API_KEY`, `OH_SECRET_KEY` and the `OH_SESSION_API_KEYS_` prefix,
-  the credentials it documents as unlocking user secrets. This records the
+  the credentials it documents as unlocking user secrets. The server's
+  model keys come through here too: only the agent's terminal drops them
+  (`build_terminal_env`, `F08.terminal-server-credentials`). This records the
   current contract, not an endorsement: a deployment that puts a reusable
   credential (for example the session key) into webhook or refresh headers
   hands it to every bash command and to the agent's terminal. Stripping is

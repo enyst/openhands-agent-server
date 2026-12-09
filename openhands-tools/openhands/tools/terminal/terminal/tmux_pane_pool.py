@@ -6,7 +6,6 @@ tmux session, enabling concurrent command execution across panes.
 
 from __future__ import annotations
 
-import shlex
 import threading
 import uuid
 from collections import deque
@@ -19,7 +18,6 @@ import libtmux
 
 from openhands.sdk.logger import get_logger
 from openhands.tools.terminal.constants import (
-    HISTORY_LIMIT,
     TMUX_SESSION_HEIGHT,
     TMUX_SESSION_WIDTH,
 )
@@ -28,13 +26,10 @@ from openhands.tools.terminal.env import (
     ensure_utf8_locale,
     normalize_terminal_env,
 )
-from openhands.tools.terminal.terminal.process_priority import (
-    process_priority_prefix,
-)
 from openhands.tools.terminal.terminal.tmux_terminal import (
     TmuxTerminal,
     _new_owned_session,
-    run_tmux_commands,
+    _new_task_window,
 )
 
 
@@ -136,13 +131,6 @@ class TmuxPanePool:
             x=TMUX_SESSION_WIDTH,
             y=TMUX_SESSION_HEIGHT,
         )
-        session_id = str(self._session.session_id)
-        run_tmux_commands(
-            self._server,
-            [["set-environment", "-t", session_id, k, v] for k, v in env.items()]
-            + [["set-option", "-t", session_id, "history-limit", str(HISTORY_LIMIT)]],
-        )
-
         # Keep a reference to the default window so we can kill it once
         # the first real pane window is created (tmux requires at least
         # one window to keep the session alive).
@@ -187,18 +175,13 @@ class TmuxPanePool:
         """Create a new PooledTmuxTerminal within the shared session."""
         assert self._session is not None
 
-        shell_command = ["/bin/bash"]
-        if self.username in ["root", "openhands"]:
-            shell_command = ["su", self.username, "-"]
-        priority_prefix = process_priority_prefix(build_terminal_env(self.env))
-
-        window = self._session.new_window(
-            window_name=f"pane-{len(self._all_panes)}",
-            window_shell=shlex.join([*priority_prefix, *shell_command]),
-            start_directory=self.work_dir,
+        window, active_pane = _new_task_window(
+            self._session,
+            f"pane-{len(self._all_panes)}",
+            self.work_dir,
+            self.username,
+            build_terminal_env(self.env),
         )
-        active_pane = window.active_pane
-        assert active_pane is not None
 
         # Use PooledTmuxTerminal which overrides close() to only kill
         # this terminal's window instead of the entire shared tmux session.
