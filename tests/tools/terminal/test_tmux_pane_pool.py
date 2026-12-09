@@ -1,10 +1,13 @@
 """Tests for TmuxPanePool."""
 
 import os
+import shutil
 import tempfile
 import threading
 import time
+from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from libtmux.exc import LibTmuxException
@@ -14,6 +17,7 @@ from openhands.tools.terminal.constants import (
     TMUX_SESSION_WIDTH,
 )
 from openhands.tools.terminal.definition import TerminalAction
+from openhands.tools.terminal.impl import TerminalExecutor
 from openhands.tools.terminal.terminal import create_terminal_session
 from openhands.tools.terminal.terminal.tmux_pane_pool import TmuxPanePool
 from openhands.tools.terminal.terminal.tmux_terminal import TmuxTerminal
@@ -49,6 +53,62 @@ def test_initialize_idempotent():
         p.initialize()
         p.initialize()  # should not raise
         p.close()
+
+
+@pytest.mark.parametrize("pooled", [False, True], ids=["standalone", "pooled"])
+@pytest.mark.parametrize(
+    ("username", "target_uid", "expect_su"),
+    [("openhands", 4242, False), ("root", 0, True), ("openhands", None, True)],
+    ids=["same-account", "different-account", "unknown-account"],
+)
+def test_start_with_disabled_default_shell(
+    tmp_path, monkeypatch, pooled, username, target_uid, expect_su
+):
+    import pwd
+
+    # tmux inherits this as its default shell. Neither the bootstrap window
+    # nor the real task window can start through it.
+    disabled_shell = shutil.which("false")
+    assert disabled_shell
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("SHELL", disabled_shell)
+    monkeypatch.setenv("OH_SECRET_KEY", "synthetic-server-secret")
+    monkeypatch.setenv("USER", "root")
+    monkeypatch.setenv("LOGNAME", "root")
+    monkeypatch.setattr(os, "geteuid", lambda: 4242)
+    accounts = (
+        {} if target_uid is None else {username: SimpleNamespace(pw_uid=target_uid)}
+    )
+    monkeypatch.setattr(pwd, "getpwnam", accounts.__getitem__)
+
+    # Record the cross-account invocation without switching real accounts.
+    su = tmp_path / "su"
+    su.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > su-args\nexec /bin/bash\n")
+    su.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+
+    action = TerminalAction(
+        command='test -n "$BASH_VERSION" && test -z "${OH_SECRET_KEY+x}"'
+    )
+    if pooled:
+        with closing(
+            TerminalExecutor(str(tmp_path), username, terminal_type="tmux")
+        ) as executor:
+            assert executor.is_pooled
+            result = executor(action)
+    else:
+        with closing(
+            create_terminal_session(str(tmp_path), username, terminal_type="tmux")
+        ) as session:
+            session.initialize()
+            result = session.execute(action)
+
+    assert result.exit_code == 0
+    recorded = tmp_path / "su-args"
+    if expect_su:
+        assert recorded.read_text().splitlines() == [username, "-"]
+    else:
+        assert not recorded.exists()
 
 
 # -- Checkout / Checkin ------------------------------------------------------

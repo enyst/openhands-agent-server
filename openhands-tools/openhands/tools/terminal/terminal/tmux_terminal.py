@@ -2,7 +2,7 @@
 
 import logging
 import os
-import shlex
+import subprocess
 import sys
 import time
 import uuid
@@ -13,7 +13,13 @@ from typing import Final
 
 import libtmux
 from filelock import FileLock
+from libtmux.common import (
+    escape_trailing_separator,
+    raise_if_stderr,
+    session_check_name,
+)
 from libtmux.exc import LibTmuxException
+from libtmux.formats import Format
 
 from openhands.sdk.logger import get_logger
 from openhands.sdk.utils.redact import redact_api_key_literals
@@ -151,6 +157,11 @@ def run_tmux_commands(server: libtmux.Server, commands: list[list[str]]) -> None
     run(batch[:-1])
 
 
+def _tmux_literal(text: str) -> str:
+    """Keep dynamic names and paths literal in raw tmux command arguments."""
+    return escape_trailing_separator(str(Format.escape(text)))
+
+
 def _new_owned_session(
     env: Mapping[str, str],
     *,
@@ -181,29 +192,103 @@ def _new_owned_session(
         # use an explicit path without changing other sessions' environment.
         logger.warning("tmux socket path is too long; using %s", socket_dir)
 
-    with _socket_creation_lock(socket_dir):
-        server = libtmux.Server(
-            socket_name=None if fallback else socket_name,
-            socket_path=str(socket_dir / socket_name) if fallback else None,
-        )
-        session = server.new_session(
-            session_name=session_name,
-            start_directory=start_directory,
-            kill_session=True,
-            x=x,
-            y=y,
-        )
-        mark_socket_owner(server)
-    # A tmux server starts with this process's environment rather than *env*,
-    # and new windows inherit it, so unset what sanitization removed.
-    run_tmux_commands(
-        server,
-        [
-            ["set-environment", "-g", "-u", key]
-            for key in os.environ.keys() - env.keys()
-        ],
+    session_check_name(session_name)
+    server = libtmux.Server(
+        socket_name=None if fallback else socket_name,
+        socket_path=str(socket_dir / socket_name) if fallback else None,
     )
+    try:
+        with _socket_creation_lock(socket_dir):
+            # tmux passes a single command string to default-shell, which can
+            # be nologin. Multiple argv start an inert process directly.
+            # Only the task session receives client-provided overrides.
+            server_env = build_terminal_env()
+            server_env.pop("TMUX", None)
+            result = subprocess.run(
+                [
+                    "tmux",
+                    "-S" if fallback else "-L",
+                    str(socket_dir / socket_name) if fallback else socket_name,
+                    "new-session",
+                    "-dP",
+                    "-F#{session_id}",
+                    "-s",
+                    _tmux_literal(session_name),
+                    "-c",
+                    _tmux_literal(str(Path(start_directory).expanduser())),
+                    "-x",
+                    str(x),
+                    "-y",
+                    str(y),
+                    "/usr/bin/env",
+                    "-i",
+                    "/bin/cat",
+                ],
+                env=server_env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            if result.returncode:
+                raise LibTmuxException(result.stderr.strip())
+            session_id = result.stdout.strip()
+            session = libtmux.Session.from_session_id(server, session_id)
+            mark_socket_owner(server)
+        run_tmux_commands(
+            server,
+            [["set-environment", "-t", session_id, k, v] for k, v in env.items()]
+            + [["set-option", "-t", session_id, "history-limit", str(HISTORY_LIMIT)]],
+        )
+    except Exception:
+        with suppress(Exception):
+            server.kill()
+        raise
     return server, session
+
+
+def _new_task_window(
+    session: libtmux.Session,
+    window_name: str,
+    work_dir: str,
+    username: str | None,
+    env: Mapping[str, str],
+) -> tuple[libtmux.Window, libtmux.Pane]:
+    # Bash -i keeps even an unprefixed command in tmux's direct-exec form.
+    shell = ["/bin/bash", "-i"]
+    if username in ("root", "openhands"):
+        import pwd
+
+        try:
+            same_user = pwd.getpwnam(username).pw_uid == os.geteuid()
+        except KeyError:
+            same_user = False
+        if not same_user:
+            shell = ["su", username, "-"]
+
+    result = session.cmd(
+        "new-window",
+        "-dP",
+        "-F#{window_id}",
+        "-n",
+        window_name,
+        "-c",
+        _tmux_literal(str(Path(work_dir).expanduser())),
+        *process_priority_prefix(env),
+        *shell,
+        target=f"{session.session_id}:",
+    )
+    raise_if_stderr(result, "new-window")
+    window_id = result.stdout[0]
+    try:
+        window = libtmux.Window.from_window_id(session.server, window_id)
+        pane = window.active_pane
+        assert pane is not None, "Window should have an active pane"
+        return window, pane
+    except Exception:
+        with suppress(Exception):
+            session.cmd("kill-window", target=window_id)
+        raise
 
 
 # Map normalized special key names to tmux key names.
@@ -266,14 +351,6 @@ class TmuxTerminal(TerminalInterface):
         # auto-launch `less` on a TTY don't capture the pane and wedge the session.
         env.setdefault("GIT_PAGER", "cat")
         env.setdefault("PAGER", "cat")
-        shell_command = ["/bin/bash"]
-        if self.username in ["root", "openhands"]:
-            # This starts a non-login (new) shell for the given user
-            shell_command = ["su", self.username, "-"]
-
-        window_command = shlex.join([*process_priority_prefix(env), *shell_command])
-
-        logger.debug(f"Initializing tmux terminal with command: {window_command}")
         # Never reuse a socket: tmux numeric IDs restart at zero after server exit.
         session_name = f"openhands-{self.username}-{uuid.uuid4()}"
         self.server, self.session = _new_owned_session(
@@ -283,36 +360,16 @@ class TmuxTerminal(TerminalInterface):
             x=TMUX_SESSION_WIDTH,
             y=TMUX_SESSION_HEIGHT,
         )
-        run_tmux_commands(
-            self.server,
-            [
-                ["set-environment", "-t", str(self.session.session_id), k, v]
-                for k, v in env.items()
-            ],
-        )
-
-        # Set history limit to a large number to avoid losing history
-        # https://unix.stackexchange.com/questions/43414/unlimited-history-in-tmux
-        self.session.set_option("history-limit", str(HISTORY_LIMIT))
-        self.session.history_limit = str(HISTORY_LIMIT)
-
-        # Create a new pane because the initial pane's history limit is (default) 2000
-        _initial_window = self.session.active_window
-        self.window = self.session.new_window(
-            window_name="terminal",
-            window_shell=window_command,
-            start_directory=self.work_dir,
-        )
-        active_pane = self.window.active_pane
-        assert active_pane is not None, "Window should have an active pane"
-        self.pane = active_pane
-        logger.debug(f"pane: {self.pane}; history_limit: {self.session.history_limit}")
-        _initial_window.kill()
-
         try:
+            initial_window = self.session.active_window
+            self.window, self.pane = _new_task_window(
+                self.session, "terminal", self.work_dir, self.username, env
+            )
+            initial_window.kill()
             self._initialize_shell()
         except Exception:
-            self.session.kill()
+            with suppress(Exception):
+                self.server.kill()
             raise
 
         logger.debug(f"Tmux terminal initialized with work dir: {self.work_dir}")
