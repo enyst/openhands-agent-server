@@ -1159,7 +1159,12 @@ async def download_project_artifact(
         path=path,
         filename=artifact.name,
         media_type="application/octet-stream",
-        headers={"X-Content-Type-Options": "nosniff"},
+        # Always a download; should a browser render it anyway, the sandbox
+        # gives it an opaque origin with no scripts.
+        headers={
+            "Content-Security-Policy": "sandbox",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 

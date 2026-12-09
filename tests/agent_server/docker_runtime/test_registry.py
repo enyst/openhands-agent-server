@@ -1246,6 +1246,25 @@ def mounts(command: list[str]) -> list[str]:
     ]
 
 
+@pytest.mark.parametrize(
+    ("workspace", "expected"), [("served/site", "/workspace"), ("other", "/")]
+)
+def test_container_serving_root_uses_host_mount(
+    tmp_path, monkeypatch, workspace, expected
+):
+    runtime = registry(tmp_path, monkeypatch, workspace_root=tmp_path / "served")
+    conversation_id = uuid4()
+    mounted = tmp_path / workspace
+    runtime.provisioning.create(conversation_id, mounted)
+    commands = capture_docker_run(runtime, monkeypatch)
+    runtime._build_container(conversation_id)
+
+    command, env = commands[0]
+    assert env["OH_WORKSPACE_ROOT"] == expected
+    assert "OH_WORKSPACE_ROOT" in command
+    assert f"{mounted}:/workspace" in mounts(command)
+
+
 def test_container_writes_no_core_dumps(tmp_path, monkeypatch):
     runtime = registry(tmp_path, monkeypatch)
     conversation_id = uuid4()

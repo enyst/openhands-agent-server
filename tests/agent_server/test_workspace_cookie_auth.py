@@ -65,6 +65,7 @@ def client_factory(tmp_path):
                 session_api_keys=[SESSION_KEY],
                 auth_public_keys=list(auth_public_keys),
                 web_url=web_url,
+                workspace_path=ws,
             )
         )
         # Override the lifespan-managed conversation service with our mock.

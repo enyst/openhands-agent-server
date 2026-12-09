@@ -335,6 +335,38 @@ class TestInitServiceTransitions:
 class TestEndToEndOverLifespan:
     """Drive the whole flow through the FastAPI lifespan + TestClient."""
 
+    def test_init_worktree_directory_does_not_grant_file_access(self, tmp_path):
+        served = tmp_path / "served"
+        worktrees = tmp_path / "worktrees"
+        for directory in (served, worktrees):
+            directory.mkdir()
+            (directory / "notes.txt").write_text(directory.name)
+        cfg = Config(
+            deferred_init=True,
+            workspace_root=served,
+            conversations_path=tmp_path / "conversations",
+            bash_events_dir=tmp_path / "bash",
+        )
+        with TestClient(create_app(cfg)) as client:
+            init = client.post(
+                "/api/init",
+                json={
+                    "session_api_keys": ["test-session"],
+                    "conversation_worktree_root": str(worktrees),
+                },
+            )
+            assert init.status_code == 200
+            client.headers["X-Session-API-Key"] = "test-session"
+            allowed = client.get(
+                "/api/file/download", params={"path": served / "notes.txt"}
+            )
+            assert allowed.status_code == 200
+            assert allowed.text == "served"
+            denied = client.get(
+                "/api/file/download", params={"path": worktrees / "notes.txt"}
+            )
+            assert denied.status_code == 403
+
     def test_blank_init_secret_falls_back_to_session_key(self, tmp_path):
         cfg = Config(
             deferred_init=True,
