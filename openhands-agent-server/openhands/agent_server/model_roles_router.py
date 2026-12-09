@@ -206,14 +206,21 @@ async def update_model_roles(
     if changes.get("helper_daily_limit", 0) is None:
         changes.pop("helper_daily_limit")
 
+    switched = False
+
     def apply(settings: PersistedSettings) -> PersistedSettings:
+        nonlocal switched
+        previous = settings.model_roles.helper
         settings.model_roles = settings.model_roles.model_copy(update=changes)
+        switched = settings.model_roles.helper != previous
         return settings
 
     try:
         await run_store(stores.settings.update, apply)
     except RuntimeError:
         raise Conflict("Settings file is corrupted or encrypted with a different key")
+    if switched:
+        await asyncio.to_thread(ledger(stores).forget_failures)
     return await _current(stores)
 
 

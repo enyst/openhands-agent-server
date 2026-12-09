@@ -201,6 +201,28 @@ async def test_picking_roles_and_reading_them_back(client, server_stores):
 
 
 @pytest.mark.asyncio
+async def test_switching_the_helper_forgets_its_failures(client, server_stores):
+    _turn_on(server_stores, ModelRoles(helper="broken"))
+    _save_profile(server_stores, "broken", "deepseek/deepseek-chat")
+    _save_profile(server_stores, "small", "deepseek/deepseek-chat")
+    book = ledger(server_stores)
+    now = datetime.now(UTC)
+    book.record_success(0.01, now.date(), now)
+    book.record_failure("bad key", now)
+    book.record_failure("bad key", now)
+    assert (await client.get("/api/model-roles")).json()["roles"][0][
+        "status"
+    ] == "failing"
+
+    response = await client.patch("/api/model-roles", json={"helper": "small"})
+
+    body = response.json()
+    assert body["roles"][0]["status"] == "ready"
+    assert body["helper"]["last_error"] is None
+    assert body["helper"]["today_cost"] == 0.01
+
+
+@pytest.mark.asyncio
 async def test_picking_an_unknown_profile_is_refused(client, server_stores):
     _turn_on(server_stores, ModelRoles())
 
@@ -280,3 +302,38 @@ def test_no_suggestions_while_the_user_spoke_last():
 )
 def test_parse_replies_keeps_three_short_distinct_lines(text, expected):
     assert parse_replies(text) == expected
+
+
+async def test_summary_is_plain_text(monkeypatch):
+    from openhands.agent_server.project_turns import TurnEnded
+
+    async def helper(*_args, **_kwargs):
+        return "  `count.py` **done** and tested.\n"
+
+    async def context():
+        return "write count.py", []
+
+    monkeypatch.setattr(model_roles, "ask_helper", helper)
+    ended = TurnEnded(
+        turn="finished",
+        ask=None,
+        score=None,
+        text="Done.",
+        sender=None,
+        sender_known=False,
+        judged=None,
+    )
+    line = await model_roles.summarize_turn(lambda: object(), context, None, ended)  # type: ignore[arg-type]
+    assert line == "count.py done and tested"
+
+
+def test_short_error_keeps_the_providers_sentence():
+    error = Exception(
+        "litellm.AuthenticationError: AuthenticationError: DeepseekException - "
+        "Authentication Fails, Your api key: ****-key is invalid (request_id: 1)"
+    )
+    assert (
+        model_roles.short_error(error)
+        == "Authentication Fails, Your api key: ****-key is invalid"
+    )
+    assert model_roles.short_error(TimeoutError()) == "TimeoutError"

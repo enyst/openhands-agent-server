@@ -18,6 +18,7 @@ call's cost goes in a small ledger next to the settings
 
 import asyncio
 import os
+import re
 import tempfile
 import threading
 from collections.abc import Awaitable, Callable
@@ -142,6 +143,16 @@ class HelperLedger:
             usage.last_error = error
             usage.last_error_at = now
             self._write(usage)
+
+    def forget_failures(self) -> None:
+        """A newly picked helper starts with a clean record; spend stays."""
+        with self._lock:
+            usage = self.read()
+            if usage.failures or usage.last_error:
+                usage.failures = 0
+                usage.last_error = None
+                usage.last_error_at = None
+                self._write(usage)
 
     def _write(self, usage: HelperUsage) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -271,7 +282,7 @@ async def ask_helper(
         )
         text, cost = await asyncio.to_thread(_call, llm, system, user)
     except Exception as error:
-        message = f"{type(error).__name__}: {error}"[:300]
+        message = short_error(error)
         logger.warning("Helper call for %s failed: %s", purpose, message)
         await asyncio.to_thread(book.record_failure, message, datetime.now(UTC))
         return None
@@ -281,11 +292,25 @@ async def ask_helper(
     return text or None
 
 
+_ERROR_PREFIX = re.compile(r"^(?:[\w.]*(?:Error|Exception)\s*[:-]\s*)+")
+_REQUEST_ID = re.compile(r"\s*\(request_id:[^)]*\)")
+
+
+def short_error(error: BaseException) -> str:
+    """The provider's own sentence, without the chain of wrapper class names
+    LiteLLM puts in front of it, for the user to read in one line."""
+    text = _REQUEST_ID.sub("", " ".join(str(error).split()))
+    text = _ERROR_PREFIX.sub("", text) or type(error).__name__
+    return text if len(text) <= 160 else text[:159] + "…"
+
+
+SUMMARY_MAX_CHARS = 120
+
 _SUMMARY_SYSTEM = """\
 You write the one line a busy user reads on a project board to know where a \
-conversation with an AI coding agent stands. At most 100 characters. Say what \
-is done or happening and, if anything waits on the user, what. Plain words, \
-present tense, no preamble, no quotes, no trailing period."""
+conversation with an AI coding agent stands. At most 12 words. Say what is \
+done or happening and, if anything waits on the user, what. Plain text, no \
+Markdown, present tense, no preamble, no quotes, no trailing period."""
 
 
 async def summarize_turn(
@@ -318,4 +343,5 @@ async def summarize_turn(
     )
     if text is None:
         return None
-    return " ".join(text.split()).strip("\"'“” ") or None
+    line = " ".join(text.replace("`", "").replace("**", "").split())
+    return line.strip("\"'“” .")[:SUMMARY_MAX_CHARS] or None
