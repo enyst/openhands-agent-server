@@ -551,7 +551,7 @@ Preconditions:
   control-agent-server api POST "/api/conversations/$RCID/events/batch" --run "$ROLES" --auth jwt-read --json '[]' --expect 200 --save F02.role-read-routes/post-that-reads
   control-agent-server api GET "/api/conversations/$RCID/workspace/qa-f02.html" --run "$ROLES" --auth jwt-read --expect 200 --save F02.role-read-routes/workspace-bearer
   control-agent-server api GET "/api/conversations/$RCID/git/diff?path=$ROLES/fixtures/served/qa-f02/qa-f02.html" --run "$ROLES" --auth jwt-read --expect 200 --save F02.role-read-routes/diff-inside-root
-  control-agent-server api GET "/api/git/diff?path=/etc/hostname" --run "$ROLES" --auth jwt-read --expect 403 --check detail eq 'Path is outside the workspace' --save F02.role-read-routes/diff-outside-root
+  control-agent-server api GET "/api/git/diff?path=/etc/hostname" --run "$ROLES" --auth jwt-read --expect 403 --check detail eq "This file is outside the workspace folder, so it can't be read here" --save F02.role-read-routes/diff-outside-root
   control-agent-server api GET "/api/git/diff?path=/etc/hostname" --run "$ROLES" --auth jwt --expect 200
   control-agent-server api POST /api/auth/workspace-session --run "$ROLES" --auth jwt-read --jar f02-roles --expect 204
   control-agent-server api GET "/api/conversations/$RCID/workspace/qa-f02.html" --run "$ROLES" --auth none --jar f02-roles --expect 200 --save F02.role-read-routes/workspace-cookie
