@@ -30,6 +30,7 @@ async def runtime_client(tmp_path):
         conversations_path=tmp_path / "conversations",
         session_api_keys=["runtime-route-test-key"],
         workspace_path=tmp_path,
+        workspace_root=tmp_path,
     )
     app = create_app(config)
     async with ConversationService(

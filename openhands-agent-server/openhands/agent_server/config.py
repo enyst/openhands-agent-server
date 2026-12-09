@@ -316,19 +316,22 @@ class Config(BaseModel):
             "Default workspace directory for conversations created by the server."
         ),
     )
-    workspace_root: Path | None = Field(
-        default=None,
+    workspace_root: Path = Field(
+        default=Path("workspace"),
         description=(
-            "Directory served by file downloads and workspace previews. "
-            "Defaults to workspace_path. A filesystem root disables serving."
+            "Directory served by file downloads and workspace previews (403 "
+            "outside it). Keep workspace_path and conversation_worktree_root "
+            "inside it. A conversation may run elsewhere, but its files are "
+            "not served. A filesystem root disables serving."
         ),
     )
     conversation_worktree_root: Path = Field(
-        default=Path("/tmp/conversation-worktrees"),
+        default=Path("workspace/worktrees"),
         description=(
             "Root directory for conversation git worktrees. Each conversation gets a "
             "subdirectory under this root when using git-backed workspaces with "
-            "worktree=True."
+            "worktree=True. Keep it inside workspace_root, or worktree "
+            "conversations' files are not served."
         ),
     )
     bash_events_dir: Path = Field(

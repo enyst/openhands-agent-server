@@ -619,9 +619,7 @@ class ConversationService:
     max_concurrent_runs: int = 10
     lease_ttl_seconds: float = DEFAULT_LEASE_TTL_SECONDS
     conversation_idle_ttl_seconds: float | None = None
-    conversation_worktree_root: Path = field(
-        default=Path("/tmp/conversation-worktrees")
-    )
+    conversation_worktree_root: Path = field(default=Path("workspace/worktrees"))
     acp_skill_sourcing: ACPSkillSourcing = "native"
     enable_browser: bool = True
     registered_marketplaces: list[MarketplaceRegistration] = field(default_factory=list)
@@ -659,6 +657,11 @@ class ConversationService:
     )
 
     def __post_init__(self) -> None:
+        # git runs worktree commands inside the source repository, so a
+        # relative root (the default ``workspace/worktrees``) would land in the
+        # repository. Anchor it at the server's working directory, as the
+        # relative ``workspace_path`` is.
+        self.conversation_worktree_root = self.conversation_worktree_root.absolute()
         self.projects = ProjectService(self)
 
     def ensure_active(self) -> None:

@@ -24,6 +24,8 @@ from openhands.agent_server.conversation_service import ConversationService
 from openhands.agent_server.dependencies import get_conversation_service
 from openhands.agent_server.errors import error_responses
 from openhands.agent_server.file_access import (
+    CONVERSATION_OUTSIDE_WORKSPACE,
+    OUTSIDE_WORKSPACE,
     FileAccessPolicy,
     OpenFileResponse,
     file_access_policy,
@@ -80,7 +82,12 @@ def _serve_path(
     workspace_dir: Path, file_path: str, policy: FileAccessPolicy
 ) -> FileResponse:
     # An otherwise valid conversation can work outside the serving root.
-    policy.check(workspace_dir)
+    try:
+        policy.check(workspace_dir)
+    except Forbidden as e:
+        if e.detail == OUTSIDE_WORKSPACE:
+            raise Forbidden(CONVERSATION_OUTSIDE_WORKSPACE) from e
+        raise
     target = _resolve_target(workspace_dir, file_path)
 
     if target.is_dir():

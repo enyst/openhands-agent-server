@@ -1,8 +1,9 @@
 """Authorize file downloads and previews under one configured directory.
 
-The serving root defaults to the server's project directory. Conversation
-and saved workspace paths do not grant read access. Protected paths remain
-private even when they are inside the configured root.
+The workspace root (``workspace_root``, default ``workspace``) holds the
+default project and the conversation worktrees. Files are served only from
+inside it; a conversation may run elsewhere, but its files are not served.
+Protected paths stay private even when they are inside the root.
 """
 
 from __future__ import annotations
@@ -32,7 +33,14 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-OUTSIDE_WORKSPACE = "Path is outside the workspace"
+# Shown to people (the Files tab, downloads), so in plain words.
+OUTSIDE_WORKSPACE = (
+    "This file is outside the workspace folder, so it can't be read here"
+)
+CONVERSATION_OUTSIDE_WORKSPACE = (
+    "This conversation runs outside the workspace folder, so its files "
+    "can't be shown here"
+)
 PROTECTED_PATH = "Path is not available for download"
 
 # System trees that expose process state (``/proc/self/environ``), kernel
@@ -66,7 +74,7 @@ class FileAccessPolicy:
     @classmethod
     def from_config(cls, config: Config, stores: ServerStores) -> FileAccessPolicy:
         return cls(
-            root=_resolve(config.workspace_root or config.workspace_path),
+            root=_resolve(config.workspace_root),
             protected=protected_paths(config, stores),
         )
 
