@@ -2227,7 +2227,10 @@ class ConversationService:
         record = self._conversation_records.get(conversation_id)
         if record is None:
             return None
-        return EventService.for_persisted_events(record.stored, self.conversations_dir)
+        # Opening the log lists every event file: keep that off the event loop.
+        return await asyncio.to_thread(
+            EventService.for_persisted_events, record.stored, self.conversations_dir
+        )
 
     async def get_readable_event_service(
         self, conversation_id: UUID
@@ -2236,19 +2239,24 @@ class ConversationService:
 
         Never loads or wakes the conversation, and does not count as activity.
         """
+        event_service = self.get_live_event_service(conversation_id)
+        if event_service is not None:
+            return event_service
+        return await self.get_persisted_event_service(conversation_id)
+
+    def get_live_event_service(self, conversation_id: UUID) -> EventService | None:
+        """The conversation's service if it is loaded and open; never loads one.
+
+        The caller uses the returned service itself rather than looking the
+        conversation up again, so an eviction in between cannot make that
+        second lookup load it back.
+        """
         if self._event_services is None:
             raise ServiceInactive()
         event_service = self._event_services.get(conversation_id)
         if event_service is not None and event_service.is_open():
             return event_service
-        return await self.get_persisted_event_service(conversation_id)
-
-    def is_running(self, conversation_id: UUID) -> bool:
-        """Whether the conversation's event service is loaded and open."""
-        if self._event_services is None:
-            raise ServiceInactive()
-        event_service = self._event_services.get(conversation_id)
-        return event_service is not None and event_service.is_open()
+        return None
 
     async def generate_conversation_title(
         self, conversation_id: UUID, max_length: int = 50, llm: LLM | None = None

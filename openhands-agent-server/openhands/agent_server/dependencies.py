@@ -273,13 +273,14 @@ async def get_running_event_service(
     A reader never wakes an idle conversation: for one, this raises
     ``Conflict`` (the saved history stays readable through the event routes).
     """
-    if principal.role is Role.READ and not conversation_service.is_running(
-        conversation_id
-    ):
-        if await conversation_service.get_persisted_event_service(conversation_id):
-            raise Conflict(CONVERSATION_NOT_RUNNING)
+    if principal.role is not Role.READ:
+        return await conversation_service.get_event_service(conversation_id)
+    event_service = conversation_service.get_live_event_service(conversation_id)
+    if event_service is not None:
+        return event_service
+    if await conversation_service.get_conversation(conversation_id) is None:
         return None
-    return await conversation_service.get_event_service(conversation_id)
+    raise Conflict(CONVERSATION_NOT_RUNNING)
 
 
 async def get_event_service(

@@ -25,7 +25,7 @@ from openhands.agent_server.dependencies import (
     get_running_event_service,
     get_server_bash_event_service,
 )
-from openhands.agent_server.sockets import _refuse_reader_on_idle_conversation
+from openhands.agent_server.sockets import _event_service_for_socket
 from openhands.sdk.errors import Conflict
 from tests.agent_server.conftest import Issuer, bearer
 
@@ -301,9 +301,11 @@ WRITER = Principal(CredentialKind.JWT, "member:6080905")
 def _idle_conversation_service(*, known: bool = True) -> MagicMock:
     """A conversation that is saved but not running (or not saved at all)."""
     service = MagicMock(spec=ConversationService)
-    service.is_running.return_value = False
+    service.get_live_event_service.return_value = None
     history = MagicMock(name="saved history") if known else None
-    service.get_persisted_event_service = AsyncMock(return_value=history)
+    service.get_conversation = AsyncMock(
+        return_value=MagicMock(name="conversation info") if known else None
+    )
     service.get_readable_event_service = AsyncMock(return_value=history)
     service.get_event_service = AsyncMock(name="loads the conversation")
     return service
@@ -348,11 +350,13 @@ async def test_reader_runtime_read_on_unknown_conversation_is_not_found():
 
 async def test_reader_runtime_read_on_live_conversation_is_served():
     service = _idle_conversation_service()
-    service.is_running.return_value = True
+    live = MagicMock(name="live service")
+    service.get_live_event_service.return_value = live
 
     found = await get_running_event_service(uuid4(), service, READER)
 
-    assert found is service.get_event_service.return_value
+    assert found is live
+    service.get_event_service.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -366,21 +370,32 @@ async def test_reader_socket_on_idle_conversation_closes_without_waking(
     websocket = MagicMock()
     websocket.close = AsyncMock()
 
-    closed = await _refuse_reader_on_idle_conversation(
-        websocket, service, uuid4(), READER
-    )
+    found = await _event_service_for_socket(websocket, service, uuid4(), READER)
 
-    assert closed
+    assert found is None
     websocket.close.assert_awaited_once_with(code=code, reason=reason)
     service.get_event_service.assert_not_called()
 
 
-async def test_writer_socket_is_never_refused_for_an_idle_conversation():
+async def test_reader_socket_uses_the_live_service_it_found():
+    """No second lookup that an eviction in between could turn into a load."""
+    service = _idle_conversation_service()
+    live = MagicMock(name="live service")
+    service.get_live_event_service.return_value = live
+    websocket = MagicMock()
+    websocket.close = AsyncMock()
+
+    assert await _event_service_for_socket(websocket, service, uuid4(), READER) is live
+    service.get_event_service.assert_not_called()
+    websocket.close.assert_not_called()
+
+
+async def test_writer_socket_loads_an_idle_conversation():
     service = _idle_conversation_service()
     websocket = MagicMock()
     websocket.close = AsyncMock()
 
-    assert not await _refuse_reader_on_idle_conversation(
-        websocket, service, uuid4(), WRITER
-    )
+    found = await _event_service_for_socket(websocket, service, uuid4(), WRITER)
+
+    assert found is service.get_event_service.return_value
     websocket.close.assert_not_called()
