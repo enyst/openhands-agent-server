@@ -470,7 +470,9 @@ Preconditions:
   for mode in jwt-expired jwt-wrong-aud jwt-init-scope; do
     control-agent-server api GET /api/conversations/count --run "$JWT" --auth "$mode" --expect 401 --check detail eq Unauthorized --save "F02.jwt-http/$mode"
   done
-  JCID=$(control-agent-server conversation start --run "$JWT" --no-run --tools none --no-autotitle --workspace "$F02/workspace" --print-id)
+  mkdir -p "$JWT/fixtures/served"
+  cp -R "$F02_WS" "$JWT/fixtures/served/qa-f02"
+  JCID=$(control-agent-server conversation start --run "$JWT" --no-run --placeholder-agent --tools none --no-autotitle --workspace "$JWT/fixtures/served/qa-f02" --print-id)
   for auth in jwt-frame jwt-header; do
     control-agent-server ws listen "/sockets/events/$JCID" --run "$JWT" --auth "$auth" --until-kind ConversationStateUpdateEvent --duration 15 --save "F02.jwt-sockets/events-$auth"
     control-agent-server ws listen "/sockets/session/$JCID" --run "$JWT" --auth "$auth" --query after_seq=-1 --until-kind sync --duration 15 --save "F02.jwt-sockets/session-$auth"
