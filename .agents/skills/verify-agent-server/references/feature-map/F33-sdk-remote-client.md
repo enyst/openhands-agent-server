@@ -2039,8 +2039,7 @@ Preconditions:
 
 - Conversations start, and `GET /api/file/download` and `GET /api/file/archive`
   read, only inside the workspace root (`F04.workspace-root`,
-  `F14.workspace-guard`). The launcher's root is `server/workspace`, and the
-  run's `fixtures/` links into it, so keep fixtures, fixture repositories and workspaces there;
+  `F14.workspace-guard`). The launcher's root is the run directory, so keep fixtures, fixture repositories and workspaces there;
   elsewhere a start is 400 and a download 403.
 
 - `exec` reports the probe's stdout in `stdout_tail` and the full transcript

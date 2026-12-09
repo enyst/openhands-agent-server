@@ -242,7 +242,7 @@ Preconditions:
   layout to another root by restart, start a conversation there, then reset
   the config, as an upgrade or a root change would leave it.
   ```sh
-  XR="$AGENT_SERVER_VERIFY_RUN/qa-f16-root"
+  XR="$AGENT_SERVER_VERIFY_RUN-qa-f16-root"
   MOVED="{\"workspace_root\": \"$XR\", \"workspace_path\": \"$XR/project\", \"conversation_worktree_root\": \"$XR/worktrees\"}"
   mkdir -p "$XR/ws"
   printf '<h1>qa-f16 moved</h1>\n' > "$XR/ws/index.html"
@@ -256,6 +256,7 @@ Preconditions:
   control-agent-server restart --config-json "$MOVED"
   control-agent-server api GET "/api/conversations/$XCID/workspace/index.html" --expect 200
   control-agent-server restart --reset-config
+  rm -rf "$XR"
   ```
   While `qa-f16-root` is the root the page is served; after the reset both
   the file and the root index are 403 even though the conversation and its

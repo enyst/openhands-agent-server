@@ -553,8 +553,8 @@ def write_server_config(run: Run, overrides: dict[str, Any]) -> None:
         "bash_events_dir": str(server / "workspace" / "bash_events"),
         "conversation_worktree_root": str(run.dir / "worktrees"),
         # The one workspace root: conversations start and file routes serve
-        # only inside it. run/fixtures and run/worktrees link into it.
-        "workspace_root": str(server / "workspace"),
+        # only inside it. private/ links outside it.
+        "workspace_root": str(run.dir),
         "vscode_port": int(run.data["vscode_port"]),
         "enable_vscode": bool(run.data.get("vscode", False)),
         "preload_tools": bool(run.data.get("preload_tools", False)),
@@ -640,17 +640,21 @@ def new_run_dir(label: str | None) -> Path:
     suffix = secrets.token_hex(2)
     name = f"{stamp}-{suffix}" + (f"-{label}" if label else "")
     path = runs_home() / name
-    for sub in ("private", "evidence", "server", "home", "tmux"):
+    for sub in ("evidence", "fixtures", "server", "home", "tmux", "worktrees"):
         (path / sub).mkdir(parents=True, exist_ok=True)
-    # The server has one workspace root, server/workspace. Fixtures and
-    # worktrees live inside it; run/fixtures and run/worktrees are links to
-    # them, so recipes keep their paths and those paths resolve inside it.
-    for sub in ("fixtures", "worktrees"):
-        real = path / "server" / "workspace" / sub
-        real.mkdir(parents=True, exist_ok=True)
-        (path / sub).symlink_to(real.relative_to(path), target_is_directory=True)
-    os.chmod(path / "private", 0o700)
+    # The run directory is the server's one workspace root. Keys and config
+    # live outside it, behind the private/ link, so the server resolves them
+    # outside the root and never serves them.
+    private = private_home() / name
+    private.mkdir(parents=True, mode=0o700)
+    (path / "private").symlink_to(private, target_is_directory=True)
     return path
+
+
+def private_home() -> Path:
+    """Where runs keep keys and config: beside the runs, not inside one."""
+    home = runs_home()
+    return home.parent / f"{home.name}-private"
 
 
 def write_git_identity(home: Path) -> None:
@@ -862,6 +866,7 @@ def cmd_stop(args: argparse.Namespace) -> dict[str, Any]:
         for sub in ("private", "home", "server", "tmux", "worktrees", "fixtures"):
             target = run.dir / sub
             if target.is_symlink():
+                shutil.rmtree(target.resolve(), ignore_errors=True)
                 target.unlink()
             else:
                 shutil.rmtree(target, ignore_errors=True)
@@ -6290,8 +6295,8 @@ waited for, within one bullet.""",
 
 Paths are relative to the run directory: home/ (HOME and
 home/.openhands = OH_PERSISTENCE_DIR), server/workspace/ (conversations,
-bash_events, default project; the one workspace root), fixtures/ and
-worktrees/ (links into server/workspace/). Output is redacted.""",
+bash_events, default project), fixtures/, worktrees/. The run directory is
+the server's workspace root; private/ links outside it. Output is redacted.""",
     )
     add_run_flag(st)
     st_sub = st.add_subparsers(dest="state_command", metavar="<ls|cat|grep>")

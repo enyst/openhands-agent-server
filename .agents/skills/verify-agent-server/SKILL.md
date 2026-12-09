@@ -93,10 +93,10 @@ control-agent-server stop                       # stops only this run; evidence 
   (`OPENHANDS_AGENT_SERVER_CONFIG_PATH`), tmux dir, worktree root, session key
   (`OH_SESSION_API_KEYS_0`) and secret key (`OH_SECRET_KEY`) all private to the
   run. Conversations can only start inside the workspace root, and file
-  download, archive and workspace serving only read inside it. The root is
-  `server/workspace` (`workspace_root`): it holds the default project, and
-  the run's `fixtures/` and `worktrees/` are links into it, so keep
-  fixtures under `fixtures/`.
+  download, archive and workspace serving only read inside it. The root
+  (`workspace_root`) is the run directory: the default project
+  (`server/workspace/project`), `fixtures/` and `worktrees/` are inside it,
+  while `private/` (keys, config) links outside it and is never served.
   The caller's `OH_*`, LLM and cloud variables are not inherited; pass
   what a recipe needs with `--env K=V` or `--pass-env NAME`. Useful variants:
   `--no-auth` (unauthenticated mode), `--deferred-init` (dormant until
