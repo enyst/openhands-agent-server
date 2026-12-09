@@ -871,7 +871,7 @@ EOF
 - **Child launch at capacity (`F04.child-capacity`).** One hanging provider
   call occupies the only run slot, so a child is rejected before creation.
   ```sh
-  CRUN=$(control-agent-server launch --new --name f04-child-capacity --config-json '{"max_concurrent_runs":1}' --print-run)
+  CRUN=$(control-agent-server launch --new --name f04-child-capacity --config-json "{\"max_concurrent_runs\":1,\"extra_workspace_roots\":[\"$F\"]}" --print-run)
   trap 'control-agent-server stop --run "$CRUN" >/dev/null' EXIT
   control-agent-server doctor --run "$CRUN"
   FULL_PARENT=$(control-agent-server api POST /api/conversations --run "$CRUN" \
