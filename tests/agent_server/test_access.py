@@ -230,3 +230,31 @@ def test_short_write_still_logs_whole_line(make_client, writer, tmp_path, monkey
     )
 
     assert json.loads(log.read_text())["params"] == {"name": "GITHUB_TOKEN"}
+
+
+def test_reader_gets_diffs_only_inside_the_serving_root(
+    make_client, reader, writer, tmp_path
+):
+    root = tmp_path / "root"
+    (root / "repo").mkdir(parents=True)
+    (root / "repo" / "a.txt").write_text("a")
+    outside = tmp_path / "outside" / ".env"
+    outside.parent.mkdir()
+    outside.write_text("TOKEN=x")
+    client = make_client(workspace_root=root, workspace_path=root / "repo")
+
+    inside = client.get(
+        "/api/git/diff", params={"path": str(root / "repo" / "a.txt")}, headers=reader
+    )
+    refused = client.get(
+        "/api/git/diff",
+        params={"path": str(outside)},
+        headers=reader,
+    )
+    by_writer = client.get(
+        "/api/git/diff", params={"path": str(outside)}, headers=writer
+    )
+
+    assert inside.status_code == 200, inside.text
+    assert refused.status_code == 403, refused.text
+    assert by_writer.status_code == 200, by_writer.text

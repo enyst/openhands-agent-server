@@ -8,8 +8,10 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path as PathParam, Query
 
-from openhands.agent_server.dependencies import get_secrets_store
+from openhands.agent_server.auth import Principal, Role
+from openhands.agent_server.dependencies import check_api_credential, get_secrets_store
 from openhands.agent_server.errors import error_for_status, error_responses
+from openhands.agent_server.file_access import file_access_policy
 from openhands.agent_server.git_provider_service import (
     GitProviderAPIError,
     MissingGitProviderTokenError,
@@ -18,6 +20,7 @@ from openhands.agent_server.git_provider_service import (
     search_provider_repositories,
 )
 from openhands.agent_server.persistence import FileSecretsStore
+from openhands.agent_server.server_context import ServerContext, get_server_context
 from openhands.agent_server.server_details_router import update_last_execution_time
 from openhands.sdk.errors import Conflict, Invalid, RateLimited, Unprocessable
 from openhands.sdk.git.exceptions import GitError, GitRepositoryError
@@ -237,10 +240,20 @@ async def git_diff_query(
     commit: str | None = Query(
         None, pattern=_SHA_PATTERN, description=_COMMIT_QUERY_DESCRIPTION
     ),
+    principal: Principal = Depends(check_api_credential),
+    context: ServerContext = Depends(get_server_context),
 ) -> GitDiff:
-    """Get git diff using query parameter (preferred method)."""
+    """Get git diff using query parameter (preferred method).
+
+    A diff holds the whole file, so a reader gets it only for a path the
+    workspace file routes would serve (inside the serving root, not
+    protected); otherwise 403.
+    """
     if ref is not None and commit is not None:
         raise Invalid("'ref' and 'commit' are mutually exclusive")
+    if principal.role is Role.READ:
+        policy = await asyncio.to_thread(file_access_policy, context)
+        await asyncio.to_thread(policy.check, _repo_path(path))
     try:
         if commit is not None:
             return await _get_commit_file_diff(path, commit)
