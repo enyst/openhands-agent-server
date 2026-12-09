@@ -331,6 +331,15 @@ class Config(BaseModel):
             "Defaults to 'workspace/bash_events'."
         ),
     )
+    write_log_path: Path | None = Field(
+        default=None,
+        description=(
+            "File that gets one JSON line for every request or WebSocket frame "
+            "that writes: when, who, the route and its path parameters, never "
+            "bodies or secrets. While it is set, a write whose line cannot be "
+            "saved is refused. Set with OH_WRITE_LOG_PATH."
+        ),
+    )
     bash_events_retention_seconds: int | None = Field(
         default=None,
         gt=0,
