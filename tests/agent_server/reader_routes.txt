@@ -51,7 +51,6 @@ GET /api/llm/providers
 GET /api/llm/subscription/openai/models
 GET /api/marketplaces
 GET /api/mcp/oauth/redirect
-GET /api/mcp/oauth/status/{job_id}
 GET /api/meta-profiles
 GET /api/meta-profiles/{name}
 GET /api/model-roles

@@ -23,6 +23,7 @@ write whose line cannot be saved is refused, so the log never misses one.
 import json
 import logging
 import os
+import re
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -72,6 +73,8 @@ WRITE_ROUTES: Final[frozenset[tuple[str, str]]] = frozenset(
         ("GET", "/api/git/repositories/{owner}/{repo}/pull-requests/{number}"),
         ("GET", "/api/marketplaces/catalog"),
         ("GET", "/api/llm/subscription/openai/status"),
+        # Carries the OAuth tokens and client secret the job obtained.
+        ("GET", "/api/mcp/oauth/status/{job_id}"),
         # Reached only with an app backend session, which only a writer opens.
         *(
             (method, path)
@@ -82,6 +85,23 @@ WRITE_ROUTES: Final[frozenset[tuple[str, str]]] = frozenset(
             )
         ),
     }
+)
+
+
+def _template_pattern(template: str) -> re.Pattern[str]:
+    parts = re.split(r"(\{[^}]+\})", template)
+    regex = "".join(
+        (".+" if part.endswith(":path}") else "[^/]+")
+        if part.startswith("{")
+        else re.escape(part)
+        for part in parts
+    )
+    # Any prefix: a proxy may mount these paths under its own (``/_docker``).
+    return re.compile(f".*{regex}")
+
+
+_WRITE_PATTERNS: Final = tuple(
+    (method, _template_pattern(path)) for method, path in WRITE_ROUTES
 )
 
 
@@ -102,7 +122,13 @@ def required_role(connection: HTTPConnection) -> Role:
         return Role.WRITE
     if connection.headers.get("X-Expose-Secrets", "").strip():
         return Role.WRITE
-    return route_role(connection.scope["method"], route_path(connection))
+    method = connection.scope["method"].upper()
+    # Catch-all proxies (a Docker runtime's ``{tail:path}``) hide the real
+    # route in their template, so the concrete path is checked too.
+    path = connection.url.path
+    if any(m == method and p.fullmatch(path) for m, p in _WRITE_PATTERNS):
+        return Role.WRITE
+    return route_role(method, route_path(connection))
 
 
 def route_path(connection: HTTPConnection) -> str:
@@ -162,10 +188,12 @@ def append_write(
         separators=(",", ":"),
     )
     path.parent.mkdir(parents=True, exist_ok=True)
-    # One write() on an O_APPEND descriptor: concurrent writers never
-    # interleave within a line.
+    data = (line + "\n").encode()
+    # O_APPEND: concurrent writers never interleave within a line. A short
+    # write (disk full) is retried, and the next attempt raises.
     fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
     try:
-        os.write(fd, (line + "\n").encode())
+        while data:
+            data = data[os.write(fd, data) :]
     finally:
         os.close(fd)

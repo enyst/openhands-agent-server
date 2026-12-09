@@ -9,8 +9,10 @@ from uuid import uuid4
 import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from starlette.requests import Request
 
-from openhands.agent_server.access import route_role
+from openhands.agent_server import access
+from openhands.agent_server.access import required_role, route_role
 from openhands.agent_server.api import create_app
 from openhands.agent_server.auth import Role, authenticate
 from openhands.agent_server.bash_service import BashEventService
@@ -108,6 +110,7 @@ def test_reader_may_post_a_query(make_client, reader):
         ("GET", "/api/marketplaces/catalog"),
         ("GET", "/api/llm/subscription/openai/status"),
         ("POST", "/app-backends/notes/session"),
+        ("GET", "/api/mcp/oauth/status/job-1"),
     ],
 )
 def test_reader_cannot_write(make_client, reader, method, path):
@@ -193,3 +196,37 @@ def test_writer_socket_frame_is_logged(es384, writer, tmp_path):
     assert entry["method"] == "WS"
     assert entry["route"] == "/sockets/bash-events"
     assert entry["subject"] == "member:6080905"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        f"/api/conversations/{CID}/vscode/url",
+        f"/_docker/api/conversations/{CID}/file/download",
+    ],
+)
+def test_proxied_write_gets_are_writes(path):
+    """A runtime proxy's catch-all template must not turn a write into a read."""
+    request = Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": path,
+            "headers": [],
+            "query_string": b"",
+        }
+    )
+
+    assert required_role(request) is Role.WRITE
+
+
+def test_short_write_still_logs_whole_line(make_client, writer, tmp_path, monkeypatch):
+    real_write = access.os.write
+    monkeypatch.setattr(access.os, "write", lambda fd, data: real_write(fd, data[:7]))
+    log = tmp_path / "writes.jsonl"
+
+    make_client(write_log_path=log).request(
+        "DELETE", "/api/settings/secrets/GITHUB_TOKEN", headers=writer
+    )
+
+    assert json.loads(log.read_text())["params"] == {"name": "GITHUB_TOKEN"}
