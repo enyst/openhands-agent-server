@@ -35,7 +35,14 @@ from openhands.agent_server._secret_redaction import (
 )
 from openhands.agent_server.config import Config
 from openhands.agent_server.dependencies import get_config
+from openhands.agent_server.file_access import (
+    FileAccessPolicy,
+    OpenFileResponse,
+    disable_workspace_archive,
+    file_access_policy,
+)
 from openhands.agent_server.models import FileUploadResult, Success
+from openhands.agent_server.server_context import ServerContext, get_server_context
 from openhands.agent_server.server_details_router import update_last_execution_time
 from openhands.sdk.errors import (
     DomainError,
@@ -135,26 +142,13 @@ async def _upload_file(path: str, file: UploadFile) -> FileUploadResult:
         raise OperationFailed(f"Failed to upload file: {str(e)}")
 
 
-def _download_file(path: str) -> FileResponse:
+def _download_file(path: str, policy: FileAccessPolicy) -> FileResponse:
     """Internal helper to download a file from the workspace."""
     update_last_execution_time()
     logger.info(f"Downloading file: {path}")
     try:
-        target_path = Path(path)
-        if not target_path.is_absolute():
-            raise Invalid("Path must be absolute")
-
-        if not target_path.exists():
-            raise NotFound("File not found")
-
-        if not target_path.is_file():
-            raise Invalid("Path is not a file")
-
-        return FileResponse(
-            path=target_path,
-            filename=target_path.name,
-            media_type="application/octet-stream",
-        )
+        fd, resolved = policy.open_file(Path(path))
+        return OpenFileResponse(fd, resolved, media_type="application/octet-stream")
 
     except DomainError:
         raise
@@ -784,10 +778,19 @@ async def upload_file_query(
     "/download", responses=_FILE_DOWNLOAD_RESPONSES, response_class=FileResponse
 )
 def download_file_query(
-    path: Annotated[str, Query(description="Absolute file path")],
+    path: Annotated[
+        str,
+        Query(
+            description=(
+                "Absolute file path inside the workspace root (workspace_root "
+                "in the config). Other paths are 403."
+            )
+        ),
+    ],
+    context: ServerContext = Depends(get_server_context),
 ) -> FileResponse:
     """Download a file from the workspace using query parameter (preferred method)."""
-    return _download_file(path)
+    return _download_file(path, file_access_policy(context))
 
 
 @file_router.post("/create_directory")
@@ -1024,7 +1027,13 @@ async def download_trajectory(
 
 
 @file_router.get(
-    "/archive", responses=_FILE_DOWNLOAD_RESPONSES, response_class=FileResponse
+    "/archive",
+    dependencies=[Depends(disable_workspace_archive)],
+    responses={
+        **_FILE_DOWNLOAD_RESPONSES,
+        403: {"description": "Workspace archives are disabled in Experimental."},
+    },
+    response_class=FileResponse,
 )
 async def archive_directory(
     path: Annotated[
@@ -1091,6 +1100,8 @@ async def archive_directory(
     ] = None,
 ) -> FileResponse:
     """Archive a workspace directory for persistence before runtime deletion.
+
+    The Experimental server denies this endpoint before archive generation.
 
     Produces a downloadable archive of ``path``. Symlinks are never followed
     out of the requested directory, so the archive cannot include files from

@@ -73,6 +73,11 @@ class RuntimeRouter(APIRouter):
     def add_api_route(
         self, path: str, endpoint: Callable[..., Any], **kwargs: Any
     ) -> None:
+        # Route-specific gates run before looking up or resuming the conversation.
+        kwargs["dependencies"] = [
+            *(kwargs.get("dependencies") or []),
+            Depends(bind_local_conversation_runtime),
+        ]
         kwargs["route_class_override"] = self.route_class
         if kwargs.get("response_class") is FileResponse:
             responses = deepcopy(kwargs.get("responses", {}))
@@ -85,7 +90,6 @@ def create_runtime_router(route_class: type[APIRoute] = APIRoute) -> APIRouter:
     router = RuntimeRouter(
         prefix="/conversations/{runtime_conversation_id}",
         route_class=route_class,
-        dependencies=[Depends(bind_local_conversation_runtime)],
     )
     for source in (
         bash_router,

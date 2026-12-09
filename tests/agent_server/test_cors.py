@@ -45,7 +45,8 @@ def _build_client(tmp_path, *, conversation_id: UUID, config: Config) -> TestCli
 
     conversation_service.get_event_service.side_effect = _get_event_service
 
-    app = create_app(config)
+    # The served workspace is the workspace root.
+    app = create_app(config.model_copy(update={"workspace_root": tmp_path}))
     app.dependency_overrides[get_conversation_service] = lambda: conversation_service
     return TestClient(app, raise_server_exceptions=False)
 

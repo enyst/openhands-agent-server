@@ -10,6 +10,7 @@ Behaves like a plain static file server:
 - A request that resolves to a directory serves ``index.html`` if present,
   otherwise returns 404.
 - Path traversal outside of the workspace is rejected.
+- The workspace and the file must also pass the server's file-serving policy.
 """
 
 import asyncio
@@ -22,12 +23,19 @@ from fastapi.responses import FileResponse
 from openhands.agent_server.conversation_service import ConversationService
 from openhands.agent_server.dependencies import get_conversation_service
 from openhands.agent_server.errors import error_responses
-from openhands.sdk.errors import Invalid, NotFound
+from openhands.agent_server.file_access import (
+    FileAccessPolicy,
+    OpenFileResponse,
+    file_access_policy,
+)
+from openhands.agent_server.server_context import ServerContext, get_server_context
+from openhands.sdk.errors import Forbidden, Invalid, NotFound
 from openhands.sdk.logger import get_logger
 from openhands.sdk.workspace import LocalWorkspace
 
 
 logger = get_logger(__name__)
+
 
 workspace_router = APIRouter(prefix="/conversations", tags=["Workspace"])
 
@@ -68,45 +76,66 @@ def _resolve_target(workspace_dir: Path, file_path: str) -> Path:
     return candidate
 
 
-def _serve_path(workspace_dir: Path, file_path: str) -> FileResponse:
+def _serve_path(
+    workspace_dir: Path, file_path: str, policy: FileAccessPolicy
+) -> FileResponse:
+    # An otherwise valid conversation can work outside the serving root.
+    policy.check(workspace_dir)
     target = _resolve_target(workspace_dir, file_path)
 
     if target.is_dir():
         # Re-check containment: ``index.html`` may itself be a symlink.
-        index_file = _resolve_target(
+        target = _resolve_target(
             workspace_dir, str(target.relative_to(workspace_dir) / "index.html")
         )
-        if not index_file.is_file():
+        if not target.is_file():
             raise NotFound("No index.html in directory")
-        return FileResponse(path=index_file)
-
-    if not target.is_file():
+    elif not target.is_file():
         raise NotFound("File not found")
-    return FileResponse(path=target)
+    try:
+        fd, opened = policy.open_file(target)
+    except Invalid:
+        # Swapped for a directory or a special file after the check above.
+        raise NotFound("File not found")
+    return OpenFileResponse(fd, opened, attachment=False)
 
 
 @workspace_router.get(
     "/{conversation_id}/workspace",
-    responses=error_responses({NotFound: "File or conversation not found"}),
+    responses=error_responses(
+        {
+            NotFound: "File or conversation not found",
+            Forbidden: "Workspace or file outside the workspace root",
+        }
+    ),
 )
 async def serve_workspace_root(
     conversation_id: UUID,
     conversation_service: ConversationService = Depends(get_conversation_service),
+    context: ServerContext = Depends(get_server_context),
 ) -> FileResponse:
     """Serve ``index.html`` from the conversation's workspace root."""
     workspace_dir = await _resolve_workspace_dir(conversation_id, conversation_service)
-    return _serve_path(workspace_dir, "")
+    policy = await asyncio.to_thread(file_access_policy, context)
+    return await asyncio.to_thread(_serve_path, workspace_dir, "", policy)
 
 
 @workspace_router.get(
     "/{conversation_id}/workspace/{file_path:path}",
-    responses=error_responses({NotFound: "File or conversation not found"}),
+    responses=error_responses(
+        {
+            NotFound: "File or conversation not found",
+            Forbidden: "Workspace or file outside the workspace root",
+        }
+    ),
 )
 async def serve_workspace_file(
     conversation_id: UUID,
     file_path: str,
     conversation_service: ConversationService = Depends(get_conversation_service),
+    context: ServerContext = Depends(get_server_context),
 ) -> FileResponse:
     """Serve a file (or directory ``index.html``) from the workspace."""
     workspace_dir = await _resolve_workspace_dir(conversation_id, conversation_service)
-    return _serve_path(workspace_dir, file_path)
+    policy = await asyncio.to_thread(file_access_policy, context)
+    return await asyncio.to_thread(_serve_path, workspace_dir, file_path, policy)

@@ -283,7 +283,7 @@ Preconditions:
   `$F/ws` itself is not a repository and the repository below it answers
   with its two changes (positive control). The directory answers with the
   repository's two changes under `proj/`, sorted by path, as for a nested
-  repository (and as `GET /api/file/archive` resolves the same layout), so
+  repository, so
   consumers that pass the workspace root of a repository-backed conversation
   see its changes. The directory contributes no changes of its own.
 - **File names with a space or non-ASCII characters (`F15.changes-special-names`).**
@@ -1189,10 +1189,9 @@ Preconditions:
 
 - Agent Canvas does not call the pull-request status route yet, and it pins Agent Server 1.61.0, which predates it; the Canvas follow-up is [OpenHands/OpenHands#19644](https://github.com/OpenHands/OpenHands/issues/19644).
 - `changes` and `diff` without `ref` use the *display* base policy
-  (`get_valid_ref(..., purpose="display")`), which differs from the *export*
-  policy of `GET /api/file/archive` (`git-delta`): on a remote-less fixture
-  the Changes tab compares against `HEAD` while the archive patch is against
-  the empty tree. Do not expect them to agree.
+  (`get_valid_ref(..., purpose="display")`). On a remote-less fixture the
+  Changes tab compares against `HEAD`. The upstream export helper uses the
+  empty tree for this case. Experimental disables the workspace archive route.
 - A repository with an `origin` but no `origin/HEAD` makes base detection run
   `git remote show origin`, a network call with a 30 s timeout. Use
   remote-less fixtures or a local bare remote cloned with `git clone` (which

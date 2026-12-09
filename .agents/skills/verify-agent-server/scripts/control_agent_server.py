@@ -634,6 +634,7 @@ def write_server_config(run: Run, overrides: dict[str, Any]) -> None:
     config: dict[str, Any] = {
         "conversations_path": str(server / "workspace" / "conversations"),
         "workspace_path": str(server / "workspace" / "project"),
+        "workspace_root": str(run.fixtures / "served"),
         "bash_events_dir": str(server / "workspace" / "bash_events"),
         "conversation_worktree_root": str(run.dir / "worktrees"),
         "vscode_port": int(run.data["vscode_port"]),

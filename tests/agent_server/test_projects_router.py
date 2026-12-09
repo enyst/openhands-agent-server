@@ -749,6 +749,7 @@ async def test_upload_list_download_delete_artifact(client, persistence_dir):
         'attachment; filename="notes.md"'
     )
     assert downloaded.headers["x-content-type-options"] == "nosniff"
+    assert downloaded.headers["content-security-policy"] == "sandbox"
 
     assert (await client.delete(f"{base}/notes.md")).status_code == 200
     assert (await client.get(base)).json()["artifacts"] == []

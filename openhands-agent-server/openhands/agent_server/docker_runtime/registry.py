@@ -24,6 +24,7 @@ from openhands.agent_server.docker_runtime.storage import DockerRuntimeStorage
 from openhands.agent_server.experimental_features import (
     RUNTIME_EXPERIMENTAL_FEATURES_ENV,
 )
+from openhands.agent_server.file_access import FileAccessPolicy
 from openhands.agent_server.launch import container_browser_enabled
 from openhands.agent_server.local_storage import remove_conversation_worktree
 from openhands.agent_server.models import (
@@ -33,6 +34,7 @@ from openhands.agent_server.models import (
 from openhands.agent_server.persistence import ServerStores
 from openhands.agent_server.storage import Reclaimer
 from openhands.sdk.conversation.request import ConversationContainerOptions
+from openhands.sdk.errors import Forbidden
 from openhands.sdk.logger import get_logger
 from openhands.sdk.utils.cipher import Cipher
 from openhands.sdk.utils.command import execute_command, sanitized_env
@@ -251,6 +253,27 @@ class DockerConversationRegistry(ConversationRegistry):
         if workspace.is_symlink():
             raise ValueError("Conversation workspace must not be a symlink")
         return workspace.resolve()
+
+    def container_serving_root(self, conversation_id: UUID) -> str:
+        """Map an independently authorized host mount to the inner serving root.
+
+        The inner server cannot see the host's protected paths under their
+        original names. Only map a whole workspace that the host can serve.
+        Other mounts, including worktrees, remain available for execution.
+        """
+        identity = self.provisioning.load(conversation_id)
+        if identity.worktree_repository_path is not None:
+            return "/"
+        # A nested worktrees bind would shadow part of the workspace mount.
+        if self.provisioning.data_root.is_relative_to(_WORKSPACE_DIR):
+            return "/"
+        try:
+            policy = FileAccessPolicy.from_config(self.config, self.stores)
+            workspace = policy.check(self.workspace_dir(conversation_id))
+            policy.check_directory_tree(workspace)
+        except (Forbidden, ValueError, OSError, RuntimeError):
+            return "/"
+        return _WORKSPACE_DIR
 
     def get(self, conversation_id: UUID) -> ConversationContainer | None:
         return self._containers.get(conversation_id)
@@ -656,6 +679,7 @@ class DockerConversationRegistry(ConversationRegistry):
                 "OH_PERSISTENCE_DIR": _PERSISTENCE_DIR,
                 "OH_CONVERSATION_RUNTIME": "local",
                 "OH_CONVERSATION_WORKTREE_ROOT": str(worktrees_dir),
+                "OH_WORKSPACE_ROOT": self.container_serving_root(conversation_id),
                 "OH_ENABLE_BROWSER": (
                     "1"
                     if container_browser_enabled(self.config) and options.browser
@@ -692,6 +716,7 @@ class DockerConversationRegistry(ConversationRegistry):
             "OH_PERSISTENCE_DIR",
             "OH_CONVERSATION_RUNTIME",
             "OH_CONVERSATION_WORKTREE_ROOT",
+            "OH_WORKSPACE_ROOT",
             "OH_ENABLE_BROWSER",
             "OH_SECRET_KEY",
             V1_SESSION_API_KEY_ENV,

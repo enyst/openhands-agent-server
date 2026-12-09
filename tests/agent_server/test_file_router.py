@@ -25,6 +25,7 @@ from starlette.types import Message
 from openhands.agent_server import file_router as file_router_module
 from openhands.agent_server.api import create_app
 from openhands.agent_server.config import Config
+from openhands.agent_server.file_access import disable_workspace_archive
 from openhands.agent_server.file_router import ARCHIVE_MANIFEST_NAME, _upload_file
 from openhands.agent_server.server_context import server_context_of
 from openhands.sdk.utils.pydantic_secrets import REDACTED_SECRET_VALUE
@@ -32,9 +33,12 @@ from tests.agent_server.conftest import client_context, update_test_context
 
 
 @pytest.fixture
-def client():
-    """Create a test client for the FastAPI app without authentication."""
-    config = Config(session_api_keys=[])  # Disable authentication
+def client(tmp_path):
+    """Create a test client for the FastAPI app without authentication.
+
+    ``tmp_path`` is the serving root for test downloads.
+    """
+    config = Config(session_api_keys=[], workspace_root=tmp_path)
     return TestClient(create_app(config), raise_server_exceptions=False)
 
 
@@ -1385,8 +1389,38 @@ async def test_upload_does_not_block_event_loop_on_slow_storage(tmp_path, monkey
 
 
 # =============================================================================
-# Archive Tests - GET /api/file/archive (AGE-1871)
+# Workspace archive builder tests (AGE-1871)
 # =============================================================================
+
+
+@pytest.fixture
+def enable_archive_builder(client):
+    """Exercise the upstream archive builder with only the Experimental guard lifted."""
+    client.app.dependency_overrides[disable_workspace_archive] = lambda: None
+
+
+@pytest.mark.parametrize("archive_format", ["git-delta", "tar.gz"])
+def test_workspace_archive_is_disabled_before_building(
+    client, tmp_path, monkeypatch, archive_format
+):
+    def unexpected_directory_check(*args):
+        pytest.fail("A disabled archive request reached the archive builder")
+
+    monkeypatch.setattr(
+        file_router_module, "_existing_directory", unexpected_directory_check
+    )
+    # The scoped guard must also run before looking up a conversation.
+    for prefix in ("/api", f"/api/conversations/{uuid4()}"):
+        for path in (tmp_path, tmp_path / "missing"):
+            response = client.get(
+                f"{prefix}/file/archive",
+                params={"path": str(path), "format": archive_format},
+            )
+            assert response.status_code == 403
+            assert (
+                response.json()["detail"]
+                == "Workspace archives are disabled in Experimental"
+            )
 
 
 @pytest.fixture
@@ -1409,11 +1443,13 @@ def _git(args, cwd):
     )
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_archive_missing_path_returns_404(client, tmp_path):
     resp = client.get("/api/file/archive", params={"path": str(tmp_path / "nope")})
     assert resp.status_code == 404
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_archive_file_path_returns_400(client, tmp_path):
     f = tmp_path / "a.txt"
     f.write_text("x", encoding="utf-8")
@@ -1424,12 +1460,14 @@ def test_archive_file_path_returns_400(client, tmp_path):
     assert "not a directory" in resp.json()["detail"].lower()
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_archive_relative_path_returns_400(client):
     resp = client.get("/api/file/archive", params={"path": "relative/dir"})
     assert resp.status_code == 400
     assert "absolute" in resp.json()["detail"].lower()
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_archive_rejects_dashed_base_ref(client, workspace):
     resp = client.get(
         "/api/file/archive",
@@ -1438,6 +1476,7 @@ def test_archive_rejects_dashed_base_ref(client, workspace):
     assert resp.status_code == 400
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_archive_cleans_up_temp_file(client, tmp_path):
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -1454,6 +1493,7 @@ def test_archive_cleans_up_temp_file(client, tmp_path):
     assert leftovers == []
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_git_delta_new_repo_lists_files_as_additions(client, tmp_path):
     root = tmp_path / "repo"
     root.mkdir()
@@ -1471,6 +1511,7 @@ def test_git_delta_new_repo_lists_files_as_additions(client, tmp_path):
     assert "new file mode" in patch
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_git_delta_captures_modifications_and_untracked_vs_head(client, tmp_path):
     root = tmp_path / "repo"
     root.mkdir()
@@ -1494,6 +1535,7 @@ def test_git_delta_captures_modifications_and_untracked_vs_head(client, tmp_path
     assert "changed" in patch
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_git_delta_excludes_node_modules_even_when_not_gitignored(client, tmp_path):
     root = tmp_path / "repo"
     root.mkdir()
@@ -1516,6 +1558,7 @@ def test_git_delta_excludes_node_modules_even_when_not_gitignored(client, tmp_pa
     assert "node_modules" not in patch
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_git_delta_can_disable_default_excludes(client, tmp_path):
     root = tmp_path / "repo"
     root.mkdir()
@@ -1541,6 +1584,7 @@ def test_git_delta_can_disable_default_excludes(client, tmp_path):
     assert "node_modules/pkg/big.js" in patch
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_git_delta_scoped_to_requested_subdirectory(client, tmp_path):
     root = tmp_path / "repo"
     root.mkdir()
@@ -1567,6 +1611,7 @@ def test_git_delta_scoped_to_requested_subdirectory(client, tmp_path):
     assert "outside.txt" not in patch
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_git_delta_invalid_base_ref_returns_400(client, tmp_path):
     root = tmp_path / "repo"
     root.mkdir()
@@ -1588,6 +1633,7 @@ def test_git_delta_invalid_base_ref_returns_400(client, tmp_path):
     assert resp.status_code == 400
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_git_delta_on_non_repo_returns_400(client, workspace):
     resp = client.get(
         "/api/file/archive", params={"path": str(workspace), "format": "git-delta"}
@@ -1596,6 +1642,7 @@ def test_git_delta_on_non_repo_returns_400(client, workspace):
     assert "git repositor" in resp.json()["detail"].lower()
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_git_delta_response_includes_base_commit_header(client, tmp_path):
     root = tmp_path / "repo"
     root.mkdir()
@@ -1623,6 +1670,7 @@ def test_git_delta_response_includes_base_commit_header(client, tmp_path):
     assert resp.headers["x-archive-base-ref"] == "HEAD"
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_git_delta_new_repo_has_no_base_commit_header(client, tmp_path):
     root = tmp_path / "repo"
     root.mkdir()
@@ -1659,6 +1707,7 @@ def _repo_with_remote(root: Path, remote_url: str, branch: str = "feature-x") ->
     ).stdout.strip()
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_git_delta_response_includes_repo_metadata_headers(client, tmp_path):
     head_sha = _repo_with_remote(
         tmp_path / "repo", "https://github.com/example/repo.git"
@@ -1678,6 +1727,7 @@ def test_git_delta_response_includes_repo_metadata_headers(client, tmp_path):
     assert resp.headers["x-archive-head-commit"] == head_sha
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_tar_gz_response_includes_repo_metadata_headers(client, tmp_path):
     # The new repo-identity headers make a tar.gz snapshot self-describing too,
     # even though it carries no base_commit/base_ref.
@@ -1699,6 +1749,7 @@ def test_tar_gz_response_includes_repo_metadata_headers(client, tmp_path):
     assert "x-archive-base-commit" not in resp.headers
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 @pytest.mark.parametrize(
     ("remote_url", "expected_remote"),
     [
@@ -1735,6 +1786,7 @@ def test_archive_redacts_remote_credentials_in_header(
     assert remote == quote(expected_remote, safe="")
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_archive_redacts_remote_query_credentials_in_header(client, tmp_path):
     _repo_with_remote(
         tmp_path / "repo",
@@ -1753,6 +1805,7 @@ def test_archive_redacts_remote_query_credentials_in_header(client, tmp_path):
     assert "depth=1" in remote
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_archive_literal_percent_is_encoded(client, tmp_path):
     _repo_with_remote(
         tmp_path / "repo",
@@ -1768,6 +1821,7 @@ def test_archive_literal_percent_is_encoded(client, tmp_path):
     assert "%252F" in resp.headers["x-archive-repo-remote"]
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_archive_detached_head_reports_detached_branch(client, tmp_path):
     head_sha = _repo_with_remote(
         tmp_path / "repo", "https://github.com/example/repo.git"
@@ -1785,6 +1839,7 @@ def test_archive_detached_head_reports_detached_branch(client, tmp_path):
     assert resp.headers["x-archive-head-commit"] == head_sha
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_archive_non_git_directory_has_no_repo_metadata_headers(client, workspace):
     resp = client.get(
         "/api/file/archive", params={"path": str(workspace), "format": "tar.gz"}
@@ -1796,6 +1851,7 @@ def test_archive_non_git_directory_has_no_repo_metadata_headers(client, workspac
     assert "x-archive-head-commit" not in resp.headers
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_archive_format_description_matches_single_nested_repo(client, tmp_path):
     # A non-repo directory holding exactly one repository is archived as that
     # repository, so files beside it are left out; the public description of
@@ -1830,6 +1886,7 @@ def test_archive_format_description_matches_single_nested_repo(client, tmp_path)
             assert "exactly one git repository" in descriptions[name]
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_archive_remote_with_embedded_control_char_is_percent_encoded(client, tmp_path):
     # A remote URL is free-form text (unlike a ref name), so it can carry a
     # literal control character straight into what becomes a header value.
@@ -1849,6 +1906,7 @@ def test_archive_remote_with_embedded_control_char_is_percent_encoded(client, tm
     assert remote == quote("https://example.com/repo\nline-two", safe="")
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_archive_non_ascii_branch_is_percent_encoded_not_dropped(client, tmp_path):
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -1874,6 +1932,7 @@ def _tar_members(content: bytes) -> list[str]:
         return tar.getnames()
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_tar_gz_on_non_git_directory_succeeds(client, workspace):
     # The key differentiator: git-delta 400s on a non-git dir, tar.gz captures
     # the whole tree.
@@ -1889,6 +1948,7 @@ def test_tar_gz_on_non_git_directory_succeeds(client, workspace):
     assert f"{workspace.name}/archive_manifest.json" in names
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_tar_gz_default_excludes_drop_node_modules(client, tmp_path):
     root = tmp_path / "plain"
     (root / "src").mkdir(parents=True)
@@ -1906,6 +1966,7 @@ def test_tar_gz_default_excludes_drop_node_modules(client, tmp_path):
     assert not any("node_modules" in n for n in names)
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_tar_gz_can_disable_default_excludes(client, tmp_path):
     root = tmp_path / "plain"
     (root / "src").mkdir(parents=True)
@@ -1934,6 +1995,7 @@ def test_tar_gz_can_disable_default_excludes(client, tmp_path):
     assert "node_modules/" not in manifest["excludes"]
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_tar_gz_exclude_param_extends_defaults(client, tmp_path):
     root = tmp_path / "plain"
     (root / "keep").mkdir(parents=True)
@@ -1957,6 +2019,7 @@ def test_tar_gz_exclude_param_extends_defaults(client, tmp_path):
     assert not any("__pycache__" in n for n in names)
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_tar_gz_captures_gitignored_and_non_repo_files(client, tmp_path):
     # tar.gz is byte-for-byte: it captures files git-delta would miss, including
     # gitignored authored files (the dir need not even be a git repo).
@@ -1977,6 +2040,7 @@ def test_tar_gz_captures_gitignored_and_non_repo_files(client, tmp_path):
     assert f"{root.name}/tracked.py" in names
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_tar_gz_manifest_records_format_and_excludes(client, workspace):
     resp = client.get(
         "/api/file/archive",
@@ -1997,6 +2061,7 @@ def test_tar_gz_manifest_records_format_and_excludes(client, workspace):
     assert "node_modules/" in manifest["excludes"]
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_tar_gz_ignores_base_ref_without_error(client, workspace):
     # base_ref applies only to git-delta; tar.gz must not error on it.
     resp = client.get(
@@ -2008,6 +2073,7 @@ def test_tar_gz_ignores_base_ref_without_error(client, workspace):
     assert "x-archive-base-commit" not in resp.headers
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_tar_gz_multi_segment_exclude_drops_nested_dir(client, tmp_path):
     # A multi-segment exclude (containing '/') must be honored for tar.gz, the
     # same way git-delta honors it via core.excludesFile. ``secrets/prod`` should
@@ -2034,6 +2100,7 @@ def test_tar_gz_multi_segment_exclude_drops_nested_dir(client, tmp_path):
     assert f"{root.name}/prod/keep.txt" in names
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_tar_gz_bare_name_exclude_still_matches_any_component(client, tmp_path):
     # Bare-name excludes (no '/') must keep matching any path component at any
     # depth, so the multi-segment support does not regress node_modules-style
@@ -2059,6 +2126,7 @@ def test_tar_gz_bare_name_exclude_still_matches_any_component(client, tmp_path):
     assert f"{root.name}/keep.py" in names
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_tar_gz_preserves_user_archive_manifest_file(client, tmp_path, caplog):
     # If the workspace itself contains a top-level archive_manifest.json, the
     # synthetic capture manifest must NOT clobber it: the user's bytes win and a
@@ -2096,6 +2164,7 @@ def test_tar_gz_preserves_user_archive_manifest_file(client, tmp_path, caplog):
 # =============================================================================
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_git_delta_auto_descends_to_single_repo_under_base(client, tmp_path):
     # The archive PATH points at the workspace base, but the git repo lives one
     # level below at {base}/{repo_name}. git-delta must resolve to it.
@@ -2115,6 +2184,7 @@ def test_git_delta_auto_descends_to_single_repo_under_base(client, tmp_path):
     assert "app.py" in resp.content.decode("utf-8")
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_git_delta_auto_descends_two_levels_for_grouped_workspace(client, tmp_path):
     # Under sandbox grouping the repo is at {base}/{group}/{repo_name} — two
     # levels below the static base path runtime-api passes. Resolution is
@@ -2133,6 +2203,7 @@ def test_git_delta_auto_descends_two_levels_for_grouped_workspace(client, tmp_pa
     assert "app.py" in resp.content.decode("utf-8")
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_git_delta_uses_base_directly_when_base_is_a_repo(client, tmp_path):
     # If the base IS itself a repo, use it directly without descending (the
     # resolver short-circuits), so a sibling subdir below it is irrelevant.
@@ -2153,6 +2224,7 @@ def test_git_delta_uses_base_directly_when_base_is_a_repo(client, tmp_path):
     assert "guide.md" in patch
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_git_delta_ambiguous_multiple_repos_still_400s(client, tmp_path):
     # Two candidate repos under the base is ambiguous — do not guess; fall back
     # to the existing not-a-git-repo behavior (400) rather than archive a random
@@ -2171,6 +2243,7 @@ def test_git_delta_ambiguous_multiple_repos_still_400s(client, tmp_path):
     assert resp.status_code == 400
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_git_delta_no_repo_under_base_still_400s(client, tmp_path):
     base = tmp_path / "project"
     (base / "src").mkdir(parents=True)
@@ -2188,6 +2261,7 @@ def test_git_delta_no_repo_under_base_still_400s(client, tmp_path):
 # =============================================================================
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_tar_gz_default_excludes_drop_dot_git(client, tmp_path):
     # The full-archive default excludes must drop the entire .git tree so a clone
     # token in .git/config never lands in the shared, indefinitely-retained
@@ -2213,6 +2287,7 @@ def test_tar_gz_default_excludes_drop_dot_git(client, tmp_path):
     assert f"{root.name}/README.md" in names
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_tar_gz_full_capture_still_strips_git_credentials(client, tmp_path):
     # Even with use_default_excludes=false (a deliberate full capture), the
     # credential-bearing git internals must never be persisted.
@@ -2244,6 +2319,7 @@ def test_tar_gz_full_capture_still_strips_git_credentials(client, tmp_path):
     assert b"ghs_SECRET" not in resp.content
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_tar_gz_strips_credentials_file_and_reflog_with_tokens(client, tmp_path):
     # Beyond .git/config: a synthetic .git/ carrying a token in .git/credentials
     # and in a .git/logs/ reflog must never reach the archive bytes, even in a
@@ -2289,6 +2365,7 @@ def test_tar_gz_strips_credentials_file_and_reflog_with_tokens(client, tmp_path)
         assert token not in resp.content
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_tar_gz_strips_fetch_head_and_submodule_credentials(client, tmp_path):
     # enyst review (#3867): the strip must also cover .git/FETCH_HEAD (git writes
     # the fetched URL — token and all — there) and submodule git dirs under
@@ -2352,6 +2429,7 @@ def test_tar_gz_strips_fetch_head_and_submodule_credentials(client, tmp_path):
 # =============================================================================
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_tar_gz_preserves_empty_directories(client, tmp_path):
     # An authored-but-empty directory must round-trip (byte-for-byte capture).
     root = tmp_path / "project"
@@ -2369,6 +2447,7 @@ def test_tar_gz_preserves_empty_directories(client, tmp_path):
         assert outputs.isdir()
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_tar_gz_multi_segment_exclude_does_not_cross_slash(client, tmp_path):
     # A '*' in a multi-segment exclude must not cross '/' (gitignore semantics,
     # matching git-delta). '*/secret.txt' drops a depth-2 match but keeps a
@@ -2440,6 +2519,7 @@ def test_tar_stream_stays_aligned_when_source_shrinks(tmp_path):
         assert member_one.read() == b"abc" + b"\x00" * 7
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_git_delta_dir_only_exclude_keeps_same_named_file(client, tmp_path):
     """A 'build/' default exclude drops the build/ dir but KEEPS a file named
     'build' — git-delta must match the tar.gz dir-only carve-out."""
@@ -2463,6 +2543,7 @@ def test_git_delta_dir_only_exclude_keeps_same_named_file(client, tmp_path):
     assert "sub/build/out.o" not in patch  # the directory is excluded
 
 
+@pytest.mark.usefixtures("enable_archive_builder")
 def test_archive_non_latin1_base_ref_is_percent_encoded(client, tmp_path):
     repo = tmp_path / "repo"
     repo.mkdir()

@@ -1,7 +1,7 @@
 # Workspace file serving and VS Code endpoints
 
-How a browser or an agent consumer looks at what the agent produced. Every
-conversation's workspace directory is a plain static site under
+How a browser or an agent consumer looks at what the agent produced. A
+conversation within the configured serving root can expose a static site under
 `/api/conversations/{conversation_id}/workspace/`: a file comes back inline
 with a `Content-Type` guessed from its extension (plus `ETag`, `Last-Modified`
 and byte ranges), a directory serves its `index.html` or 404, and anything that
@@ -37,6 +37,7 @@ Routes: `GET /api/conversations/{conversation_id}/workspace`,
 - `F16.live-content`: a file changed on disk is served fresh at once, with a new `ETag` (no server-side cache).
 - `F16.traversal-rejected`: encoded `..` segments and absolute paths (`//etc/hostname`, `%2Fetc%2Fhostname`) answer 400 `Path is outside the workspace`; a `..` that stays inside is served.
 - `F16.symlink-escape`: a symlinked file or directory that resolves outside the workspace is 400; a symlink to a file inside it is served.
+- `F16.root-guard`: a conversation starts outside the serving root. Its preview returns 403 until its directory is configured and returns 403 again when the original root is restored.
 - `F16.unknown-conversation`: an unknown conversation id is 404 `Conversation not found: <id>` on both routes, a non-UUID id is 422, and the dashless hex form of a real id works.
 - `F16.workspace-dir-missing`: a conversation whose workspace directory was removed answers 404 `Workspace directory does not exist`, and serves again once the directory is back.
 - `F16.deleted-conversation`: after `DELETE /api/conversations/{id}` its workspace is no longer served (404 `Conversation not found`), although the files stay on disk.
@@ -97,7 +98,8 @@ Routes: `GET /api/conversations/{conversation_id}/workspace`,
   token is random per process and not derived from a session key.
   `OH_CONVERSATION_RUNTIME=docker` swaps the workspace
   file route for a proxy into the conversation's container. A conversation
-  started with `worktree: true` (F04) is served from its worktree.
+  started with `worktree: true` (F04) serves its worktree when it is inside
+  the configured serving root.
 - Agent Canvas embeds workspace files in iframes after minting the cookie, and
   opens VS Code from the URL route (context only).
 - Recipes drive every route with `api`, use `api --jar` for the cookie,
@@ -125,7 +127,7 @@ Preconditions:
   a workspace without `index.html`.
   ```sh
   control-agent-server llm preset deepseek
-  F="$AGENT_SERVER_VERIFY_RUN/fixtures/qa-f16"
+  F="$AGENT_SERVER_VERIFY_RUN/fixtures/served/qa-f16"
   mkdir -p "$F/ws/sub/docs" "$F/ws/empty-dir" "$F/bare" "$F/outside-dir"
   printf '<h1>qa-f16-root</h1>\n' > "$F/ws/index.html"
   printf '<p>qa-f16-sub</p>\n' > "$F/ws/sub/index.html"
@@ -237,6 +239,21 @@ Preconditions:
   ```
   Both escaping links are 400 (the path is resolved before the check); the
   link to `data.json` is served.
+- **Workspace outside the serving root (`F16.root-guard`).** Use the same
+  conversation throughout, changing only the operator's serving root.
+  ```sh
+  XR="$AGENT_SERVER_VERIFY_RUN/fixtures/qa-f16-outside"
+  mkdir -p "$XR"
+  printf '<h1>qa-f16 preview</h1>\n' > "$XR/index.html"
+  XCID=$(control-agent-server conversation start --placeholder-agent --no-run --tools none --no-autotitle --workspace "$XR" --print-id)
+  control-agent-server api GET "/api/conversations/$XCID/workspace/index.html" --expect 403 \
+    --check detail eq 'Path is outside the workspace' --save F16.root-guard/outside
+  control-agent-server api GET "/api/conversations/$XCID/workspace" --expect 403
+  control-agent-server restart --config-json "{\"workspace_root\": \"$XR\"}"
+  control-agent-server api GET "/api/conversations/$XCID/workspace" --expect 200 --check . contains 'qa-f16 preview' --save F16.root-guard/inside
+  control-agent-server restart --config-json "{\"workspace_root\": \"$AGENT_SERVER_VERIFY_RUN/fixtures/served\"}"
+  control-agent-server api GET "/api/conversations/$XCID/workspace/index.html" --expect 403 --save F16.root-guard/restored
+  ```
 - **Unknown and malformed ids (`F16.unknown-conversation`).** A random UUID, a
   non-UUID, and the dashless form of `CID`.
   ```sh
@@ -285,6 +302,7 @@ Preconditions:
   `README.md` and an untracked `notes.txt`, then write a file into the
   worktree.
   ```sh
+  control-agent-server restart --config-json "{\"conversation_worktree_root\": \"$F/worktrees\"}"
   REPO=$(control-agent-server fixture git-repo --name qa-f16-repo --print-path)
   WT=$(control-agent-server conversation start --no-run --tools none --no-autotitle --workspace "$REPO" --body-json '{"worktree": true}' --print-id)
   WTD=$(control-agent-server api GET "/api/conversations/$WT" --field workspace.working_dir)
@@ -296,6 +314,7 @@ Preconditions:
   control-agent-server api GET "/api/conversations/$WT/workspace/README.md" --expect 200 --raw-out "$F/readme-served.md" --save F16.worktree-served/committed
   cmp "$F/readme-served.md" "$F/readme-head.md"
   control-agent-server api GET "/api/conversations/$WT/workspace/notes.txt" --expect 404 --check detail eq 'File not found' --save F16.worktree-served/untracked
+  control-agent-server restart --config-json "{\"conversation_worktree_root\": \"$AGENT_SERVER_VERIFY_RUN/worktrees\"}"
   ```
   The working directory is the worktree, not the fixture; the file written
   there is served; `README.md` comes back as committed (the checkout's edit

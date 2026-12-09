@@ -579,11 +579,13 @@ def test_prepare_for_sandbox_pause_drains_conversations(server_env):
     assert conversation_id in server_env["conversation_service"]._conversation_records
 
 
-def _start_idle_conversation(client: httpx.Client) -> str:
+def _start_idle_conversation(
+    client: httpx.Client, working_dir: str | Path = "/tmp/workspace/project"
+) -> str:
     agent = Agent(llm=LLM(model="gpt-4o-mini", api_key=SecretStr("test")), tools=[])
     payload = {
         "agent": agent.model_dump(mode="json", context={"expose_secrets": True}),
-        "workspace": {"working_dir": "/tmp/workspace/project"},
+        "workspace": {"working_dir": str(working_dir)},
     }
     start = client.post("/api/conversations", json=payload, timeout=10.0)
     start.raise_for_status()
@@ -749,6 +751,58 @@ def patched_llm(monkeypatch: pytest.MonkeyPatch) -> list[list[Message]]:
 
     monkeypatch.setattr(LLM, "acompletion", fake_acompletion, raising=True)
     return calls
+
+
+def test_conversation_outside_serving_root_can_fork_and_launch_children(
+    authenticated_server_env, patched_llm, tmp_path
+):
+    work = tmp_path / "private-project"
+    work.mkdir()
+    notes = work / "notes.txt"
+    notes.write_text("project notes")
+    with httpx.Client(
+        base_url=authenticated_server_env["host"],
+        headers={"X-Session-API-Key": authenticated_server_env["api_key"]},
+    ) as client:
+        parent_id = _start_idle_conversation(client, work)
+        parent = f"/api/conversations/{parent_id}"
+        fork = client.post(f"{parent}/fork", json={})
+        assert fork.status_code == 201, fork.text
+        assert fork.json()["workspace"]["working_dir"] == str(work)
+
+        child = client.post(
+            f"{parent}/children", json={"task": "Reply with ok.", "isolation": "shared"}
+        )
+        assert child.status_code == 201, child.text
+        assert child.json()["workspace"] == str(work)
+
+        served = authenticated_server_env["workspace_path"] / "public.txt"
+        served.write_text("shared notes")
+        allowed = client.get("/api/file/download", params={"path": str(served)})
+        assert allowed.status_code == 200
+        assert allowed.text == "shared notes"
+
+        public_id = _start_idle_conversation(client, served.parent)
+        public = f"/api/conversations/{public_id}"
+        preview = client.get(f"{public}/workspace/public.txt")
+        assert preview.status_code == 200
+        assert preview.text == "shared notes"
+
+        for prefix in ("/api", parent):
+            download = client.get(
+                f"{prefix}/file/download", params={"path": str(notes)}
+            )
+            assert download.status_code == 403
+        assert client.get(f"{parent}/workspace/notes.txt").status_code == 403
+
+        for conversation, directory in ((parent, work), (public, served.parent)):
+            for prefix in ("/api", conversation):
+                for archive_format in ("git-delta", "tar.gz"):
+                    archive = client.get(
+                        f"{prefix}/file/archive",
+                        params={"path": str(directory), "format": archive_format},
+                    )
+                    assert archive.status_code == 403, archive.text
 
 
 def test_child_launch_in_fresh_workspace_preserves_unborn_repository(
