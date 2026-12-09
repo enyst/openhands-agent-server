@@ -94,7 +94,9 @@ control-agent-server stop                       # stops only this run; evidence 
   (`OH_SESSION_API_KEYS_0`) and secret key (`OH_SECRET_KEY`) all private to the
   run. The caller's `OH_*`, LLM and cloud variables are not inherited; pass
   what a recipe needs with `--env K=V` or `--pass-env NAME`. Useful variants:
-  `--no-auth` (unauthenticated mode), `--deferred-init` (dormant until
+  `--no-auth` (unauthenticated mode), `--jwt-issuer` (the run gets its own
+  signing key and the server trusts it, for the `jwt*` auth modes below),
+  `--deferred-init` (dormant until
   `POST /api/init`), `--webhook-sink` (a recording webhook receiver wired into
   the config), `--config-json '{...}'` (any other config field), `--vscode`,
   `--preload-tools`, and `--checkout PATH` (another worktree, for a baseline).
@@ -126,6 +128,9 @@ control-agent-server stop                       # stops only this run; evidence 
   it), `config` and `capabilities`, and `exec -- <program>` (an SDK or
   TypeScript-client program with `AGENT_SERVER_URL` and `SESSION_API_KEY`
   injected). `logs --grep` reads the server log with secrets redacted.
+  On a `--jwt-issuer` run, `api --auth jwt|jwt-expired|jwt-wrong-aud|jwt-init-scope`
+  and `ws --auth jwt-header|jwt-frame|jwt-bad-header|jwt-bad-frame` sign tokens
+  with the run's key, and `jwt --print-token` prints one for other clients.
 - **Arrange, don't fake.** `llm`, `fixture` and setup calls through `api` exist
   to reach preconditions (a configured profile, a git repository, a skill, a
   stdio MCP server, an HTTP sink). They never count as proof of the feature

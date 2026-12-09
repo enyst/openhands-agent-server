@@ -6,10 +6,16 @@ accepts exactly one HTTP credential on its `/api/*` routes, the
 WebSockets authenticate with a first frame `{"type": "auth",
 "session_api_key": ...}` (the query parameter and header forms are deprecated
 but still work). Several keys can be valid at once, so keys can be rotated
-without downtime, and a server with no keys is open. Browsers cannot attach a
+without downtime, and a server with no keys is open. A server configured with
+issuer public keys (`OH_AUTH_PUBLIC_KEYS_*`) also accepts signed tokens (JWTs
+with the `api` scope) on every one of those surfaces: `Authorization: Bearer`
+on HTTP and on the socket upgrade, or a first frame `{"type": "auth",
+"token": ...}`. That is how a member-session issuer such as the Canvas host
+reaches the server without holding the session key. Browsers cannot attach a
 header to `<iframe src>` or `<img src>`, so `POST /api/auth/workspace-session`
-exchanges the header for an HttpOnly cookie that only the workspace file
-routes honor, and `DELETE` clears it. CORS decides which browser origins may
+exchanges the header (or an `api`-scope bearer JWT) for an HttpOnly cookie
+holding a random one-hour session token, which only the workspace file routes
+honor, and `DELETE` clears it. CORS decides which browser origins may
 call the API with credentials.
 
 Source: `openhands-agent-server/openhands/agent_server/auth_router.py`, `openhands-agent-server/openhands/agent_server/dependencies.py`, `openhands-agent-server/openhands/agent_server/middleware.py`, `openhands-agent-server/openhands/agent_server/sockets.py`, `openhands-agent-server/openhands/agent_server/config.py`, `openhands-agent-server/openhands/agent_server/env_parser.py`, `openhands-agent-server/openhands/agent_server/__main__.py`, `openhands-sdk/openhands/sdk/utils/command.py`
@@ -27,7 +33,7 @@ Routes: `POST /api/auth/workspace-session`, `DELETE /api/auth/workspace-session`
 - `F02.ws-legacy-reject`: a wrong legacy key rejects the handshake itself (HTTP 403, no close frame), even when a correct first frame would follow.
 - `F02.workspace-session-mint`: `POST /api/auth/workspace-session` answers 204 with an HttpOnly `oh_workspace_session_key` cookie on `Path=/api/conversations`, `SameSite=none; Secure; Partitioned` on a loopback host, and 401 with no cookie without a valid header (the cookie itself cannot mint another).
 - `F02.workspace-session-plain-http`: over plain HTTP to a non-loopback host (no `X-Forwarded-Proto: https`) the workspace cookie is minted `SameSite=lax` without `Secure` or `Partitioned`, so browsers store it; the same host over HTTPS gets `SameSite=none; Secure; Partitioned`.
-- `F02.workspace-cookie-access`: the minted cookie alone (a cookie jar, no header) loads workspace files, also after a restart; a bogus cookie or no credential gets 401.
+- `F02.workspace-cookie-access`: the minted cookie alone (a cookie jar, no header) loads workspace files until the server restarts, after which it is 401 until a new one is minted; a bogus cookie or no credential gets 401.
 - `F02.workspace-session-delete`: `DELETE /api/auth/workspace-session` answers 204 with a `Max-Age=0` cookie on the same path, which drops the cookie from the jar so workspace files are 401 again; 401 without a header.
 - `F02.multiple-keys`: every configured key (`OH_SESSION_API_KEYS_0`, `_1`, ...) authenticates HTTP and WebSocket clients; an unlisted key does not.
 - `F02.rotate-key`: after a restart with a rotated key, the old key gets 401 on HTTP and 4001 on WebSockets and its workspace cookie stops working, while the new key works and conversations persist.
@@ -39,6 +45,10 @@ Routes: `POST /api/auth/workspace-session`, `DELETE /api/auth/workspace-session`
 - `F02.legacy-env-key`: the legacy `SESSION_API_KEY` variable alone turns authentication on with that key.
 - `F02.default-bind`: a server started without `--host` listens on `127.0.0.1` when no session key is configured and on `0.0.0.0` when one is; `--host 0.0.0.0` without a key refuses to start unless `OH_AUTH_DISABLED=true`, which binds and logs a warning.
 - `F02.workspace-cookie-root-path`: behind a path prefix (`OH_WEB_URL` with a path), a cookie minted through the prefixed URL is sent back by the browser to the prefixed workspace file URLs.
+- `F02.jwt-http`: with an issuer key configured, an `api`-scope token in `Authorization: Bearer` serves `/api/*` routes; an expired token, a wrong audience and an `init`-scope token all get 401.
+- `F02.jwt-sockets`: an `api`-scope token opens `/sockets/events/{id}`, `/sockets/session/{id}` and `/sockets/bash-events`, both as a first frame `{"type": "auth", "token": T}` and as `Authorization: Bearer` on the upgrade; an expired token closes with 4001 as a first frame (no command runs) and refuses the handshake (HTTP 403) as a header.
+- `F02.jwt-workspace`: workspace file routes accept the bearer token directly, and a token caller can mint the workspace cookie, which ends no later than the token (`Max-Age` at most its remaining lifetime) and opens workspace files alone but no other `/api/*` route; an expired token can neither read nor mint.
+- `F02.jwt-openai-gateway`: the OpenAI-compatible `/v1/*` gateway reads its bearer as a session key or an `api`-scope token; an expired token gets 401.
 - `F02.workspace-session-ipv6-loopback`: a mint reached through the IPv6 loopback (`Host: [::1]:PORT`) gets `Secure; Partitioned`, like `localhost` and `127.0.0.1`.
 
 ## How to get to it (agent POV)
@@ -69,7 +79,8 @@ Routes: `POST /api/auth/workspace-session`, `DELETE /api/auth/workspace-session`
   `ConversationEventStream` authenticates with the first frame, while
   `BashWebSocketClient` still uses the deprecated query parameter.
 - Configuration: `OH_SESSION_API_KEYS_0..N` (or `session_api_keys` in the
-  config file), legacy `SESSION_API_KEY`; CORS: `OH_ALLOW_CORS_ORIGINS_0..N`,
+  config file), legacy `SESSION_API_KEY`; issuer keys
+  `OH_AUTH_PUBLIC_KEYS_0_{KID,PUBLIC_KEY,ISSUER,AUDIENCE}` (`auth_public_keys`); CORS: `OH_ALLOW_CORS_ORIGINS_0..N`,
   `OH_ALLOW_CORS_ORIGIN_REGEX`, `DOCKER_HOST_ADDR`; `OH_WEB_URL` with a path
   sets the app's root path.
 - Command line: `python -m openhands.agent_server [--host H] [--port 8000]`
@@ -82,7 +93,10 @@ Routes: `POST /api/auth/workspace-session`, `DELETE /api/auth/workspace-session`
   cases; a small cookie-jar helper (`curl` through `control-agent-server exec`,
   written in `Preconditions:`) plays the browser for cookies and CORS
   preflights; `restart --env`, `restart --rotate-key` and second servers
-  (`launch --new --no-auth`) reach the other modes; `bind.sh` (also in
+  (`launch --new --no-auth`, `launch --new --jwt-issuer`) reach the other
+  modes; on a `--jwt-issuer` run, `api --auth jwt|jwt-expired|jwt-wrong-aud|jwt-init-scope`,
+  `ws listen --auth jwt-frame|jwt-header|jwt-bad-frame|jwt-bad-header` and
+  `control-agent-server jwt --print-token` sign tokens with the run's own key; `bind.sh` (also in
   `Preconditions:`) starts the server without the launcher to see its default
   bind address.
 
@@ -270,7 +284,7 @@ Preconditions:
   ignored body.
   ```sh
   control-agent-server api POST /api/auth/workspace-session --expect 204 --save F02.workspace-session-mint/loopback \
-    | jq -e '.response.headers["set-cookie"] | startswith("oh_workspace_session_key=") and contains("HttpOnly") and contains("Max-Age=315360000") and contains("Path=/api/conversations") and contains("SameSite=none") and contains("Secure") and contains("Partitioned")'
+    | jq -e '.response.headers["set-cookie"] | startswith("oh_workspace_session_key=") and contains("HttpOnly") and contains("Max-Age=3600") and contains("Path=/api/conversations") and contains("SameSite=none") and contains("Secure") and contains("Partitioned")'
   control-agent-server api POST /api/auth/workspace-session --auth none --expect 401 --check detail eq Unauthorized --save F02.workspace-session-mint/no-key \
     | jq -e '.response.headers["set-cookie"] == null'
   control-agent-server api POST /api/auth/workspace-session --auth bad --expect 401 --check detail eq Unauthorized | jq -e '.response.headers["set-cookie"] == null'
@@ -279,26 +293,29 @@ Preconditions:
   unset KEY
   control-agent-server api POST /api/auth/workspace-session --json '{"ignored": true}' --expect 204
   ```
-  The cookie value is the session key itself (the CLI prints it redacted);
-  the 401 responses set no cookie. The route sits in the header-only group,
+  The cookie value is a random session token, not the session key (the CLI
+  prints it redacted); the 401 responses set no cookie. The route sits in the header-only group,
   so a cross-site request that carries only the cookie cannot mint or renew
   it.
 - **The cookie alone opens workspace files (`F02.workspace-cookie-access`).**
-  The browser flow: mint into the jar, then load the file with no header,
-  also after a restart.
+  The browser flow: mint into the jar, then load the file with no header.
+  A restart drops the in-memory sessions, so the old cookie is 401 until the
+  client mints again.
   ```sh
   control-agent-server exec --save F02.workspace-cookie-access/mint -- bash "$F02/jar.sh" POST /api/auth/workspace-session key 204 'has:set-cookie: oh_workspace_session_key='
   grep -q oh_workspace_session_key "$AGENT_SERVER_VERIFY_RUN/fixtures/qa-f02-cookies.txt"
   control-agent-server exec --save F02.workspace-cookie-access/file-with-cookie -- bash "$F02/jar.sh" GET "/api/conversations/$CID/workspace/qa-f02.html" nokey 200 'has:qa-f02-workspace-file'
   control-agent-server restart
-  control-agent-server exec --save F02.workspace-cookie-access/after-restart -- bash "$F02/jar.sh" GET "/api/conversations/$CID/workspace/qa-f02.html" nokey 200 'has:qa-f02-workspace-file'
+  control-agent-server exec --save F02.workspace-cookie-access/after-restart -- bash "$F02/jar.sh" GET "/api/conversations/$CID/workspace/qa-f02.html" nokey 401
+  control-agent-server exec --save F02.workspace-cookie-access/remint -- bash "$F02/jar.sh" POST /api/auth/workspace-session key 204 'has:set-cookie: oh_workspace_session_key='
+  control-agent-server exec --save F02.workspace-cookie-access/after-remint -- bash "$F02/jar.sh" GET "/api/conversations/$CID/workspace/qa-f02.html" nokey 200 'has:qa-f02-workspace-file'
   control-agent-server api GET "/api/conversations/$CID/workspace/qa-f02.html" --auth none --cookie oh_workspace_session_key=qa-f02-bogus --expect 401 --save F02.workspace-cookie-access/bogus-cookie
   control-agent-server api GET "/api/conversations/$CID/workspace/qa-f02.html" --auth none --expect 401
   control-agent-server api GET "/api/conversations/$CID/workspace/qa-f02.html" --expect 200
   ```
-  The file loads with only the cookie, before and after the restart (the
-  cookie is the key, so there is no server-side session to lose). A bogus
-  cookie or none is 401; the header alone also works.
+  The file loads with only the cookie; after the restart the old cookie is 401
+  (sessions are in memory) and a re-minted one works. A bogus cookie or none
+  is 401; the header alone also works.
 - **Delete the workspace cookie (`F02.workspace-session-delete`).** Clear it
   through the API, then through the jar.
   ```sh
@@ -430,13 +447,53 @@ Preconditions:
   control-agent-server api GET /api/conversations/count --run "$NOAUTH" --auth none --header 'X-Session-API-Key: qa-f02-anything' --expect 200
   control-agent-server ws listen /sockets/bash-events --run "$NOAUTH" --auth none --send '{"command":"echo qa-f02-open"}' --until-kind BashOutput --duration 20 --save F02.no-auth-mode/ws
   control-agent-server api POST /api/auth/workspace-session --run "$NOAUTH" --auth none --expect 204 --save F02.no-auth-mode/mint \
-    | jq -e '.response.headers["set-cookie"] | startswith("oh_workspace_session_key=\"\"")'
+    | jq -e '.response.headers["set-cookie"] | startswith("oh_workspace_session_key=") and (contains("oh_workspace_session_key=\"\"") | not)'
   control-agent-server api DELETE /api/auth/workspace-session --run "$NOAUTH" --auth none --expect 204
   control-agent-server stop --run "$NOAUTH"
   ```
   Everything answers without a key, any header is ignored, the socket runs
   a command sent as its very first frame, and the minted cookie is empty.
   The second run's evidence lands under its own run directory.
+- **Signed tokens (`F02.jwt-http`, `F02.jwt-sockets`, `F02.jwt-workspace`, `F02.jwt-openai-gateway`).**
+  A second server launched with `--jwt-issuer`:
+  the run holds a P-384 signing key and the server trusts its public half,
+  like a deployment whose Canvas host signs member tokens. Its `doctor` adds
+  an `http-accepts-jwt` check.
+
+  Needs: `tmux`
+  ```sh
+  JWT=$(control-agent-server launch --new --jwt-issuer --name f02-jwt --print-run)
+  trap 'control-agent-server stop --run "$JWT" >/dev/null' EXIT
+  control-agent-server doctor --run "$JWT" | jq -e '.ok and any(.checks[]; .name == "http-accepts-jwt" and .ok)'
+  control-agent-server api GET /api/conversations/count --run "$JWT" --auth jwt --expect 200 --save F02.jwt-http/valid
+  for mode in jwt-expired jwt-wrong-aud jwt-init-scope; do
+    control-agent-server api GET /api/conversations/count --run "$JWT" --auth "$mode" --expect 401 --check detail eq Unauthorized --save "F02.jwt-http/$mode"
+  done
+  JCID=$(control-agent-server conversation start --run "$JWT" --no-run --tools none --no-autotitle --workspace "$F02/workspace" --print-id)
+  for auth in jwt-frame jwt-header; do
+    control-agent-server ws listen "/sockets/events/$JCID" --run "$JWT" --auth "$auth" --until-kind ConversationStateUpdateEvent --duration 15 --save "F02.jwt-sockets/events-$auth"
+    control-agent-server ws listen "/sockets/session/$JCID" --run "$JWT" --auth "$auth" --query after_seq=-1 --until-kind sync --duration 15 --save "F02.jwt-sockets/session-$auth"
+    control-agent-server ws listen /sockets/bash-events --run "$JWT" --auth "$auth" --send '{"command":"echo qa-f02-jwt"}' --until-kind BashOutput --duration 20 --save "F02.jwt-sockets/bash-$auth"
+  done
+  control-agent-server ws listen /sockets/bash-events --run "$JWT" --auth jwt-bad-frame --send '{"command":"echo qa-f02-jwt-refused"}' --expect-close 4001 --expect-no-kind BashOutput --duration 10 --save F02.jwt-sockets/expired-frame
+  control-agent-server ws listen "/sockets/events/$JCID" --run "$JWT" --auth jwt-bad-header --expect-reject 403 --duration 10 --save F02.jwt-sockets/expired-header
+  control-agent-server api GET "/api/conversations/$JCID/workspace/qa-f02.html" --run "$JWT" --auth jwt --expect 200 --save F02.jwt-workspace/bearer
+  control-agent-server api GET "/api/conversations/$JCID/workspace/qa-f02.html" --run "$JWT" --auth jwt-expired --expect 401
+  control-agent-server api POST /api/auth/workspace-session --run "$JWT" --auth jwt-expired --expect 401 | jq -e '.response.headers["set-cookie"] == null'
+  control-agent-server api POST /api/auth/workspace-session --run "$JWT" --auth jwt --jar f02-jwt --expect 204 --save F02.jwt-workspace/mint \
+    | jq -e '.response.headers["set-cookie"] | capture("Max-Age=(?<age>[0-9]+)").age | tonumber | . > 0 and . <= 300'
+  control-agent-server api GET "/api/conversations/$JCID/workspace/qa-f02.html" --run "$JWT" --auth none --jar f02-jwt --expect 200 --save F02.jwt-workspace/cookie
+  control-agent-server api GET /api/conversations/count --run "$JWT" --auth none --jar f02-jwt --expect 401
+  control-agent-server api GET /v1/models --run "$JWT" --auth jwt --expect 200 --save F02.jwt-openai-gateway/valid
+  control-agent-server api GET /v1/models --run "$JWT" --auth jwt-expired --expect 401
+  control-agent-server stop --run "$JWT"
+  ```
+  The valid token reaches every surface; each socket shows it by what it
+  sends next (a full-state event, a `sync` frame, a command's output). The
+  bad tokens are refused the same way a wrong session key is (the run's key
+  may sign `init` tokens, so `jwt-init-scope` is a valid token in the wrong
+  scope), and the token-minted cookie is a random value that lasts no longer
+  than the token (the CLI signs for 300 seconds) and opens workspace files only.
 - **Legacy `SESSION_API_KEY` (`F02.legacy-env-key`).** A second server whose
   only key is the legacy variable.
 
@@ -541,10 +598,16 @@ Preconditions:
 
 ## Gotchas
 
-- The cookie value is the session key itself (HttpOnly, ten-year
-  `Max-Age`). There is no server-side session: `DELETE` only tells the
-  browser to drop it, a copied cookie keeps working until the key is rotated,
-  and rotating the key invalidates every cookie at once.
+- The cookie value is a random token from an in-memory session store
+  (HttpOnly, one-hour `Max-Age`). `DELETE` only tells the browser to drop it
+  (the cookie's path excludes the auth routes, so the server never sees it
+  there); a copied cookie keeps working until it expires, and a server
+  restart invalidates every cookie at once.
+- A token is checked on every request and on every socket upgrade or first
+  frame, but an open socket is not closed when its token later expires. A
+  workspace cookie minted with a token ends at the token's `exp` when that
+  comes before the hour (`Max-Age` says so), so a member page re-mints as
+  often as it refreshes its token.
 - `Path=/api/conversations` (prefixed with the root path, if any) makes
   browsers send the cookie to every conversation route, not just workspace
   files; the server ignores it there (`F02.http-header-only`). Keep it that way: honoring it would open those
