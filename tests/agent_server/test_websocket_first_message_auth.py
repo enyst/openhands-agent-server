@@ -25,6 +25,7 @@ def _make_mock_websocket(*, headers=None):
     ws.send_json = AsyncMock()
     ws.close = AsyncMock()
     ws.headers = headers or {}
+    ws.scope = {"type": "websocket"}
     return ws
 
 
@@ -34,12 +35,12 @@ def _make_mock_websocket(*, headers=None):
 @pytest.mark.asyncio
 async def test_no_auth_configured_accepts_immediately():
     ws = _make_mock_websocket()
-    config = MagicMock(session_api_keys=[], auth_public_keys=[])
+    config = MagicMock(session_api_keys=[], auth_public_keys=[], write_log_path=None)
     result = await _accept_authenticated_websocket(
         ws, session_api_key=None, config=config
     )
 
-    assert result is True
+    assert result is not None
     ws.accept.assert_called_once()
     ws.receive_text.assert_not_called()
 
@@ -50,12 +51,14 @@ async def test_no_auth_configured_accepts_immediately():
 @pytest.mark.asyncio
 async def test_legacy_query_param_valid_key():
     ws = _make_mock_websocket()
-    config = MagicMock(session_api_keys=["sk-oh-valid"], auth_public_keys=[])
+    config = MagicMock(
+        session_api_keys=["sk-oh-valid"], auth_public_keys=[], write_log_path=None
+    )
     result = await _accept_authenticated_websocket(
         ws, session_api_key="sk-oh-valid", config=config
     )
 
-    assert result is True
+    assert result is not None
     ws.accept.assert_called_once()
     ws.receive_text.assert_not_called()
 
@@ -63,12 +66,14 @@ async def test_legacy_query_param_valid_key():
 @pytest.mark.asyncio
 async def test_legacy_query_param_invalid_key():
     ws = _make_mock_websocket()
-    config = MagicMock(session_api_keys=["sk-oh-valid"], auth_public_keys=[])
+    config = MagicMock(
+        session_api_keys=["sk-oh-valid"], auth_public_keys=[], write_log_path=None
+    )
     result = await _accept_authenticated_websocket(
         ws, session_api_key="sk-oh-wrong", config=config
     )
 
-    assert result is False
+    assert result is None
     ws.close.assert_called_once_with(code=4001, reason="Authentication failed")
     ws.accept.assert_not_called()
 
@@ -80,12 +85,14 @@ async def test_legacy_query_param_takes_precedence_over_first_message():
     ws.receive_text.return_value = json.dumps(
         {"type": "auth", "session_api_key": "sk-oh-different"}
     )
-    config = MagicMock(session_api_keys=["sk-oh-valid"], auth_public_keys=[])
+    config = MagicMock(
+        session_api_keys=["sk-oh-valid"], auth_public_keys=[], write_log_path=None
+    )
     result = await _accept_authenticated_websocket(
         ws, session_api_key="sk-oh-valid", config=config
     )
 
-    assert result is True
+    assert result is not None
     ws.accept.assert_called_once()
     # Should NOT read first message because query param already authenticated.
     ws.receive_text.assert_not_called()
@@ -97,24 +104,28 @@ async def test_legacy_query_param_takes_precedence_over_first_message():
 @pytest.mark.asyncio
 async def test_legacy_header_valid_key():
     ws = _make_mock_websocket(headers={"x-session-api-key": "sk-oh-valid"})
-    config = MagicMock(session_api_keys=["sk-oh-valid"], auth_public_keys=[])
+    config = MagicMock(
+        session_api_keys=["sk-oh-valid"], auth_public_keys=[], write_log_path=None
+    )
     result = await _accept_authenticated_websocket(
         ws, session_api_key=None, config=config
     )
 
-    assert result is True
+    assert result is not None
     ws.accept.assert_called_once()
 
 
 @pytest.mark.asyncio
 async def test_legacy_header_invalid_key():
     ws = _make_mock_websocket(headers={"x-session-api-key": "sk-oh-wrong"})
-    config = MagicMock(session_api_keys=["sk-oh-valid"], auth_public_keys=[])
+    config = MagicMock(
+        session_api_keys=["sk-oh-valid"], auth_public_keys=[], write_log_path=None
+    )
     result = await _accept_authenticated_websocket(
         ws, session_api_key=None, config=config
     )
 
-    assert result is False
+    assert result is None
     ws.close.assert_called_once_with(code=4001, reason="Authentication failed")
 
 
@@ -127,12 +138,14 @@ async def test_first_message_auth_valid_key():
     ws.receive_text.return_value = json.dumps(
         {"type": "auth", "session_api_key": "sk-oh-valid"}
     )
-    config = MagicMock(session_api_keys=["sk-oh-valid"], auth_public_keys=[])
+    config = MagicMock(
+        session_api_keys=["sk-oh-valid"], auth_public_keys=[], write_log_path=None
+    )
     result = await _accept_authenticated_websocket(
         ws, session_api_key=None, config=config
     )
 
-    assert result is True
+    assert result is not None
     ws.accept.assert_called_once()
     ws.receive_text.assert_called_once()
 
@@ -143,12 +156,14 @@ async def test_first_message_auth_invalid_key():
     ws.receive_text.return_value = json.dumps(
         {"type": "auth", "session_api_key": "sk-oh-wrong"}
     )
-    config = MagicMock(session_api_keys=["sk-oh-valid"], auth_public_keys=[])
+    config = MagicMock(
+        session_api_keys=["sk-oh-valid"], auth_public_keys=[], write_log_path=None
+    )
     result = await _accept_authenticated_websocket(
         ws, session_api_key=None, config=config
     )
 
-    assert result is False
+    assert result is None
     ws.accept.assert_called_once()  # accepted before reading first message
     ws.close.assert_called_once_with(code=4001, reason="Authentication failed")
 
@@ -159,35 +174,41 @@ async def test_first_message_auth_wrong_type_field():
     ws.receive_text.return_value = json.dumps(
         {"type": "message", "session_api_key": "sk-oh-valid"}
     )
-    config = MagicMock(session_api_keys=["sk-oh-valid"], auth_public_keys=[])
+    config = MagicMock(
+        session_api_keys=["sk-oh-valid"], auth_public_keys=[], write_log_path=None
+    )
     result = await _accept_authenticated_websocket(
         ws, session_api_key=None, config=config
     )
 
-    assert result is False
+    assert result is None
 
 
 @pytest.mark.asyncio
 async def test_first_message_auth_missing_key_field():
     ws = _make_mock_websocket()
     ws.receive_text.return_value = json.dumps({"type": "auth"})
-    config = MagicMock(session_api_keys=["sk-oh-valid"], auth_public_keys=[])
+    config = MagicMock(
+        session_api_keys=["sk-oh-valid"], auth_public_keys=[], write_log_path=None
+    )
     result = await _accept_authenticated_websocket(
         ws, session_api_key=None, config=config
     )
 
-    assert result is False
+    assert result is None
 
 
 @pytest.mark.asyncio
 async def test_legacy_empty_key_rejected_even_if_listed():
     ws = _make_mock_websocket()
-    config = MagicMock(session_api_keys=["sk-oh-valid", ""], auth_public_keys=[])
+    config = MagicMock(
+        session_api_keys=["sk-oh-valid", ""], auth_public_keys=[], write_log_path=None
+    )
     result = await _accept_authenticated_websocket(
         ws, session_api_key="", config=config
     )
 
-    assert result is False
+    assert result is None
     ws.close.assert_called_once_with(code=4001, reason="Authentication failed")
     ws.accept.assert_not_called()
 
@@ -196,12 +217,14 @@ async def test_legacy_empty_key_rejected_even_if_listed():
 async def test_first_message_auth_empty_key_rejected_even_if_listed():
     ws = _make_mock_websocket()
     ws.receive_text.return_value = json.dumps({"type": "auth", "session_api_key": ""})
-    config = MagicMock(session_api_keys=["sk-oh-valid", ""], auth_public_keys=[])
+    config = MagicMock(
+        session_api_keys=["sk-oh-valid", ""], auth_public_keys=[], write_log_path=None
+    )
     result = await _accept_authenticated_websocket(
         ws, session_api_key=None, config=config
     )
 
-    assert result is False
+    assert result is None
     ws.close.assert_called_once_with(code=4001, reason="Authentication failed")
 
 
@@ -209,12 +232,14 @@ async def test_first_message_auth_empty_key_rejected_even_if_listed():
 async def test_first_message_auth_malformed_json():
     ws = _make_mock_websocket()
     ws.receive_text.return_value = "not json at all"
-    config = MagicMock(session_api_keys=["sk-oh-valid"], auth_public_keys=[])
+    config = MagicMock(
+        session_api_keys=["sk-oh-valid"], auth_public_keys=[], write_log_path=None
+    )
     result = await _accept_authenticated_websocket(
         ws, session_api_key=None, config=config
     )
 
-    assert result is False
+    assert result is None
     ws.close.assert_called_once_with(code=4001, reason="Authentication failed")
 
 
@@ -222,12 +247,14 @@ async def test_first_message_auth_malformed_json():
 async def test_first_message_auth_client_disconnects():
     ws = _make_mock_websocket()
     ws.receive_text.side_effect = WebSocketDisconnect()
-    config = MagicMock(session_api_keys=["sk-oh-valid"], auth_public_keys=[])
+    config = MagicMock(
+        session_api_keys=["sk-oh-valid"], auth_public_keys=[], write_log_path=None
+    )
     result = await _accept_authenticated_websocket(
         ws, session_api_key=None, config=config
     )
 
-    assert result is False
+    assert result is None
 
 
 @pytest.mark.asyncio
@@ -239,7 +266,9 @@ async def test_first_message_auth_timeout():
 
     ws.receive_text.side_effect = slow_receive
 
-    config = MagicMock(session_api_keys=["sk-oh-valid"], auth_public_keys=[])
+    config = MagicMock(
+        session_api_keys=["sk-oh-valid"], auth_public_keys=[], write_log_path=None
+    )
     with patch(
         "openhands.agent_server.sockets._FIRST_MESSAGE_AUTH_TIMEOUT_SECONDS", 0.05
     ):
@@ -247,7 +276,7 @@ async def test_first_message_auth_timeout():
             ws, session_api_key=None, config=config
         )
 
-    assert result is False
+    assert result is None
     ws.close.assert_called_once_with(code=4001, reason="Authentication failed")
 
 
@@ -271,7 +300,9 @@ async def test_events_socket_first_message_auth_e2e():
     mock_event_service.subscribe_to_events = AsyncMock(return_value=uuid4())
     mock_event_service.unsubscribe_from_events = AsyncMock(return_value=True)
 
-    config = MagicMock(session_api_keys=["sk-oh-valid"], auth_public_keys=[])
+    config = MagicMock(
+        session_api_keys=["sk-oh-valid"], auth_public_keys=[], write_log_path=None
+    )
     conv_service = MagicMock()
     conv_service.get_event_service = AsyncMock(return_value=mock_event_service)
 
@@ -312,7 +343,9 @@ async def test_events_socket_ignores_redundant_auth_control_frame():
     mock_event_service.unsubscribe_from_events = AsyncMock(return_value=True)
     mock_event_service.send_message = AsyncMock()
 
-    config = MagicMock(session_api_keys=["sk-oh-valid"], auth_public_keys=[])
+    config = MagicMock(
+        session_api_keys=["sk-oh-valid"], auth_public_keys=[], write_log_path=None
+    )
     conv_service = MagicMock()
     conv_service.get_event_service = AsyncMock(return_value=mock_event_service)
 
@@ -343,7 +376,9 @@ async def test_events_socket_first_message_auth_rejected():
         {"type": "auth", "session_api_key": "sk-oh-wrong"}
     )
 
-    config = MagicMock(session_api_keys=["sk-oh-valid"], auth_public_keys=[])
+    config = MagicMock(
+        session_api_keys=["sk-oh-valid"], auth_public_keys=[], write_log_path=None
+    )
     await events_socket(
         uuid4(), ws, session_api_key=None, config=config, conv_service=MagicMock()
     )
@@ -399,7 +434,9 @@ async def test_bash_socket_ignores_redundant_auth_before_command(
         session_api_key=session_api_key,
         resend_mode=None,
         resend_all=False,
-        config=MagicMock(session_api_keys=session_api_keys, auth_public_keys=[]),
+        config=MagicMock(
+            session_api_keys=session_api_keys, auth_public_keys=[], write_log_path=None
+        ),
         bash_service=mock_bash_service,
     )
 
@@ -432,7 +469,7 @@ async def test_bash_socket_validation_error_log_omits_payload(caplog):
         session_api_key=None,
         resend_mode=None,
         resend_all=False,
-        config=MagicMock(session_api_keys=[], auth_public_keys=[]),
+        config=MagicMock(session_api_keys=[], auth_public_keys=[], write_log_path=None),
         bash_service=mock_bash_service,
     )
 
@@ -473,7 +510,7 @@ async def test_bash_socket_error_send_failure_log_omits_exceptions(caplog):
         session_api_key=None,
         resend_mode=None,
         resend_all=False,
-        config=MagicMock(session_api_keys=[], auth_public_keys=[]),
+        config=MagicMock(session_api_keys=[], auth_public_keys=[], write_log_path=None),
         bash_service=mock_bash_service,
     )
 
@@ -542,7 +579,7 @@ async def test_first_message_valid_jwt_is_accepted(jwt_config, es384):
     ws = _make_mock_websocket()
     ws.receive_text.return_value = json.dumps({"type": "auth", "token": es384.token()})
 
-    assert await _accept_authenticated_websocket(ws, None, jwt_config) is True
+    assert await _accept_authenticated_websocket(ws, None, jwt_config) is not None
 
 
 @pytest.mark.asyncio
@@ -558,7 +595,7 @@ async def test_first_message_bad_jwt_is_rejected(jwt_config, es384, token):
     token = token or es384.token(scope="init")
     ws.receive_text.return_value = json.dumps({"type": "auth", "token": token})
 
-    assert await _accept_authenticated_websocket(ws, None, jwt_config) is False
+    assert await _accept_authenticated_websocket(ws, None, jwt_config) is None
     ws.close.assert_called_once_with(code=4001, reason="Authentication failed")
 
 
@@ -571,7 +608,7 @@ async def test_first_message_session_key_still_accepted_next_to_public_keys(
         {"type": "auth", "session_api_key": "sk-oh-valid"}
     )
 
-    assert await _accept_authenticated_websocket(ws, None, jwt_config) is True
+    assert await _accept_authenticated_websocket(ws, None, jwt_config) is not None
 
 
 @pytest.mark.asyncio
@@ -581,14 +618,14 @@ async def test_first_message_jwt_in_session_key_field_is_rejected(jwt_config, es
         {"type": "auth", "session_api_key": es384.token()}
     )
 
-    assert await _accept_authenticated_websocket(ws, None, jwt_config) is False
+    assert await _accept_authenticated_websocket(ws, None, jwt_config) is None
 
 
 @pytest.mark.asyncio
 async def test_bearer_header_valid_jwt_is_accepted(jwt_config, es384):
     ws = _make_mock_websocket(headers={"authorization": f"Bearer {es384.token()}"})
 
-    assert await _accept_authenticated_websocket(ws, None, jwt_config) is True
+    assert await _accept_authenticated_websocket(ws, None, jwt_config) is not None
     ws.accept.assert_called_once()
     ws.receive_text.assert_not_called()
 
@@ -597,7 +634,7 @@ async def test_bearer_header_valid_jwt_is_accepted(jwt_config, es384):
 async def test_bearer_header_invalid_jwt_is_rejected_before_accept(jwt_config, es384):
     ws = _make_mock_websocket(headers={"authorization": f"Bearer {es384.token(exp=1)}"})
 
-    assert await _accept_authenticated_websocket(ws, None, jwt_config) is False
+    assert await _accept_authenticated_websocket(ws, None, jwt_config) is None
     ws.close.assert_called_once_with(code=4001, reason="Authentication failed")
     ws.accept.assert_not_called()
 
@@ -608,11 +645,11 @@ async def test_bearer_header_init_scope_jwt_is_rejected(jwt_config, es384):
         headers={"authorization": f"Bearer {es384.token(scope='init')}"}
     )
 
-    assert await _accept_authenticated_websocket(ws, None, jwt_config) is False
+    assert await _accept_authenticated_websocket(ws, None, jwt_config) is None
 
 
 @pytest.mark.asyncio
 async def test_query_param_jwt_is_rejected(jwt_config, es384):
     ws = _make_mock_websocket()
 
-    assert await _accept_authenticated_websocket(ws, es384.token(), jwt_config) is False
+    assert await _accept_authenticated_websocket(ws, es384.token(), jwt_config) is None

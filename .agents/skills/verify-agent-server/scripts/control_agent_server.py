@@ -338,7 +338,7 @@ def http_client(timeout: float = 60.0) -> Any:
 JWT_ISSUER = "https://qa-issuer.invalid"
 JWT_AUDIENCE = "agent-server"
 JWT_KID = "qa-es384"
-JWT_MODES = ["jwt", "jwt-expired", "jwt-wrong-aud", "jwt-init-scope"]
+JWT_MODES = ["jwt", "jwt-read", "jwt-expired", "jwt-wrong-aud", "jwt-init-scope"]
 
 
 def jwt_issuer_path(run: Run) -> Path:
@@ -377,14 +377,23 @@ def jwt_issuer_env(run: Run) -> dict[str, str]:
         # valid init token is refused on /api/*, not that the key forbids it.
         "OH_AUTH_PUBLIC_KEYS_0_SCOPES_0": "api",
         "OH_AUTH_PUBLIC_KEYS_0_SCOPES_1": "init",
+        "OH_AUTH_PUBLIC_KEYS_0_SCOPES_2": "api:read",
+        # A member-sign-in server logs every write, as a deployment does.
+        "OH_WRITE_LOG_PATH": str(write_log_path(run)),
     }
+
+
+def write_log_path(run: Run) -> Path:
+    return run.dir / "write_log.jsonl"
 
 
 def mint_jwt(
     run: Run, mode: str = "jwt", *, subject: str = "qa-member", ttl: int = 300
 ) -> tuple[str, dict[str, Any]]:
-    """Sign a token with the run's issuer key. ``jwt`` is valid; the other
-    modes are each wrong in one way the server must refuse."""
+    """Sign a token with the run's issuer key. ``jwt`` is a valid write
+    token and ``jwt-read`` a valid read token (scope ``api:read``, what a read
+    member or Guest gets); the other modes are each wrong in one way the
+    server must refuse."""
     from joserfc import jwt
 
     key = _jwt_issuer_key(run)
@@ -398,7 +407,9 @@ def mint_jwt(
         "nbf": now - 5,
         "exp": now + ttl,
     }
-    if mode == "jwt-expired":
+    if mode == "jwt-read":
+        claims["scope"] = "api:read"
+    elif mode == "jwt-expired":
         claims.update(nbf=now - 600, exp=now - 300)
     elif mode == "jwt-wrong-aud":
         claims["aud"] = "qa-other-audience"
@@ -1614,6 +1625,8 @@ WS_AUTH_MODES = [
     "key",
     "jwt-header",
     "jwt-frame",
+    "jwt-read-header",
+    "jwt-read-frame",
     "jwt-bad-header",
     "jwt-bad-frame",
 ]
@@ -1659,6 +1672,7 @@ def ws_session(
     sink: Callable[[dict[str, Any]], None],
     extra_headers: dict[str, str] | None = None,
     explicit_key: str | None = None,
+    token_ttl: int = 300,
 ) -> dict[str, Any]:
     params = dict(query)
     headers: dict[str, str] = dict(extra_headers or {})
@@ -1678,10 +1692,11 @@ def ws_session(
     if auth == "bad-header":
         headers[SESSION_HEADER] = "qa-wrong-key"
     token: str | None = None
-    if auth in ("jwt-header", "jwt-bad-header", "jwt-frame", "jwt-bad-frame"):
-        token = mint_jwt(
-            run, "jwt" if auth in ("jwt-header", "jwt-frame") else "jwt-expired"
-        )[0]
+    if auth.startswith("jwt-"):
+        mode = {"jwt-read-header": "jwt-read", "jwt-read-frame": "jwt-read"}.get(
+            auth, "jwt" if auth in ("jwt-header", "jwt-frame") else "jwt-expired"
+        )
+        token = mint_jwt(run, mode, ttl=token_ttl)[0]
         if auth.endswith("-header"):
             headers["Authorization"] = f"Bearer {token}"
             token = None
@@ -1793,6 +1808,7 @@ def cmd_ws_listen(args: argparse.Namespace) -> dict[str, Any]:
             sink=sink,
             extra_headers=parse_headers(args.header),
             explicit_key=args.key,
+            token_ttl=args.token_ttl,
         )
         sink(
             {
@@ -5832,8 +5848,8 @@ Output is redacted unless --print-token is given.""",
   {CLI} api POST /v1/chat/completions --auth bearer --json-file stream.json --sse --check frames.-1 eq '[DONE]'
 
 --auth: header (default), none, bad (wrong key); with launch --jwt-issuer,
-jwt (a valid api-scope token as Authorization: Bearer), jwt-expired,
-jwt-wrong-aud, jwt-init-scope. --expect accepts 200, 2xx,
+jwt (a valid api-scope token as Authorization: Bearer), jwt-read (a valid
+api:read token: a read member), jwt-expired, jwt-wrong-aud, jwt-init-scope. --expect accepts 200, 2xx,
 or a list like 404,422. --check FIELD OP [VALUE] asserts on the JSON body
 (dotted paths; '.' is the whole body; numbers compare numerically; contains
 works on lists and strings). --field prints one value instead of JSON, for
@@ -5969,7 +5985,10 @@ under <run>/evidence/FEATURE/NAME.json.""",
   {CLI} ws listen /sockets/events/<id> --send '{{"role":"user","content":[{{"type":"text","text":"hi"}}],"run":true}}' --duration 20
 
 --auth: first-frame (default; sends {{"type":"auth",...}} first), query
-(deprecated session_api_key param), header, none, bad.""",
+(deprecated session_api_key param), header, none, bad; with launch
+--jwt-issuer, jwt-header|jwt-frame (write token), jwt-read-header|jwt-read-frame
+(api:read token: receives, and every sent frame is answered Forbidden),
+jwt-bad-header|jwt-bad-frame (expired).""",
     )
     add_run_flag(wl)
     wl.set_defaults(func=cmd_ws_listen)
@@ -5980,6 +5999,12 @@ under <run>/evidence/FEATURE/NAME.json.""",
         default="first-frame",
     )
     wl.add_argument("--query", "-q", action="append", metavar="K=V")
+    wl.add_argument(
+        "--token-ttl",
+        type=int,
+        default=300,
+        help="with a jwt-* --auth: seconds until the signed token expires",
+    )
     wl.add_argument(
         "--header",
         action="append",

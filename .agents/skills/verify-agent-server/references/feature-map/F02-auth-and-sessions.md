@@ -18,7 +18,19 @@ holding a random one-hour session token, which only the workspace file routes
 honor, and `DELETE` clears it. CORS decides which browser origins may
 call the API with credentials.
 
-Source: `openhands-agent-server/openhands/agent_server/auth_router.py`, `openhands-agent-server/openhands/agent_server/dependencies.py`, `openhands-agent-server/openhands/agent_server/middleware.py`, `openhands-agent-server/openhands/agent_server/sockets.py`, `openhands-agent-server/openhands/agent_server/config.py`, `openhands-agent-server/openhands/agent_server/env_parser.py`, `openhands-agent-server/openhands/agent_server/__main__.py`, `openhands-sdk/openhands/sdk/utils/command.py`
+Two roles, and no owners. A token with the `api:read` scope is a reader (a
+read member, or Guest), accepted only from an issuer key whose `scopes` list
+`api:read` (`OH_AUTH_PUBLIC_KEYS_0_SCOPES_*`; the default is `api` alone): it reaches every route that reads, and gets 403 on
+everything that writes, while keys, the internal credential and `api` tokens
+write. A route reads when it is a `GET`, except the `GET`s that hand out a
+secret or a credential, read any host file or act with a stored third-party
+login, and the `POST`s that only query (`access.py` lists both). Its sockets
+receive, and every frame it sends is answered with a `Forbidden` error.
+Docker runtimes are not used with member sign-in: every route into one
+needs write. Every write that passes is appended as one JSON line to `OH_WRITE_LOG_PATH`
+when set, and a write whose line cannot be saved is refused.
+
+Source: `openhands-agent-server/openhands/agent_server/access.py`, `openhands-agent-server/openhands/agent_server/auth.py`, `openhands-agent-server/openhands/agent_server/jwt_auth.py`, `openhands-agent-server/openhands/agent_server/session_socket.py`, `openhands-agent-server/openhands/agent_server/auth_router.py`, `openhands-agent-server/openhands/agent_server/dependencies.py`, `openhands-agent-server/openhands/agent_server/middleware.py`, `openhands-agent-server/openhands/agent_server/sockets.py`, `openhands-agent-server/openhands/agent_server/config.py`, `openhands-agent-server/openhands/agent_server/env_parser.py`, `openhands-agent-server/openhands/agent_server/__main__.py`, `openhands-sdk/openhands/sdk/utils/command.py`
 
 Routes: `POST /api/auth/workspace-session`, `DELETE /api/auth/workspace-session`
 
@@ -49,6 +61,10 @@ Routes: `POST /api/auth/workspace-session`, `DELETE /api/auth/workspace-session`
 - `F02.jwt-sockets`: an `api`-scope token opens `/sockets/events/{id}`, `/sockets/session/{id}` and `/sockets/bash-events`, both as a first frame `{"type": "auth", "token": T}` and as `Authorization: Bearer` on the upgrade; an expired token closes with 4001 as a first frame (no command runs) and refuses the handshake (HTTP 403) as a header.
 - `F02.jwt-workspace`: workspace file routes accept the bearer token directly, and a token caller can mint the workspace cookie, which ends no later than the token (`Max-Age` at most its remaining lifetime) and opens workspace files alone but no other `/api/*` route; an expired token can neither read nor mint.
 - `F02.jwt-openai-gateway`: the OpenAI-compatible `/v1/*` gateway reads its bearer as a session key or an `api`-scope token; an expired token gets 401.
+- `F02.role-read-routes`: an `api:read` token reads: `GET` routes, secret names (`GET /api/settings/secrets`), a `POST` that only queries (`POST .../events/batch`), workspace files with the bearer, a workspace cookie it mints, and Git diffs of files inside the serving root; a diff of a path outside the root or under a protected path is 403 for a reader (a diff holds the whole file) but not for a writer.
+- `F02.role-write-refused`: an `api:read` token gets 403 `{"detail": "This needs write access"}` on every write, including the `GET`s that write (a secret value, `file/download` of any host path, Git search with the stored token), the skill, plugin, sub-agent and hook `POST`s (they load caller-chosen project dirs, org repos and marketplaces) and any request with `X-Expose-Secrets`, before the handler runs; the `/v1/*` gateway does not take read tokens at all (401). Docker runtimes are not used with member sign-in, so every route into one (and its sockets) needs write access, GETs included; there is no read path into a container.
+- `F02.role-sockets`: an `api:read` token opens `/sockets/events/{id}`, `/sockets/session/{id}` and `/sockets/bash-events` and receives, but each frame it sends is answered with an error frame (`ServerErrorEvent`, `error`, `BashError`) with code `Forbidden`, the socket stays open, and no message is sent and no command runs. A token's socket is closed with 4001 `Token expired` when the token lapses, idle or not, so a removed or demoted member must reconnect with a fresh token.
+- `F02.write-log`: with `OH_WRITE_LOG_PATH` set (a `--jwt-issuer` run sets it to `<run>/write_log.jsonl`), each write that passes the role check (HTTP, or a socket frame as method `WS`) appends one line: time, credential kind, token subject, method, route template and path parameters, never bodies, queries or secret values; reads add nothing. When the line cannot be saved the write is refused with 503 and reads still work.
 - `F02.workspace-session-ipv6-loopback`: a mint reached through the IPv6 loopback (`Host: [::1]:PORT`) gets `Secure; Partitioned`, like `localhost` and `127.0.0.1`.
 
 ## How to get to it (agent POV)
@@ -94,8 +110,8 @@ Routes: `POST /api/auth/workspace-session`, `DELETE /api/auth/workspace-session`
   written in `Preconditions:`) plays the browser for cookies and CORS
   preflights; `restart --env`, `restart --rotate-key` and second servers
   (`launch --new --no-auth`, `launch --new --jwt-issuer`) reach the other
-  modes; on a `--jwt-issuer` run, `api --auth jwt|jwt-expired|jwt-wrong-aud|jwt-init-scope`,
-  `ws listen --auth jwt-frame|jwt-header|jwt-bad-frame|jwt-bad-header` and
+  modes; on a `--jwt-issuer` run, `api --auth jwt|jwt-read|jwt-expired|jwt-wrong-aud|jwt-init-scope`,
+  `ws listen --auth jwt-frame|jwt-header|jwt-read-frame|jwt-read-header|jwt-bad-frame|jwt-bad-header` and
   `control-agent-server jwt --print-token` sign tokens with the run's own key; `bind.sh` (also in
   `Preconditions:`) starts the server without the launcher to see its default
   bind address.
@@ -497,6 +513,60 @@ Preconditions:
   may sign `init` tokens, so `jwt-init-scope` is a valid token in the wrong
   scope), and the token-minted cookie is a random value that lasts no longer
   than the token (the CLI signs for 300 seconds) and opens workspace files only.
+- **Read and write roles (`F02.role-read-routes`, `F02.role-write-refused`, `F02.role-sockets`, `F02.write-log`).**
+  A second `--jwt-issuer` server, whose key may also sign `api:read` tokens
+  (`--auth jwt-read`, the token a read member or Guest gets) and which logs
+  writes to `<run>/write_log.jsonl`. The session key is used only to start a
+  conversation that never runs.
+
+  Needs: `tmux`
+  ```sh
+  ROLES=$(control-agent-server launch --new --jwt-issuer --name f02-roles --print-run)
+  trap 'control-agent-server stop --run "$ROLES" >/dev/null' EXIT
+  LOG="$ROLES/write_log.jsonl"
+  control-agent-server api GET /api/conversations/count --run "$ROLES" --auth jwt-read --expect 200 --save F02.role-read-routes/get
+  control-agent-server api GET /api/settings/secrets --run "$ROLES" --auth jwt-read --expect 200 --save F02.role-read-routes/secret-names
+  control-agent-server api PUT /api/settings/secrets --run "$ROLES" --auth jwt --json '{"name":"QA_F02_ROLE","value":"qa-f02-role-value"}' --expect 2xx
+  for req in 'PATCH /api/settings' 'POST /api/conversations' 'POST /api/skills' 'POST /api/hooks' 'GET /api/settings/secrets/QA_F02_ROLE' 'GET /api/file/download?path=/proc/self/environ' 'GET /api/git/repositories/search?query=x' 'POST /app-backends/qa-backend/session'; do
+    set -- $req
+    control-agent-server api "$1" "$2" --run "$ROLES" --auth jwt-read --json '{}' --expect 403 --check detail eq 'This needs write access' --save "F02.role-write-refused/$1-$(echo "$2" | tr -c 'a-z0-9' '-' | cut -c1-40)"
+  done
+  control-agent-server api GET /api/settings --run "$ROLES" --auth jwt-read --header 'X-Expose-Secrets: plaintext' --expect 403 --save F02.role-write-refused/expose-secrets
+  control-agent-server api GET /v1/models --run "$ROLES" --auth jwt-read --expect 401 --save F02.role-write-refused/openai-gateway
+  mkdir -p "$ROLES/fixtures/served"
+  cp -R "$F02_WS" "$ROLES/fixtures/served/qa-f02"
+  RCID=$(control-agent-server conversation start --run "$ROLES" --no-run --placeholder-agent --tools none --no-autotitle --workspace "$ROLES/fixtures/served/qa-f02" --print-id)
+  for auth in jwt-read-frame jwt-read-header; do
+    control-agent-server ws listen "/sockets/events/$RCID" --run "$ROLES" --auth "$auth" --until-kind ConversationStateUpdateEvent --duration 15 --save "F02.role-sockets/events-receive-$auth"
+  done
+  control-agent-server ws listen "/sockets/events/$RCID" --run "$ROLES" --auth jwt-read-frame --send '{"role":"user","content":[{"type":"text","text":"qa-f02-read-refused"}]}' --until code=Forbidden --expect-kind ServerErrorEvent --expect-open --duration 10 --save F02.role-sockets/events-send
+  control-agent-server ws listen "/sockets/session/$RCID" --run "$ROLES" --auth jwt-read-frame --query after_seq=-1 --send '{"role":"user","content":[{"type":"text","text":"qa-f02-read-refused"}]}' --until code=Forbidden --expect-kind error --expect-open --duration 10 --save F02.role-sockets/session-send
+  control-agent-server ws listen /sockets/bash-events --run "$ROLES" --auth jwt-read-frame --send '{"command":"echo qa-f02-read-refused"}' --until code=Forbidden --expect-kind BashError --expect-no-kind BashOutput --duration 10 --save F02.role-sockets/bash-send
+  control-agent-server ws listen /sockets/bash-events --run "$ROLES" --auth jwt-read-frame --token-ttl 5 --expect-close 4001 --duration 30 --save F02.role-sockets/expiry
+  control-agent-server api GET "/api/conversations/$RCID/events/search" --run "$ROLES" --auth jwt-read --expect 200 --save F02.role-sockets/no-message \
+    | jq -e '[.response.body.items[] | select(.kind == "MessageEvent")] | length == 0'
+  control-agent-server api GET /api/bash/bash_events/search --run "$ROLES" --auth jwt-read --expect 200 \
+    | jq -e '[.response.body.items[] | select(.kind == "BashCommand")] | length == 0'
+  control-agent-server api POST "/api/conversations/$RCID/events/batch" --run "$ROLES" --auth jwt-read --json '[]' --expect 200 --save F02.role-read-routes/post-that-reads
+  control-agent-server api GET "/api/conversations/$RCID/workspace/qa-f02.html" --run "$ROLES" --auth jwt-read --expect 200 --save F02.role-read-routes/workspace-bearer
+  control-agent-server api GET "/api/conversations/$RCID/git/diff?path=$ROLES/fixtures/served/qa-f02/qa-f02.html" --run "$ROLES" --auth jwt-read --expect 200 --save F02.role-read-routes/diff-inside-root
+  control-agent-server api GET "/api/git/diff?path=/etc/hostname" --run "$ROLES" --auth jwt-read --expect 403 --check detail eq 'Path is outside the workspace' --save F02.role-read-routes/diff-outside-root
+  control-agent-server api GET "/api/git/diff?path=/etc/hostname" --run "$ROLES" --auth jwt --expect 200
+  control-agent-server api POST /api/auth/workspace-session --run "$ROLES" --auth jwt-read --jar f02-roles --expect 204
+  control-agent-server api GET "/api/conversations/$RCID/workspace/qa-f02.html" --run "$ROLES" --auth none --jar f02-roles --expect 200 --save F02.role-read-routes/workspace-cookie
+  control-agent-server ws listen /sockets/bash-events --run "$ROLES" --auth jwt-frame --send '{"command":"echo qa-f02-write"}' --until-kind BashOutput --duration 20
+  jq -s -e '(map(select(.credential == "jwt") | .method + " " + .route) == ["PUT /api/settings/secrets", "WS /sockets/bash-events"]) and any(.method == "POST" and .route == "/api/conversations") and all(.method != "GET" or .route == "/api/settings") and (tostring | contains("qa-f02") | not)' "$LOG"
+  control-agent-server restart --run "$ROLES" --env OH_WRITE_LOG_PATH="$ROLES"
+  control-agent-server api DELETE /api/settings/secrets/QA_F02_ROLE --run "$ROLES" --auth jwt --expect 503 --save F02.write-log/unwritable
+  control-agent-server api GET /api/settings/secrets --run "$ROLES" --auth jwt --expect 200 --check secrets.0.name eq QA_F02_ROLE
+  control-agent-server stop --run "$ROLES"
+  ```
+  The reader sees everything a page shows (counts, secret names, skills,
+  workspace files, live events) and is refused at the role check on every
+  write, sockets included, without the socket closing. The write log holds
+  exactly the writes that passed: the session key's own `GET /api/settings`
+  with `X-Expose-Secrets` and conversation start, and the writer token's
+  secret and socket frame, with no body or secret value in any line.
 - **Legacy `SESSION_API_KEY` (`F02.legacy-env-key`).** A second server whose
   only key is the legacy variable.
 

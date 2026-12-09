@@ -23,6 +23,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 logger = logging.getLogger(__name__)
 
 API_SCOPE: Final = "api"
+# Read-only access to the regular routes: a read member's token.
+API_READ_SCOPE: Final = "api:read"
 INIT_SCOPE: Final = "init"
 
 # ES384 and EdDSA only: ``none`` and every HMAC algorithm are rejected so a
@@ -92,9 +94,11 @@ class AuthPublicKey(BaseModel):
         default_factory=lambda: [API_SCOPE],
         min_length=1,
         description=(
-            "Scopes tokens signed by this key may carry. ``api`` reaches the "
-            "regular ``/api/*`` routes; ``init`` is for ``/api/init``. A "
-            "token claiming a scope outside this list is rejected."
+            "Scopes tokens signed by this key may carry. ``api`` reaches every "
+            "regular ``/api/*`` route; ``api:read`` (list it to admit readers) "
+            "reaches only the routes that read (see ``access.py``); ``init`` is "
+            "for ``/api/init``. A token claiming a scope outside this list is "
+            "rejected."
         ),
     )
 
