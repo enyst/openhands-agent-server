@@ -25,6 +25,7 @@ from openhands.agent_server.experimental_features import (
     feature_enabled_now,
 )
 from openhands.agent_server.launch import LaunchFailure
+from openhands.agent_server.model_roles import summarize_turn
 from openhands.agent_server.models import (
     ConversationInfo,
     StartChildConversationRequest,
@@ -350,6 +351,11 @@ class ProjectService:
             is_coordinator=functools.partial(self._is_coordinator, event_service),
             judge=make_resolution_judge(
                 functools.partial(_agent_llm, event_service),
+                lambda: self.stores,
+                functools.partial(conversation_context, event_service),
+            ),
+            summarize=functools.partial(
+                summarize_turn,
                 lambda: self.stores,
                 functools.partial(conversation_context, event_service),
             ),
