@@ -9,9 +9,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from openhands.agent_server.api import add_domain_error_handler
+from openhands.agent_server.config import Config
 from openhands.agent_server.conversation_service import ConversationService
 from openhands.agent_server.dependencies import get_conversation_service
 from openhands.agent_server.event_service import EventService
+from openhands.agent_server.persistence import ServerStores
+from openhands.agent_server.server_context import get_server_context
 from openhands.agent_server.workspace_router import (
     conversation_workspace_url_path,
     workspace_router,
@@ -49,6 +52,12 @@ def client_factory(tmp_path):
         app.dependency_overrides[get_conversation_service] = lambda: (
             conversation_service
         )
+        # ``tmp_path`` is the workspace root, so its subdirectories are served.
+        config = Config(session_api_keys=[], workspace_path=tmp_path)
+        context = SimpleNamespace(
+            config=config, stores=ServerStores.from_config(config)
+        )
+        app.dependency_overrides[get_server_context] = lambda: context
         return TestClient(app, raise_server_exceptions=False)
 
     return _build
@@ -224,6 +233,10 @@ def test_non_local_workspace_returns_404(tmp_path):
 
     conversation_service.get_event_service.side_effect = _get_event_service
     app.dependency_overrides[get_conversation_service] = lambda: conversation_service
+    config = Config(session_api_keys=[], workspace_path=tmp_path)
+    app.dependency_overrides[get_server_context] = lambda: SimpleNamespace(
+        config=config, stores=ServerStores.from_config(config)
+    )
     client = TestClient(app, raise_server_exceptions=False)
 
     resp = client.get(f"/api/conversations/{cid}/workspace/anything.txt")
@@ -254,3 +267,47 @@ def test_symlinked_index_html_outside_workspace_is_rejected(
     )
     assert resp.status_code == 400
     assert "secret data" not in resp.text
+
+
+def test_workspace_outside_every_root_serves_nothing(tmp_path, client_factory):
+    """A conversation stored with a working directory outside the roots."""
+    outside = tmp_path.parent / f"{tmp_path.name}-outside"
+    outside.mkdir()
+    (outside / "index.html").write_text("<h1>secret</h1>")
+    (outside / "a.txt").write_text("secret")
+    cid = uuid4()
+    client = client_factory(conversation_id=cid, workspace_dir=outside)
+
+    assert client.get(f"/api/conversations/{cid}/workspace/a.txt").status_code == 403
+    assert client.get(f"/api/conversations/{cid}/workspace").status_code == 403
+
+
+def test_workspace_protected_path_is_not_served(tmp_path, client_factory, monkeypatch):
+    """A conversation whose workspace holds HOME cannot serve ``~/.ssh``."""
+    home = tmp_path / "home"
+    (home / ".ssh").mkdir(parents=True)
+    (home / ".ssh" / "id_qa").write_text("key")
+    (home / "page.html").write_text("<p>ok</p>")
+    monkeypatch.setenv("HOME", str(home))
+    cid = uuid4()
+    client = client_factory(conversation_id=cid, workspace_dir=home)
+
+    assert (
+        client.get(f"/api/conversations/{cid}/workspace/.ssh/id_qa").status_code == 403
+    )
+    page = client.get(f"/api/conversations/{cid}/workspace/page.html")
+    assert page.status_code == 200
+    assert page.headers["content-type"].startswith("text/html")
+    assert "content-disposition" not in page.headers
+
+
+def test_workspace_symlink_to_proc_environ_is_refused(tmp_path, client_factory):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "env.txt").symlink_to("/proc/self/environ")
+    cid = uuid4()
+    client = client_factory(conversation_id=cid, workspace_dir=ws)
+
+    response = client.get(f"/api/conversations/{cid}/workspace/env.txt")
+    assert response.status_code in (400, 403)
+    assert b"OH_" not in response.content

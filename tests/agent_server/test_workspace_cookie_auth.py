@@ -49,7 +49,9 @@ def client_factory(tmp_path):
 
         conversation_service.get_event_service.side_effect = _get_event_service
 
-        app = create_app(Config(session_api_keys=[SESSION_KEY], web_url=web_url))
+        app = create_app(
+            Config(session_api_keys=[SESSION_KEY], web_url=web_url, workspace_path=ws)
+        )
         # Override the lifespan-managed conversation service with our mock.
         app.dependency_overrides[get_conversation_service] = lambda: (
             conversation_service

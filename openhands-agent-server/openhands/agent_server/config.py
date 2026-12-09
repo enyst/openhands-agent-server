@@ -313,7 +313,11 @@ class Config(BaseModel):
     workspace_path: Path = Field(
         default=Path("workspace/project"),
         description=(
-            "Default workspace directory for conversations created by the server."
+            "Default workspace directory for conversations created by the "
+            "server, and the main workspace root: conversations may only start "
+            "inside it (or inside conversation_worktree_root or an "
+            "extra_workspace_roots entry), and file routes only serve inside "
+            "these roots."
         ),
     )
     conversation_worktree_root: Path = Field(
@@ -324,14 +328,14 @@ class Config(BaseModel):
             "worktree=True."
         ),
     )
-    file_access_roots: list[Path] = Field(
+    extra_workspace_roots: list[Path] = Field(
         default_factory=list,
         description=(
-            "Extra directories that GET /api/file/download and GET "
-            "/api/file/archive may read, besides workspace_path, "
-            "conversation_worktree_root, every conversation's working "
-            "directory and the saved workspaces. Paths outside these roots "
-            "are refused with 403."
+            "Directories that count as workspace roots besides workspace_path "
+            "and conversation_worktree_root. A conversation may only start "
+            "with a working directory inside a workspace root, and the file "
+            "download, archive and workspace routes only serve files inside "
+            "one (403 otherwise)."
         ),
     )
     bash_events_dir: Path = Field(

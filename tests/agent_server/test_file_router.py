@@ -38,7 +38,7 @@ def client(tmp_path):
     ``tmp_path`` is a file access root, so downloads and archives of the
     test's files are inside a workspace.
     """
-    config = Config(session_api_keys=[], file_access_roots=[tmp_path])
+    config = Config(session_api_keys=[], extra_workspace_roots=[tmp_path])
     return TestClient(create_app(config), raise_server_exceptions=False)
 
 
@@ -790,6 +790,7 @@ def test_deferred_init_trajectory_downloads_follow_init_conversations_path(tmp_p
             deferred_init=True,
             conversations_path=boot_conversations,
             bash_events_dir=tmp_path / "boot-bash-events",
+            workspace_path=tmp_path,
         )
     )
     headers = {"X-Session-API-Key": "init-key"}

@@ -552,6 +552,10 @@ def write_server_config(run: Run, overrides: dict[str, Any]) -> None:
         "workspace_path": str(server / "workspace" / "project"),
         "bash_events_dir": str(server / "workspace" / "bash_events"),
         "conversation_worktree_root": str(run.dir / "worktrees"),
+        # Conversations may only start inside a workspace root, and file
+        # routes only serve inside one; the run's fixtures are the third.
+        # A --config-json that sets extra_workspace_roots replaces this list.
+        "extra_workspace_roots": [str(run.fixtures)],
         "vscode_port": int(run.data["vscode_port"]),
         "enable_vscode": bool(run.data.get("vscode", False)),
         "preload_tools": bool(run.data.get("preload_tools", False)),
@@ -6284,7 +6288,8 @@ waited for, within one bullet.""",
 
 Paths are relative to the run directory: home/ (HOME and
 home/.openhands = OH_PERSISTENCE_DIR), server/workspace/ (conversations,
-bash_events, default project), fixtures/, worktrees/. Output is redacted.""",
+bash_events, default project), fixtures/, worktrees/ (with the default
+project, the workspace roots). Output is redacted.""",
     )
     add_run_flag(st)
     st_sub = st.add_subparsers(dest="state_command", metavar="<ls|cat|grep>")

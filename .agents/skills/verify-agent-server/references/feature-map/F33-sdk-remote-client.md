@@ -163,8 +163,6 @@ Preconditions:
   export F33="$AGENT_SERVER_VERIFY_RUN/fixtures/qa-f33"
   export OPENHANDS_SUPPRESS_BANNER=1
   mkdir -p "$F33"
-  control-agent-server api POST /api/workspaces --expect 200 --quiet \
-    --json "{\"workspaces\": [{\"id\": \"$AGENT_SERVER_VERIFY_RUN/fixtures\", \"name\": \"qa-fixtures\", \"path\": \"$AGENT_SERVER_VERIFY_RUN/fixtures\"}]}"
   cat > "$F33/f33.py" <<'EOF'
   """F33 probe helpers: this checkout's SDK against the run exec exports."""
   import asyncio
@@ -2039,11 +2037,11 @@ Preconditions:
 
 ## Gotchas
 
-- `GET /api/file/download` and `GET /api/file/archive` read only inside
-  workspace roots (F14 `F14.workspace-guard`). The preconditions save the
-  run's `fixtures/` directory as a workspace so downloads and archives of the
-  fixtures and fixture repositories work; without it they are 403
-  `Path is outside the workspace`.
+- Conversations start, and `GET /api/file/download` and `GET /api/file/archive`
+  read, only inside workspace roots (`F04.workspace-root`,
+  `F14.workspace-guard`). The launcher adds the run's `fixtures/` as a
+  root, so keep fixtures, fixture repositories and workspaces there;
+  elsewhere a start is 400 and a download 403.
 
 - `exec` reports the probe's stdout in `stdout_tail` and the full transcript
   under `evidence/<ID>/probe.json`; the SDK logs (and, without

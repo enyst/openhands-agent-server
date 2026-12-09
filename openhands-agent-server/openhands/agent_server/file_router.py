@@ -35,7 +35,11 @@ from openhands.agent_server._secret_redaction import (
 )
 from openhands.agent_server.config import Config
 from openhands.agent_server.dependencies import get_config
-from openhands.agent_server.file_access import FileAccessPolicy, file_access_policy
+from openhands.agent_server.file_access import (
+    FileAccessPolicy,
+    OpenFileResponse,
+    file_access_policy,
+)
 from openhands.agent_server.models import FileUploadResult, Success
 from openhands.agent_server.server_context import ServerContext, get_server_context
 from openhands.agent_server.server_details_router import update_last_execution_time
@@ -137,47 +141,13 @@ async def _upload_file(path: str, file: UploadFile) -> FileUploadResult:
         raise OperationFailed(f"Failed to upload file: {str(e)}")
 
 
-class _OpenFileResponse(FileResponse):
-    """Serve a file opened (and checked) before the response was built.
-
-    On Linux the body is read through ``/proc/self/fd/<fd>``, the very file
-    that was checked, so replacing the path afterwards changes nothing. The
-    descriptor is closed once the response has been sent.
-    """
-
-    def __init__(self, fd: int, path: Path, **kwargs: Any) -> None:
-        proc_path = Path(f"/proc/self/fd/{fd}")
-        super().__init__(
-            path=proc_path if proc_path.exists() else path,
-            filename=path.name,
-            stat_result=os.fstat(fd),
-            **kwargs,
-        )
-        self._fd: int | None = fd
-
-    def _close(self) -> None:
-        fd, self._fd = self._fd, None
-        if fd is not None:
-            with contextlib.suppress(OSError):
-                os.close(fd)
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        try:
-            await super().__call__(scope, receive, send)
-        finally:
-            self._close()
-
-    def __del__(self) -> None:
-        self._close()
-
-
 def _download_file(path: str, policy: FileAccessPolicy) -> FileResponse:
     """Internal helper to download a file from the workspace."""
     update_last_execution_time()
     logger.info(f"Downloading file: {path}")
     try:
         fd, resolved = policy.open_file(Path(path))
-        return _OpenFileResponse(fd, resolved, media_type="application/octet-stream")
+        return OpenFileResponse(fd, resolved, media_type="application/octet-stream")
 
     except DomainError:
         raise
@@ -811,9 +781,9 @@ def download_file_query(
         str,
         Query(
             description=(
-                "Absolute file path inside a workspace: the default workspace, "
-                "a conversation's working directory, a saved workspace or a "
-                "configured file access root. Other paths are 403."
+                "Absolute file path inside a workspace root (workspace_path, "
+                "conversation_worktree_root or extra_workspace_roots in the "
+                "config). Other paths are 403."
             )
         ),
     ],

@@ -7,17 +7,19 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from openhands.agent_server import file_access
 from openhands.agent_server.api import create_app
 from openhands.agent_server.config import Config
+from openhands.agent_server.conversation_service import ConversationService
 from openhands.agent_server.file_access import (
     OUTSIDE_WORKSPACE,
     PROTECTED_PATH,
     FileAccessPolicy,
     workspace_roots,
 )
-from openhands.agent_server.persistence import PersistedWorkspaces, WorkspaceItem
-from openhands.sdk.errors import Forbidden
+from openhands.agent_server.models import StartConversationRequest
+from openhands.sdk import LLM, Agent
+from openhands.sdk.errors import Forbidden, Invalid
+from openhands.sdk.workspace import LocalWorkspace
 
 
 @pytest.fixture
@@ -139,7 +141,7 @@ def test_download_fifo_is_refused_without_blocking(layout):
 
 def test_protected_paths_inside_a_workspace_are_403(layout):
     # A workspace that holds HOME, the server state and the persistence dir.
-    roots_cfg = layout.config.model_copy(update={"file_access_roots": [layout.tmp]})
+    roots_cfg = layout.config.model_copy(update={"extra_workspace_roots": [layout.tmp]})
     client = TestClient(create_app(roots_cfg), raise_server_exceptions=False)
     ssh = layout.home / ".ssh"
     ssh.mkdir()
@@ -168,18 +170,26 @@ def test_protected_paths_inside_a_workspace_are_403(layout):
     assert response.json()["detail"] == PROTECTED_PATH
 
 
-def test_saved_workspace_is_a_root(layout):
+def test_saved_workspace_is_not_a_root(layout):
+    """Only the configured roots count; saving a workspace does not add one."""
     saved = layout.tmp / "saved"
     saved.mkdir()
     (saved / "a.txt").write_text("a")
-    assert _download(layout.client, saved / "a.txt").status_code == 403
-
     added = layout.client.post(
         "/api/workspaces",
         json={"workspaces": [{"id": str(saved), "name": "saved", "path": str(saved)}]},
     )
     assert added.status_code == 200
-    response = _download(layout.client, saved / "a.txt")
+    assert _download(layout.client, saved / "a.txt").status_code == 403
+
+
+def test_extra_workspace_root_is_served(layout):
+    extra = layout.tmp / "extra"
+    extra.mkdir()
+    (extra / "a.txt").write_text("a")
+    config = layout.config.model_copy(update={"extra_workspace_roots": [extra]})
+    client = TestClient(create_app(config), raise_server_exceptions=False)
+    response = _download(client, extra / "a.txt")
     assert response.status_code == 200
     assert response.content == b"a"
 
@@ -228,50 +238,96 @@ def test_open_file_rechecks_the_opened_file(layout, monkeypatch):
         policy.open_file(outside)
 
 
-def test_workspace_roots_include_conversations_saved_and_configured(tmp_path):
-    conv_dir = tmp_path / "conv"
-    saved_dir = tmp_path / "saved"
+def test_workspace_roots_are_the_configured_ones(tmp_path):
     extra_dir = tmp_path / "extra"
     config = Config(
         workspace_path=tmp_path / "default",
         conversation_worktree_root=tmp_path / "worktrees",
-        file_access_roots=[extra_dir],
+        extra_workspace_roots=[extra_dir, Path("/")],
     )
-    store = SimpleNamespace(
-        load=lambda: PersistedWorkspaces(
-            workspaces=[WorkspaceItem(id="s", name="s", path=str(saved_dir))]
-        )
-    )
-    context = SimpleNamespace(
-        config=config,
-        stores=SimpleNamespace(workspaces=store),
-        conversation_service=SimpleNamespace(
-            workspace_dirs=lambda: [str(conv_dir), "/"]
-        ),
-    )
-    roots = workspace_roots(context)  # type: ignore[arg-type]
+    roots = workspace_roots(config)
     assert set(roots) == {
         (tmp_path / "default").resolve(),
         (tmp_path / "worktrees").resolve(),
         extra_dir.resolve(),
-        conv_dir.resolve(),
-        saved_dir.resolve(),
     }
     # The filesystem root is never a workspace root.
     assert Path("/") not in roots
 
 
-def test_unreadable_saved_workspaces_do_not_open_everything(tmp_path):
-    def broken():
-        raise RuntimeError("corrupt")
+def _policy(tmp_path: Path, protected: tuple[Path, ...] = ()) -> FileAccessPolicy:
+    return FileAccessPolicy(roots=((tmp_path / "root").resolve(),), protected=protected)
 
-    context = SimpleNamespace(
-        config=Config(workspace_path=tmp_path / "ws"),
-        stores=SimpleNamespace(workspaces=SimpleNamespace(load=broken)),
-        conversation_service=None,
+
+@pytest.mark.parametrize(
+    "working_dir",
+    ["root", "root/project", "root/a/b/c"],
+)
+def test_working_dir_inside_the_root_is_accepted(tmp_path, working_dir):
+    policy = _policy(tmp_path)
+    assert (
+        policy.check_working_dir(tmp_path / working_dir)
+        == (tmp_path / working_dir).resolve()
     )
-    roots = file_access.workspace_roots(context)  # type: ignore[arg-type]
-    assert roots == (
-        (tmp_path / "ws").resolve(),
-        Path("/tmp/conversation-worktrees").resolve(),
+
+
+@pytest.mark.parametrize(
+    "working_dir",
+    ["/", "/etc", "outside", "root-sibling", "root/../outside", "link-out"],
+)
+def test_working_dir_outside_the_root_is_400(tmp_path, working_dir):
+    (tmp_path / "root").mkdir()
+    (tmp_path / "outside").mkdir()
+    (tmp_path / "root" / "link-out").symlink_to(tmp_path / "outside")
+    policy = _policy(tmp_path)
+    path = (
+        tmp_path / "root" / "link-out"
+        if working_dir == "link-out"
+        else Path(working_dir)
+        if working_dir.startswith("/")
+        else tmp_path / working_dir
     )
+    with pytest.raises(Invalid):
+        policy.check_working_dir(path)
+
+
+def test_working_dir_in_a_protected_path_is_400(tmp_path):
+    protected = (tmp_path / "root" / ".ssh").resolve()
+    policy = _policy(tmp_path, protected=(protected,))
+    with pytest.raises(Invalid):
+        policy.check_working_dir(protected / "keys")
+
+
+def _start_request(working_dir: Path) -> StartConversationRequest:
+    return StartConversationRequest(
+        agent=Agent(llm=LLM(model="gpt-4o", usage_id="test-llm"), tools=[]),
+        workspace=LocalWorkspace(working_dir=str(working_dir)),
+    )
+
+
+@pytest.mark.asyncio
+async def test_conversation_starts_only_inside_the_root(tmp_path):
+    root = tmp_path / "root"
+    inside = root / "project"
+    outside = tmp_path / "outside"
+    for d in (inside, outside):
+        d.mkdir(parents=True)
+    policy = FileAccessPolicy(roots=(root.resolve(),), protected=())
+    async with ConversationService(
+        conversations_dir=tmp_path / "conversations",
+        workspace_policy=lambda: policy,
+    ) as service:
+        info, _ = await service.start_conversation(_start_request(inside))
+        assert info.workspace.working_dir == str(inside)
+        for bad in (outside, Path("/"), root / ".." / "outside"):
+            with pytest.raises(Invalid):
+                await service.start_conversation(_start_request(bad))
+
+        # Neither a child nor a fork of a conversation stored outside the root
+        # (from before the limit) may start.
+        legacy_policy = FileAccessPolicy(roots=(tmp_path.resolve(),), protected=())
+        service.workspace_policy = lambda: legacy_policy
+        legacy, _ = await service.start_conversation(_start_request(outside))
+        service.workspace_policy = lambda: policy
+        with pytest.raises(Invalid):
+            await service.fork_conversation(legacy.id)
