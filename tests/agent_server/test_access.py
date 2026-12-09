@@ -9,10 +9,9 @@ from uuid import uuid4
 import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
-from starlette.requests import Request
 
 from openhands.agent_server import access
-from openhands.agent_server.access import required_role, route_role
+from openhands.agent_server.access import route_role
 from openhands.agent_server.api import create_app
 from openhands.agent_server.auth import Role, authenticate
 from openhands.agent_server.bash_service import BashEventService
@@ -116,7 +115,7 @@ def test_reader_may_post_a_query(make_client, reader):
 def test_reader_cannot_write(make_client, reader, method, path):
     response = make_client().request(method, path, headers=reader)
 
-    assert response.status_code == 403
+    assert response.status_code == 403, response.text
 
 
 def test_reader_cannot_ask_for_secrets(make_client, reader):
@@ -198,26 +197,17 @@ def test_writer_socket_frame_is_logged(es384, writer, tmp_path):
     assert entry["subject"] == "member:6080905"
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
-        f"/api/conversations/{CID}/vscode/url",
-        f"/_docker/api/conversations/{CID}/file/download",
-    ],
-)
-def test_proxied_write_gets_are_writes(path):
-    """A runtime proxy's catch-all template must not turn a write into a read."""
-    request = Request(
-        {
-            "type": "http",
-            "method": "GET",
-            "path": path,
-            "headers": [],
-            "query_string": b"",
-        }
+def test_docker_runtime_routes_need_write(es384, reader):
+    """Docker runtimes are not classified for readers: every route into one
+    needs write access, even a GET."""
+    app = create_app(
+        config_for(es384, secret_key="x" * 32, conversation_runtime="docker")
     )
+    client = TestClient(app, raise_server_exceptions=False)
 
-    assert required_role(request) is Role.WRITE
+    response = client.get(f"/api/conversations/{CID}/vscode/status", headers=reader)
+
+    assert response.status_code == 403, response.text
 
 
 def test_short_write_still_logs_whole_line(make_client, writer, tmp_path, monkeypatch):

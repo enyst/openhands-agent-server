@@ -13,7 +13,9 @@ else writes. The exceptions are listed below, by method and route path:
   they return a plaintext secret or a credential, read any file on the host,
   or act with a stored third-party login.
 
-Any request carrying ``X-Expose-Secrets`` writes too, whatever its route.
+Any request carrying ``X-Expose-Secrets`` writes too, whatever its route, and
+so does every route into a Docker runtime: those are not classified, because
+a deployment with member sign-in does not use Docker runtimes.
 Every inbound WebSocket frame other than an auth frame writes.
 
 Each write that passes is appended as one JSON line to ``write_log_path``. A
@@ -23,7 +25,6 @@ write whose line cannot be saved is refused, so the log never misses one.
 import json
 import logging
 import os
-import re
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -42,6 +43,7 @@ logger = logging.getLogger(__name__)
 WEBSOCKET_METHOD: Final = "WS"
 
 _READ_METHODS: Final = frozenset({"GET", "HEAD"})
+_DOCKER_RUNTIME_PACKAGE: Final = "openhands.agent_server.docker_runtime."
 
 _RUNTIME: Final = "/api/conversations/{runtime_conversation_id}"
 
@@ -88,23 +90,6 @@ WRITE_ROUTES: Final[frozenset[tuple[str, str]]] = frozenset(
 )
 
 
-def _template_pattern(template: str) -> re.Pattern[str]:
-    parts = re.split(r"(\{[^}]+\})", template)
-    regex = "".join(
-        (".+" if part.endswith(":path}") else "[^/]+")
-        if part.startswith("{")
-        else re.escape(part)
-        for part in parts
-    )
-    # Any prefix: a proxy may mount these paths under its own (``/_docker``).
-    return re.compile(f".*{regex}")
-
-
-_WRITE_PATTERNS: Final = tuple(
-    (method, _template_pattern(path)) for method, path in WRITE_ROUTES
-)
-
-
 def route_role(method: str, route_path: str) -> Role:
     """The role a request to ``route_path`` (the route's template, such as
     ``/api/conversations/{conversation_id}``) with ``method`` needs."""
@@ -122,13 +107,18 @@ def required_role(connection: HTTPConnection) -> Role:
         return Role.WRITE
     if connection.headers.get("X-Expose-Secrets", "").strip():
         return Role.WRITE
-    method = connection.scope["method"].upper()
-    # Catch-all proxies (a Docker runtime's ``{tail:path}``) hide the real
-    # route in their template, so the concrete path is checked too.
-    path = connection.url.path
-    if any(m == method and p.fullmatch(path) for m, p in _WRITE_PATTERNS):
+    if _is_docker_runtime_route(connection):
         return Role.WRITE
-    return route_role(method, route_path(connection))
+    return route_role(connection.scope["method"], route_path(connection))
+
+
+def _is_docker_runtime_route(connection: HTTPConnection) -> bool:
+    """Docker runtimes are not classified for readers: with member sign-in
+    they are not used, so every route into one needs write access."""
+    route = connection.scope.get("route")
+    return isinstance(route, APIRoute) and route.endpoint.__module__.startswith(
+        _DOCKER_RUNTIME_PACKAGE
+    )
 
 
 def route_path(connection: HTTPConnection) -> str:
