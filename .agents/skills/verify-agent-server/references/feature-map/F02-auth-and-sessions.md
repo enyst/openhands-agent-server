@@ -532,7 +532,9 @@ Preconditions:
   done
   control-agent-server api GET /api/settings --run "$ROLES" --auth jwt-read --header 'X-Expose-Secrets: plaintext' --expect 403 --save F02.role-write-refused/expose-secrets
   control-agent-server api GET /v1/models --run "$ROLES" --auth jwt-read --expect 401 --save F02.role-write-refused/openai-gateway
-  RCID=$(control-agent-server conversation start --run "$ROLES" --no-run --tools none --no-autotitle --workspace "$F02/workspace" --print-id)
+  mkdir -p "$ROLES/fixtures/served"
+  cp -R "$F02_WS" "$ROLES/fixtures/served/qa-f02"
+  RCID=$(control-agent-server conversation start --run "$ROLES" --no-run --placeholder-agent --tools none --no-autotitle --workspace "$ROLES/fixtures/served/qa-f02" --print-id)
   for auth in jwt-read-frame jwt-read-header; do
     control-agent-server ws listen "/sockets/events/$RCID" --run "$ROLES" --auth "$auth" --until-kind ConversationStateUpdateEvent --duration 15 --save "F02.role-sockets/events-receive-$auth"
   done

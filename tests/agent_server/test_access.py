@@ -20,6 +20,7 @@ from tests.agent_server.conftest import Issuer, bearer, config_for
 
 
 READER_ROUTES = Path(__file__).with_name("reader_routes.txt")
+CID = "6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f"
 
 
 @pytest.fixture
@@ -98,11 +99,11 @@ def test_reader_may_post_a_query(make_client, reader):
         ("POST", "/api/conversations"),
         ("PATCH", "/api/settings"),
         ("DELETE", "/api/settings/secrets/GITHUB_TOKEN"),
-        ("POST", f"/api/conversations/{uuid4()}/events"),
-        ("POST", f"/api/conversations/{uuid4()}/suggested-replies"),
+        ("POST", f"/api/conversations/{CID}/events"),
+        ("POST", f"/api/conversations/{CID}/suggested-replies"),
         ("GET", "/api/settings/secrets/GITHUB_TOKEN"),
         ("GET", "/api/file/download?path=/proc/self/environ"),
-        ("GET", f"/api/conversations/{uuid4()}/file/archive?path=/"),
+        ("GET", f"/api/conversations/{CID}/file/archive?path=/"),
         ("GET", "/api/git/repositories/search?query=x"),
         ("GET", "/api/marketplaces/catalog"),
         ("GET", "/api/llm/subscription/openai/status"),
