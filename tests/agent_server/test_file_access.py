@@ -1,6 +1,7 @@
 """The global file download and archive routes only read workspace files."""
 
 import os
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -196,6 +197,53 @@ def test_archive_inside_workspace(layout):
     response = _archive(layout.client, layout.workspace)
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/gzip"
+
+
+def test_archive_omits_headers_for_separate_git_directory(layout):
+    # A Git worktree can keep its repository metadata outside the served tree.
+    metadata = layout.outside / "repository.git"
+    subprocess.run(
+        [
+            "git",
+            "init",
+            "--quiet",
+            "--separate-git-dir",
+            str(metadata),
+            str(layout.workspace),
+        ],
+        check=True,
+    )
+    response = _archive(layout.client, layout.workspace)
+    assert response.status_code == 200
+    assert "x-archive-repo-root" not in response.headers
+    assert "x-archive-branch" not in response.headers
+
+
+def test_archive_reads_local_packed_branch(layout):
+    workspace = layout.workspace
+    subprocess.run(["git", "init", "-q", "-b", "fixture"], cwd=workspace, check=True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "fixture",
+        ],
+        cwd=workspace,
+        check=True,
+    )
+    head = (workspace / ".git/refs/heads/fixture").read_text().strip()
+    subprocess.run(["git", "pack-refs", "--all"], cwd=workspace, check=True)
+    response = _archive(layout.client, workspace)
+    assert response.status_code == 200
+    assert response.headers["x-archive-branch"] == "fixture"
+    assert response.headers["x-archive-head-commit"] == head
 
 
 def test_archive_outside_workspace_is_403(layout):

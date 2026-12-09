@@ -51,13 +51,13 @@ from openhands.sdk.errors import (
 from openhands.sdk.git.exceptions import GitCommandError, GitRepositoryError
 from openhands.sdk.git.utils import (
     GIT_EMPTY_TREE_HASH,
-    get_git_repository_metadata,
     get_valid_ref,
     run_git_command,
     validate_git_repository,
 )
 from openhands.sdk.logger import get_logger
 from openhands.sdk.utils.files import is_temp_file
+from openhands.sdk.utils.redact import redact_url_credentials_in_text, redact_url_params
 
 
 class SubdirectoryEntry(BaseModel):
@@ -1118,7 +1118,7 @@ def _archive_response(
                 _create_tar_gz_archive(
                     repo_root, output, effective_excludes, member_policy
                 )
-            headers = _archive_headers(repo_root, base_commit, base_ref)
+            headers = _archive_headers(repo_root, base_commit, base_ref, requested_tree)
             output.seek(0)
             filename = f"{repo_root.name}{_ARCHIVE_SUFFIX[archive_format]}"
             return OpenFileResponse(
@@ -1140,23 +1140,111 @@ def _archive_response(
         raise OperationFailed(f"Failed to archive directory: {str(e)}") from e
 
 
+def _archive_git_metadata(repo_root: Path, policy: FileAccessPolicy) -> dict[str, str]:
+    """Best-effort identity from a standard .git directory in the archived tree."""
+    git_dir = repo_root / ".git"
+
+    def read(name: str) -> bytes:
+        # Metadata must come from this exact file, even if a directory changes
+        # while the tarball is being built. Do not follow gitfiles or symlinks.
+        path = git_dir / name
+        fd, _ = FileAccessPolicy(root=path, protected=policy.protected).open_file(path)
+        with os.fdopen(fd, "rb") as source:
+            data = source.read(1024 * 1024 + 1)
+        if len(data) > 1024 * 1024:
+            raise ValueError("Oversized Git metadata")
+        return data
+
+    try:
+        if policy.check(git_dir) != git_dir or not git_dir.is_dir():
+            return {}
+        head = read("HEAD").decode().strip()
+        config = read("config")
+    except (DomainError, OSError, ValueError):
+        return {}
+
+    metadata = {"repo_root": str(repo_root)}
+    # Let Git parse its quoting and escapes from checked bytes on stdin. The
+    # parser neither discovers a repository nor loads includes or user config.
+    try:
+        parser = subprocess.run(
+            ["git", "config", "--no-includes", "--file", "-", "--null", "--list"],
+            input=config,
+            cwd=repo_root.anchor,
+            env={
+                "PATH": os.environ.get("PATH", os.defpath),
+                "GIT_DIR": os.devnull,
+                "GIT_CONFIG_GLOBAL": os.devnull,
+                "GIT_CONFIG_NOSYSTEM": "1",
+            },
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+            check=True,
+        )
+        entries = [item.partition(b"\n") for item in parser.stdout.split(b"\0")]
+        # Includes and URL rewrites can change the effective remote.
+        if not any(
+            key.startswith((b"include.", b"includeif.", b"url."))
+            for key, _, _ in entries
+        ):
+            for key, _, value in entries:
+                if key == b"remote.origin.url":
+                    metadata["repo_remote"] = redact_url_params(
+                        redact_url_credentials_in_text(value.decode())
+                    )
+                    break
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        pass
+
+    branch = "DETACHED"
+    if head.startswith("ref: "):
+        ref = head.removeprefix("ref: ")
+        if (
+            not ref.startswith("refs/heads/")
+            or "\\" in ref
+            or any(part in {"", ".", ".."} for part in ref.split("/"))
+        ):
+            return metadata
+        branch = ref.removeprefix("refs/heads/")
+        try:
+            try:
+                head = read(ref).decode().strip()
+            except NotFound:
+                head = next(
+                    (
+                        line.partition(" ")[0]
+                        for line in read("packed-refs").decode().splitlines()
+                        if line.partition(" ")[2] == ref
+                    ),
+                    "",
+                )
+        except (DomainError, OSError, ValueError):
+            return metadata
+    if re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", head):
+        metadata.update(head_commit=head, branch=branch)
+    return metadata
+
+
 def _archive_headers(
-    repo_root: Path, base_commit: str, base_ref: str | None
+    repo_root: Path,
+    base_commit: str,
+    base_ref: str | None,
+    policy: FileAccessPolicy,
 ) -> dict[str, str]:
     # Repo identity (remote / branch / HEAD) applies to both formats so a
     # tar.gz snapshot is self-describing too; base_commit/base_ref are
     # git-delta-only (they describe the patch's replay base).
     headers: dict[str, str] = {}
-    if (repo_root / ".git").exists():
-        repo_metadata = get_git_repository_metadata(repo_root)
-        for key, header in (
-            ("repo_remote", "X-Archive-Repo-Remote"),
-            ("branch", "X-Archive-Branch"),
-            ("head_commit", "X-Archive-Head-Commit"),
-        ):
-            if value := repo_metadata.get(key):
-                headers[header] = _header_safe(value)
-        headers["X-Archive-Repo-Root"] = _header_safe(str(repo_root))
+    repo_metadata = _archive_git_metadata(repo_root, policy)
+    for key, header in (
+        ("repo_remote", "X-Archive-Repo-Remote"),
+        ("branch", "X-Archive-Branch"),
+        ("head_commit", "X-Archive-Head-Commit"),
+        ("repo_root", "X-Archive-Repo-Root"),
+    ):
+        if value := repo_metadata.get(key):
+            headers[header] = _header_safe(value)
     if base_commit:
         # Make a git-delta self-describing so consumers can replay the patch.
         headers["X-Archive-Base-Commit"] = base_commit
