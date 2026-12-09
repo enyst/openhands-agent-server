@@ -18,13 +18,16 @@ from pydantic import TypeAdapter, ValidationError
 from openhands.agent_server._secrets_exposure import (
     decrypt_incoming_llm_secrets,
 )
+from openhands.agent_server.auth import Principal
 from openhands.agent_server.conversation_registry import ConversationRegistry
 from openhands.agent_server.conversation_service import ConversationService
 from openhands.agent_server.dependencies import (
+    check_api_credential,
     get_cipher,
     get_conversation_registry,
     get_conversation_service,
     get_llm_profile_store,
+    get_running_event_service,
 )
 from openhands.agent_server.errors import error_responses
 from openhands.agent_server.exceptions import (
@@ -289,11 +292,17 @@ async def reprovision_local_conversation_runtime(
 
 @conversation_router.get(
     "/{conversation_id}/agent_final_response",
-    responses=error_responses({NotFound: "Conversation not found"}),
+    responses=error_responses(
+        {
+            NotFound: "Conversation not found",
+            Conflict: "Reader: conversation not running",
+        }
+    ),
 )
 async def get_conversation_agent_final_response(
     conversation_id: UUID,
     conversation_service: ConversationService = Depends(get_conversation_service),
+    principal: Principal = Depends(check_api_credential),
 ) -> AgentResponseResult:
     """Get the agent's final response for a conversation.
 
@@ -301,7 +310,9 @@ async def get_conversation_agent_final_response(
     the last agent text response (MessageEvent). Returns an empty string
     if the agent has not produced a final response yet.
     """
-    event_service = await conversation_service.get_event_service(conversation_id)
+    event_service = await get_running_event_service(
+        conversation_id, conversation_service, principal
+    )
     if event_service is None:
         raise NotFound()
     response = await event_service.get_agent_final_response()
@@ -716,14 +727,22 @@ def _model_router_status(llm: LLM) -> ModelRouterStatus:
 @conversation_router.get(
     "/{conversation_id}/model_router",
     response_model=ModelRouterStatus,
-    responses=error_responses({NotFound: "Conversation not found"}),
+    responses=error_responses(
+        {
+            NotFound: "Conversation not found",
+            Conflict: "Reader: conversation not running",
+        }
+    ),
 )
 async def get_conversation_model_router(
     conversation_id: UUID,
     conversation_service: ConversationService = Depends(get_conversation_service),
+    principal: Principal = Depends(check_api_credential),
 ) -> ModelRouterStatus:
     """Return model-router state for the conversation's active LLM."""
-    event_service = await conversation_service.get_event_service(conversation_id)
+    event_service = await get_running_event_service(
+        conversation_id, conversation_service, principal
+    )
     if event_service is None:
         raise NotFound()
     return _model_router_status(event_service.get_conversation().agent.llm)

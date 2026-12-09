@@ -24,7 +24,7 @@ from pydantic import TypeAdapter, ValidationError
 from starlette.requests import HTTPConnection
 
 from openhands.agent_server.access import authorize
-from openhands.agent_server.auth import Principal, authenticate
+from openhands.agent_server.auth import Principal, Role, authenticate
 from openhands.agent_server.bash_service import BashEventService
 from openhands.agent_server.config import Config
 from openhands.agent_server.conversation_registry import ConversationRegistry
@@ -41,7 +41,13 @@ from openhands.agent_server.persistence import (
 from openhands.agent_server.server_context import ServerContext, get_server_context
 from openhands.agent_server.vscode_service import VSCodeService
 from openhands.agent_server.workspace_session import WorkspaceSessionStore
-from openhands.sdk.errors import NotFound, OperationFailed, Unauthenticated, Unavailable
+from openhands.sdk.errors import (
+    Conflict,
+    NotFound,
+    OperationFailed,
+    Unauthenticated,
+    Unavailable,
+)
 from openhands.sdk.llm.llm_profile_store import LLMProfileStore
 from openhands.sdk.profiles.agent_profile_store import AgentProfileStore
 from openhands.sdk.utils.cipher import Cipher
@@ -178,7 +184,7 @@ def check_workspace_session(
     bearer: Annotated[HTTPAuthorizationCredentials | None, Depends(_BEARER_TOKEN)],
     cookie_token: Annotated[str | None, Depends(_WORKSPACE_SESSION_COOKIE)],
     sessions: Annotated[WorkspaceSessionStore, Depends(get_workspace_session_store)],
-) -> None:
+) -> Principal:
     """Auth dependency for the workspace static-file routes.
 
     Accepts the regular credentials (``X-Session-API-Key`` or an ``api`` or
@@ -196,6 +202,7 @@ def check_workspace_session(
     if principal is None:
         raise Unauthenticated()
     authorize(config, principal, request)
+    return principal
 
 
 def get_conversation_service(
@@ -251,14 +258,44 @@ async def get_bash_event_service(
     return get_server_bash_event_service(request, context)
 
 
+CONVERSATION_NOT_RUNNING = (
+    "This conversation is not running. Its history can still be read."
+)
+
+
+async def get_running_event_service(
+    conversation_id: UUID,
+    conversation_service: ConversationService,
+    principal: Principal,
+) -> EventService | None:
+    """The conversation's live service, loading it for a writer.
+
+    A reader never wakes an idle conversation: for one, this raises
+    ``Conflict`` (the saved history stays readable through the event routes).
+    """
+    if principal.role is Role.READ and not conversation_service.is_running(
+        conversation_id
+    ):
+        if await conversation_service.get_persisted_event_service(conversation_id):
+            raise Conflict(CONVERSATION_NOT_RUNNING)
+        return None
+    return await conversation_service.get_event_service(conversation_id)
+
+
 async def get_event_service(
     conversation_id: UUID,
     conversation_service: Annotated[
         ConversationService, Depends(get_conversation_service)
     ],
     registry: Annotated[ConversationRegistry, Depends(get_conversation_registry)],
+    principal: Annotated[Principal, Depends(check_api_credential)],
 ) -> EventService:
-    if registry.serves_persisted_event_reads(conversation_id):
+    if principal.role is Role.READ:
+        # A reader never wakes an idle conversation: it reads the saved log.
+        event_service = await conversation_service.get_readable_event_service(
+            conversation_id
+        )
+    elif registry.serves_persisted_event_reads(conversation_id):
         event_service = await conversation_service.get_persisted_event_service(
             conversation_id
         )

@@ -44,6 +44,7 @@ from openhands.agent_server.sockets import (
     _is_auth_control_message,
     _is_websocket_connected,
     _receive_json_until_expiry,
+    _refuse_reader_on_idle_conversation,
     _safe_close_websocket,
 )
 from openhands.sdk import Event, Message
@@ -404,6 +405,10 @@ async def session_socket(
         return
 
     logger.info("session_socket_connected: %s after_seq=%s", conversation_id, after_seq)
+    if await _refuse_reader_on_idle_conversation(
+        websocket, conv_service, conversation_id, principal
+    ):
+        return
     try:
         event_service = await conv_service.get_event_service(conversation_id)
     except CredentialBindingActivationRequired:

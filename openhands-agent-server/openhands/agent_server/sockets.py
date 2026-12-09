@@ -33,7 +33,7 @@ from fastapi import (
 from starlette.websockets import WebSocketState
 
 from openhands.agent_server.access import authorize
-from openhands.agent_server.auth import Principal, authenticate
+from openhands.agent_server.auth import Principal, Role, authenticate
 from openhands.agent_server.bash_service import BashEventService
 from openhands.agent_server.config import Config
 from openhands.agent_server.conversation_service import ConversationService
@@ -276,6 +276,10 @@ async def events_socket(
         return
 
     logger.info(f"Event Websocket Connected: {conversation_id}")
+    if await _refuse_reader_on_idle_conversation(
+        websocket, conv_service, conversation_id, principal
+    ):
+        return
     try:
         event_service = await conv_service.get_event_service(conversation_id)
     except CredentialBindingActivationRequired:
@@ -480,6 +484,32 @@ async def bash_events_socket(
                     return
     finally:
         await bash_service.unsubscribe_from_events(subscriber_id)
+
+
+async def _refuse_reader_on_idle_conversation(
+    websocket: WebSocket,
+    conv_service: ConversationService,
+    conversation_id: UUID,
+    principal: Principal,
+) -> bool:
+    """Close a reader's socket on a conversation that is not running.
+
+    A reader never wakes a conversation: it reads the saved history over
+    REST instead. 1013 means "try again later", so a page that retries
+    attaches once a writer has woken the conversation. Returns True when
+    the socket was closed.
+    """
+    if principal.role is not Role.READ or conv_service.is_running(conversation_id):
+        return False
+    if await conv_service.get_persisted_event_service(conversation_id) is None:
+        await _safe_close_websocket(
+            websocket, code=4004, reason="Conversation not found"
+        )
+    else:
+        await _safe_close_websocket(
+            websocket, code=1013, reason="conversation_not_running"
+        )
+    return True
 
 
 async def _send_event(event: Event, websocket: WebSocket):

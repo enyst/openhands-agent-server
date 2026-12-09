@@ -15,10 +15,18 @@ from starlette.websockets import WebSocketDisconnect
 from openhands.agent_server import access
 from openhands.agent_server.access import route_role
 from openhands.agent_server.api import create_app
-from openhands.agent_server.auth import Role, authenticate
+from openhands.agent_server.auth import CredentialKind, Principal, Role, authenticate
 from openhands.agent_server.bash_service import BashEventService
 from openhands.agent_server.config import Config
-from openhands.agent_server.dependencies import get_server_bash_event_service
+from openhands.agent_server.conversation_registry import ConversationRegistry
+from openhands.agent_server.conversation_service import ConversationService
+from openhands.agent_server.dependencies import (
+    get_event_service,
+    get_running_event_service,
+    get_server_bash_event_service,
+)
+from openhands.agent_server.sockets import _refuse_reader_on_idle_conversation
+from openhands.sdk.errors import Conflict
 from tests.agent_server.conftest import Issuer, bearer
 
 
@@ -284,3 +292,95 @@ def test_token_socket_closes_when_the_token_expires(es384):
             ws.receive_json()
 
     assert closed.value.code == 4001
+
+
+READER = Principal(CredentialKind.JWT, "member:guest", role=Role.READ)
+WRITER = Principal(CredentialKind.JWT, "member:6080905")
+
+
+def _idle_conversation_service(*, known: bool = True) -> MagicMock:
+    """A conversation that is saved but not running (or not saved at all)."""
+    service = MagicMock(spec=ConversationService)
+    service.is_running.return_value = False
+    history = MagicMock(name="saved history") if known else None
+    service.get_persisted_event_service = AsyncMock(return_value=history)
+    service.get_readable_event_service = AsyncMock(return_value=history)
+    service.get_event_service = AsyncMock(name="loads the conversation")
+    return service
+
+
+async def test_reader_reads_idle_history_without_waking_it():
+    service = _idle_conversation_service()
+    registry = MagicMock(spec=ConversationRegistry)
+    registry.serves_persisted_event_reads.return_value = False
+
+    found = await get_event_service(uuid4(), service, registry, READER)
+
+    assert found is service.get_readable_event_service.return_value
+    service.get_event_service.assert_not_called()
+
+
+async def test_writer_event_reads_still_load_the_conversation():
+    service = _idle_conversation_service()
+    registry = MagicMock(spec=ConversationRegistry)
+    registry.serves_persisted_event_reads.return_value = False
+
+    found = await get_event_service(uuid4(), service, registry, WRITER)
+
+    assert found is service.get_event_service.return_value
+    service.get_readable_event_service.assert_not_called()
+
+
+async def test_reader_runtime_read_on_idle_conversation_is_a_conflict():
+    service = _idle_conversation_service()
+
+    with pytest.raises(Conflict, match="not running"):
+        await get_running_event_service(uuid4(), service, READER)
+    service.get_event_service.assert_not_called()
+
+
+async def test_reader_runtime_read_on_unknown_conversation_is_not_found():
+    service = _idle_conversation_service(known=False)
+
+    assert await get_running_event_service(uuid4(), service, READER) is None
+    service.get_event_service.assert_not_called()
+
+
+async def test_reader_runtime_read_on_live_conversation_is_served():
+    service = _idle_conversation_service()
+    service.is_running.return_value = True
+
+    found = await get_running_event_service(uuid4(), service, READER)
+
+    assert found is service.get_event_service.return_value
+
+
+@pytest.mark.parametrize(
+    ("known", "code", "reason"),
+    [(True, 1013, "conversation_not_running"), (False, 4004, "Conversation not found")],
+)
+async def test_reader_socket_on_idle_conversation_closes_without_waking(
+    known, code, reason
+):
+    service = _idle_conversation_service(known=known)
+    websocket = MagicMock()
+    websocket.close = AsyncMock()
+
+    closed = await _refuse_reader_on_idle_conversation(
+        websocket, service, uuid4(), READER
+    )
+
+    assert closed
+    websocket.close.assert_awaited_once_with(code=code, reason=reason)
+    service.get_event_service.assert_not_called()
+
+
+async def test_writer_socket_is_never_refused_for_an_idle_conversation():
+    service = _idle_conversation_service()
+    websocket = MagicMock()
+    websocket.close = AsyncMock()
+
+    assert not await _refuse_reader_on_idle_conversation(
+        websocket, service, uuid4(), WRITER
+    )
+    websocket.close.assert_not_called()

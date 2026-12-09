@@ -2229,6 +2229,27 @@ class ConversationService:
             return None
         return EventService.for_persisted_events(record.stored, self.conversations_dir)
 
+    async def get_readable_event_service(
+        self, conversation_id: UUID
+    ) -> EventService | None:
+        """The live service if the conversation is running, else its saved history.
+
+        Never loads or wakes the conversation, and does not count as activity.
+        """
+        if self._event_services is None:
+            raise ServiceInactive()
+        event_service = self._event_services.get(conversation_id)
+        if event_service is not None and event_service.is_open():
+            return event_service
+        return await self.get_persisted_event_service(conversation_id)
+
+    def is_running(self, conversation_id: UUID) -> bool:
+        """Whether the conversation's event service is loaded and open."""
+        if self._event_services is None:
+            raise ServiceInactive()
+        event_service = self._event_services.get(conversation_id)
+        return event_service is not None and event_service.is_open()
+
     async def generate_conversation_title(
         self, conversation_id: UUID, max_length: int = 50, llm: LLM | None = None
     ) -> str | None:

@@ -11,7 +11,11 @@ from fastapi.testclient import TestClient
 from openhands.agent_server.api import add_domain_error_handler
 from openhands.agent_server.config import Config
 from openhands.agent_server.conversation_service import ConversationService
-from openhands.agent_server.dependencies import get_conversation_service
+from openhands.agent_server.auth import ANONYMOUS
+from openhands.agent_server.dependencies import (
+    check_workspace_session,
+    get_conversation_service,
+)
 from openhands.agent_server.event_service import EventService
 from openhands.agent_server.file_access import CONVERSATION_OUTSIDE_WORKSPACE
 from openhands.agent_server.persistence import ServerStores
@@ -35,6 +39,7 @@ def client_factory(tmp_path):
         app = FastAPI()
         add_domain_error_handler(app)
         app.include_router(workspace_router, prefix="/api")
+        app.dependency_overrides[check_workspace_session] = lambda: ANONYMOUS
 
         ws = workspace_dir if workspace_dir is not None else tmp_path
         event_service = AsyncMock(spec=EventService)
@@ -220,6 +225,7 @@ def test_non_local_workspace_returns_404(tmp_path):
     app = FastAPI()
     add_domain_error_handler(app)
     app.include_router(workspace_router, prefix="/api")
+    app.dependency_overrides[check_workspace_session] = lambda: ANONYMOUS
 
     event_service = AsyncMock(spec=EventService)
     event_service.stored = SimpleNamespace(

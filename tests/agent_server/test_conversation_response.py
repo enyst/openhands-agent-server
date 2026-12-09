@@ -13,7 +13,11 @@ from pydantic import SecretStr
 from openhands.agent_server.api import add_domain_error_handler
 from openhands.agent_server.conversation_router import conversation_router
 from openhands.agent_server.conversation_service import ConversationService
-from openhands.agent_server.dependencies import get_conversation_service
+from openhands.agent_server.auth import ANONYMOUS
+from openhands.agent_server.dependencies import (
+    check_api_credential,
+    get_conversation_service,
+)
 from openhands.agent_server.event_service import EventService
 from openhands.agent_server.exceptions import ServiceInactive
 from openhands.sdk import LLM, Agent, Conversation, LocalConversation, Message
@@ -27,6 +31,7 @@ def client():
     app = FastAPI()
     add_domain_error_handler(app)
     app.include_router(conversation_router, prefix="/api")
+    app.dependency_overrides[check_api_credential] = lambda: ANONYMOUS
     return TestClient(app)
 
 
