@@ -267,3 +267,27 @@ def test_the_default_layout_keeps_worktrees_inside_the_root():
     assert config.conversation_worktree_root.resolve().is_relative_to(
         config.workspace_root.resolve()
     )
+
+
+def test_a_relative_worktree_root_lands_beside_the_project(tmp_path, monkeypatch):
+    """The default ``workspace/worktrees`` is relative to the server, not to
+    the repository git runs in."""
+    monkeypatch.chdir(tmp_path)
+    for name, value in {
+        "OH_CONVERSATION_RUNTIME": "local",
+        "OH_CONVERSATIONS_PATH": str(tmp_path / "conversations"),
+        "OH_PERSISTENCE_DIR": str(tmp_path / "persistence"),
+        "OH_SECRET_KEY": "key",
+    }.items():
+        monkeypatch.setenv(name, value)
+    repo = make_repo(tmp_path / "workspace" / "project" / "repo")
+    with TestClient(create_app()) as client:
+        conversation_id, worktree = start(client, repo)
+        (tmp_path / worktree / "page.html").write_text("<p>wt</p>")
+        page = client.get(f"/api/conversations/{conversation_id}/workspace/page.html")
+
+    expected = tmp_path / "workspace" / "worktrees" / str(conversation_id) / "repo"
+    assert worktree == expected
+    assert str(expected) in worktrees(repo)
+    assert not (repo / "workspace").exists()
+    assert page.status_code == 200, page.text

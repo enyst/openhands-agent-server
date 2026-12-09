@@ -661,6 +661,11 @@ class ConversationService:
     )
 
     def __post_init__(self) -> None:
+        # git runs worktree commands inside the source repository, so a
+        # relative root (the default ``workspace/worktrees``) would land in the
+        # repository. Anchor it at the server's working directory, as the
+        # relative ``workspace_path`` is.
+        self.conversation_worktree_root = self.conversation_worktree_root.absolute()
         self.projects = ProjectService(self)
 
     def ensure_active(self) -> None:
