@@ -35,7 +35,7 @@ Routes: `GET /api/file/home`, `GET /api/file/search_subdirs`,
 - `F14.upload-size`: the SDK's `RemoteWorkspace.file_upload` and the TypeScript `RemoteWorkspace.fileUpload` report the uploaded `file_size`, as `LocalWorkspace.file_upload` does; the upload response carries it as `{"success": true, "file_size": N}`.
 - `F14.upload-atomic`: an overwrite that fails mid-write leaves the previous file intact; today the target is truncated before streaming and keeps a partial file.
 - `F14.download-errors`: downloading a missing file is 404 `File not found`, a directory 400 `Path is not a file`, a relative path 400.
-- `F14.workspace-guard`: downloads return 403 for paths outside the serving root, including the run's `private/` (a link that leads outside). An in-root file is served byte for byte.
+- `F14.workspace-guard`: downloads return 403 for paths outside the serving root, including the run's `private/` (a link that leads outside), with the plain detail `This file is outside the workspace folder, so it can't be read here`. An in-root file is served byte for byte.
 - `F14.workspace-roots`: saving a workspace grants no file access. Moving the configured root changes which fixture can be downloaded.
 - `F14.protected-paths`: configured server state is excluded from downloads even inside the serving root.
 - `F14.mkdir`: `create_directory` creates missing parents, is idempotent and keeps existing contents, the new directory is listed by `search_subdirs`, and a path that is or runs through a file is 400.
@@ -304,10 +304,10 @@ Preconditions:
   control-agent-server api GET /api/file/download --query path="$IN/inside-link" --expect 200 --raw-out "$OUT/received.txt"
   cmp "$IN/note.txt" "$OUT/received.txt"
   for P in "$OUT/note.txt" "$OUT/missing.txt" "$IN/outside-link"; do
-    control-agent-server api GET /api/file/download --query path="$P" --expect 403 --check detail eq 'Path is outside the workspace'
+    control-agent-server api GET /api/file/download --query path="$P" --expect 403 --check detail eq "This file is outside the workspace folder, so it can't be read here"
   done
   control-agent-server api GET /api/file/download --query path="$AGENT_SERVER_VERIFY_RUN/private/config.json" --expect 403 \
-    --check detail eq 'Path is outside the workspace' --save F14.workspace-guard/private-link
+    --check detail eq "This file is outside the workspace folder, so it can't be read here" --save F14.workspace-guard/private-link
   rm -rf "$OUT"
   ```
 - **Workspace roots (`F14.workspace-roots`).** Use the same registered
@@ -731,7 +731,8 @@ Preconditions:
   spool, so the limit hits the handler's write, not the multipart parser.
 - The launcher sets `workspace_root` to the run directory (the default
   project, `fixtures/` and `worktrees/` are inside it) for downloads,
-  workspace previews and conversation starts (`F04.workspace-root`). Working in a directory or saving it as a workspace
+  workspace previews. Conversations may start anywhere; one outside the
+  root runs, but its files are not served (`F16.root-guard`). Working in a directory or saving it as a workspace
   grants no file access. Upload and `create_directory` accept absolute paths.
 - Outside paths are 403 before the handler looks at the disk, so a missing
   file outside a root is 403, not 404; inside a root the 404 and 400 apply.

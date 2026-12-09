@@ -40,7 +40,6 @@ from openhands.agent_server.experimental_features import (
     experimental_feature_tools,
     host_experimental_features,
 )
-from openhands.agent_server.file_access import FileAccessPolicy
 from openhands.agent_server.launch import (
     is_codex_source,
     launch_source,
@@ -621,9 +620,6 @@ class ConversationService:
     lease_ttl_seconds: float = DEFAULT_LEASE_TTL_SECONDS
     conversation_idle_ttl_seconds: float | None = None
     conversation_worktree_root: Path = field(default=Path("workspace/worktrees"))
-    # Where new conversations may start. ``None`` places no limit: a service
-    # built without a server config (tests, embedding) keeps the SDK behaviour.
-    workspace_policy: Callable[[], FileAccessPolicy] | None = None
     acp_skill_sourcing: ACPSkillSourcing = "native"
     enable_browser: bool = True
     registered_marketplaces: list[MarketplaceRegistration] = field(default_factory=list)
@@ -1689,18 +1685,6 @@ class ConversationService:
         gateway_run: bool = False,
         project_role: ProjectRole | None = None,
     ) -> tuple[ConversationInfo, bool]:
-        # A new conversation must start inside the workspace root. One with a
-        # parent must share the parent's workspace (checked below), as forks
-        # and children copy theirs, so only top-level starts are checked.
-        if (
-            request.parent_conversation_id is None
-            and self.workspace_policy is not None
-            and isinstance(request.workspace, LocalWorkspace)
-        ):
-            await asyncio.to_thread(
-                self.workspace_policy().check_working_dir,
-                request.workspace.working_dir,
-            )
         # The link is immutable after creation, so cycles beyond self-parent are
         # impossible; allowing reparenting would require a real ancestor walk.
         if request.parent_conversation_id is not None:
@@ -2764,7 +2748,6 @@ class ConversationService:
             enable_browser=config.enable_browser,
             registered_marketplaces=config.registered_marketplaces,
             reconcile_projects_on_start=True,
-            workspace_policy=lambda: FileAccessPolicy.from_config(config, stores),
         )
 
     async def _start_event_service(

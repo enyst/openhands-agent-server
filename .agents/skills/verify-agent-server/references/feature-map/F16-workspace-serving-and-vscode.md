@@ -37,7 +37,7 @@ Routes: `GET /api/conversations/{conversation_id}/workspace`,
 - `F16.live-content`: a file changed on disk is served fresh at once, with a new `ETag` (no server-side cache).
 - `F16.traversal-rejected`: encoded `..` segments and absolute paths (`//etc/hostname`, `%2Fetc%2Fhostname`) answer 400 `Path is outside the workspace`; a `..` that stays inside is served.
 - `F16.symlink-escape`: a symlinked file or directory that resolves outside the workspace is 400; a symlink to a file inside it is served.
-- `F16.root-guard`: a new conversation cannot start outside the workspace root (400). Once the root is moved to its directory it starts and its preview is served; with the original root restored the stored conversation stays, but its preview returns 403.
+- `F16.root-guard`: a conversation starts outside the serving root. Its preview returns 403 with the detail `This conversation runs outside the workspace folder, so its files can't be shown here` until its directory is configured, and 403 again when the original root is restored.
 - `F16.unknown-conversation`: an unknown conversation id is 404 `Conversation not found: <id>` on both routes, a non-UUID id is 422, and the dashless hex form of a real id works.
 - `F16.workspace-dir-missing`: a conversation whose workspace directory was removed answers 404 `Workspace directory does not exist`, and serves again once the directory is back.
 - `F16.deleted-conversation`: after `DELETE /api/conversations/{id}` its workspace is no longer served (404 `Conversation not found`), although the files stay on disk.
@@ -239,24 +239,27 @@ Preconditions:
   ```
   Both escaping links are 400 (the path is resolved before the check); the
   link to `data.json` is served.
-- **Workspace outside the serving root (`F16.root-guard`).** A directory
-  beside the run, first refused, then made the root, then left outside again.
+- **Workspace outside the serving root (`F16.root-guard`).** Use the same
+  conversation throughout, in a directory beside the run, changing only the
+  operator's serving root.
   ```sh
   XR="$AGENT_SERVER_VERIFY_RUN-qa-f16-outside"
   mkdir -p "$XR"
   printf '<h1>qa-f16 preview</h1>\n' > "$XR/index.html"
-  control-agent-server api POST /api/conversations --expect 400 \
-    --json "{\"agent\": {\"kind\": \"Agent\", \"llm\": {\"model\": \"placeholder\"}, \"tools\": []}, \"workspace\": {\"kind\": \"LocalWorkspace\", \"working_dir\": \"$XR\"}}" \
-    --check detail contains 'must be inside the workspace root' --save F16.root-guard/outside
-  control-agent-server restart --config-json "{\"workspace_root\": \"$XR\"}"
   XCID=$(control-agent-server conversation start --placeholder-agent --no-run --tools none --no-autotitle --workspace "$XR" --print-id)
+  control-agent-server api GET "/api/conversations/$XCID/workspace/index.html" --expect 403 \
+    --check detail eq "This conversation runs outside the workspace folder, so its files can't be shown here" --save F16.root-guard/outside
+  control-agent-server api GET "/api/conversations/$XCID/workspace" --expect 403 --check detail eq "This conversation runs outside the workspace folder, so its files can't be shown here"
+  control-agent-server restart --config-json "{\"workspace_root\": \"$XR\"}"
   control-agent-server api GET "/api/conversations/$XCID/workspace" --expect 200 --check . contains 'qa-f16 preview' --save F16.root-guard/inside
   control-agent-server restart --config-json "{\"workspace_root\": \"$AGENT_SERVER_VERIFY_RUN\"}"
-  control-agent-server api GET "/api/conversations/$XCID/workspace/index.html" --expect 403 \
-    --check detail eq 'Path is outside the workspace' --save F16.root-guard/restored
+  control-agent-server api GET "/api/conversations/$XCID/workspace/index.html" --expect 403 --save F16.root-guard/restored
   control-agent-server api DELETE "/api/conversations/$XCID" --expect 200
   rm -rf "$XR"
   ```
+  The conversation starts outside the root and runs; its preview is 403 with
+  a plain-words detail, served once its directory is the root, and 403 again
+  when the original root is restored.
 - **Unknown and malformed ids (`F16.unknown-conversation`).** A random UUID, a
   non-UUID, and the dashless form of `CID`.
   ```sh

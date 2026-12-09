@@ -319,11 +319,10 @@ class Config(BaseModel):
     workspace_root: Path = Field(
         default=Path("workspace"),
         description=(
-            "The workspace root. New conversations must start inside it (400 "
-            "otherwise), and file downloads and workspace previews only serve "
-            "files inside it (403 otherwise). Keep workspace_path and "
-            "conversation_worktree_root inside it. A filesystem root disables "
-            "serving and conversation starts."
+            "Directory served by file downloads and workspace previews (403 "
+            "outside it). Keep workspace_path and conversation_worktree_root "
+            "inside it. A conversation may run elsewhere, but its files are "
+            "not served. A filesystem root disables serving."
         ),
     )
     conversation_worktree_root: Path = Field(

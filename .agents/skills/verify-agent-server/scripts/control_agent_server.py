@@ -234,7 +234,19 @@ class Run:
         return self.private / "server.log"
 
     def save(self) -> None:
-        (self.dir / "run.json").write_text(json.dumps(self.data, indent=2) + "\n")
+        # run.json keeps literal --env and --config-json values. The run
+        # directory is the server's workspace root, so the file lives behind
+        # the private/ link (outside the root) and run.json links to it.
+        text = json.dumps(self.data, indent=2) + "\n"
+        link = self.dir / "run.json"
+        private = self.private
+        if not private.is_symlink():
+            link.write_text(text)
+            return
+        (private / "run.json").write_text(text)
+        if not link.is_symlink():
+            link.unlink(missing_ok=True)
+            link.symlink_to(Path("private") / "run.json")
 
     def register_secrets(self) -> None:
         REDACT.add(self.session_key, "session-api-key")
@@ -952,10 +964,20 @@ def cmd_stop(args: argparse.Namespace) -> dict[str, Any]:
     if run.data.get("tmux_dir"):
         shutil.rmtree(run.data["tmux_dir"], ignore_errors=True)
     if args.purge_private:
+        # The run is stopped: keep run.json readable once private/ is gone.
+        run_json = run.dir / "run.json"
+        if run_json.is_symlink():
+            text = run_json.read_text()
+            run_json.unlink()
+            run_json.write_text(text)
         for sub in ("private", "home", "server", "tmux", "worktrees", "fixtures"):
             target = run.dir / sub
             if target.is_symlink():
-                shutil.rmtree(target.resolve(), ignore_errors=True)
+                # Only the harness's own private/ link is followed; any other
+                # link is removed without touching what it points to.
+                resolved = target.resolve()
+                if sub == "private" and resolved.parent == private_home().resolve():
+                    shutil.rmtree(resolved, ignore_errors=True)
                 target.unlink()
             else:
                 shutil.rmtree(target, ignore_errors=True)

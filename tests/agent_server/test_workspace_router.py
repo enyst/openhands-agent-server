@@ -13,6 +13,7 @@ from openhands.agent_server.config import Config
 from openhands.agent_server.conversation_service import ConversationService
 from openhands.agent_server.dependencies import get_conversation_service
 from openhands.agent_server.event_service import EventService
+from openhands.agent_server.file_access import CONVERSATION_OUTSIDE_WORKSPACE
 from openhands.agent_server.persistence import ServerStores
 from openhands.agent_server.server_context import get_server_context
 from openhands.agent_server.workspace_router import (
@@ -312,3 +313,21 @@ def test_workspace_symlink_outside_serving_root_is_refused(
 
     response = client.get(f"/api/conversations/{cid}/workspace/alias.txt")
     assert response.status_code in (400, 403)
+
+
+def test_a_conversation_outside_the_root_gets_a_plain_refusal(
+    client_factory, tmp_path_factory
+):
+    """Conversations may run anywhere; their files are refused in plain words."""
+    outside = tmp_path_factory.mktemp("outside")
+    (outside / "index.html").write_text("<p>private</p>")
+    cid = uuid4()
+    client = client_factory(conversation_id=cid, workspace_dir=outside)
+
+    for url in (
+        f"/api/conversations/{cid}/workspace",
+        f"/api/conversations/{cid}/workspace/index.html",
+    ):
+        resp = client.get(url)
+        assert resp.status_code == 403
+        assert resp.json()["detail"] == CONVERSATION_OUTSIDE_WORKSPACE
