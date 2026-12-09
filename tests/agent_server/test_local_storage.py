@@ -41,12 +41,15 @@ def worktrees(repo: Path) -> list[str]:
 
 @pytest.fixture
 def client(tmp_path, monkeypatch) -> Iterator[TestClient]:
-    """A local-mode server configured by environment, as the CLI does."""
+    """A local-mode server configured by environment, as the CLI does.
+
+    It runs in ``tmp_path`` with the default layout: the root ``workspace/``
+    holds the worktrees in ``workspace/worktrees``.
+    """
+    monkeypatch.chdir(tmp_path)
     for name, value in {
         "OH_CONVERSATION_RUNTIME": "local",
         "OH_CONVERSATIONS_PATH": str(tmp_path / "conversations"),
-        "OH_CONVERSATION_WORKTREE_ROOT": str(tmp_path / "worktrees"),
-        "OH_WORKSPACE_ROOT": str(tmp_path),
         "OH_PERSISTENCE_DIR": str(tmp_path / "persistence"),
         "OH_SECRET_KEY": "key",
     }.items():
@@ -86,7 +89,7 @@ def test_delete_removes_the_worktree_and_keeps_the_branch(client, tmp_path):
     delete(client, conversation_id)
 
     assert not worktree.exists()
-    assert not (tmp_path / "worktrees" / str(conversation_id)).exists()
+    assert not (tmp_path / "workspace" / "worktrees" / str(conversation_id)).exists()
     assert worktrees(repo) == [str(repo.resolve())]
     branch = f"openhands/{conversation_id}"
     assert git(repo, "log", "-1", "--format=%s", branch) == "agent work"
@@ -124,7 +127,7 @@ def test_delete_succeeds_when_the_source_repository_is_gone(client, tmp_path):
 def test_a_link_in_place_of_the_worktree_dir_is_not_followed(client, tmp_path):
     repo = make_repo(tmp_path / "repo")
     conversation_id, _ = start(client, repo)
-    conversation_dir = tmp_path / "worktrees" / str(conversation_id)
+    conversation_dir = tmp_path / "workspace" / "worktrees" / str(conversation_id)
     subprocess.run(["rm", "-rf", str(conversation_dir)], check=True)
     precious = tmp_path / "precious"
     make_repo(precious / "checkout")
@@ -194,7 +197,11 @@ def test_a_fork_keeps_the_shared_worktree_until_it_is_deleted(client, tmp_path):
 def test_a_worktree_conversation_is_served_from_inside_the_root(client, tmp_path):
     repo = make_repo(tmp_path / "repo")
     conversation_id, worktree = start(client, repo)
-    assert worktree.is_relative_to(tmp_path / "worktrees")
+    # The default root is relative; git must not resolve it inside the repo.
+    assert (
+        worktree == tmp_path / "workspace" / "worktrees" / str(conversation_id) / "repo"
+    )
+    assert not (repo / "workspace").exists()
     (worktree / "page.html").write_text("<p>hi</p>")
 
     response = client.get(f"/api/conversations/{conversation_id}/workspace/page.html")
@@ -211,27 +218,3 @@ def test_the_default_layout_keeps_worktrees_inside_the_root():
     assert config.conversation_worktree_root.resolve().is_relative_to(
         config.workspace_root.resolve()
     )
-
-
-def test_a_relative_worktree_root_lands_beside_the_project(tmp_path, monkeypatch):
-    """The default ``workspace/worktrees`` is relative to the server, not to
-    the repository git runs in."""
-    monkeypatch.chdir(tmp_path)
-    for name, value in {
-        "OH_CONVERSATION_RUNTIME": "local",
-        "OH_CONVERSATIONS_PATH": str(tmp_path / "conversations"),
-        "OH_PERSISTENCE_DIR": str(tmp_path / "persistence"),
-        "OH_SECRET_KEY": "key",
-    }.items():
-        monkeypatch.setenv(name, value)
-    repo = make_repo(tmp_path / "workspace" / "project" / "repo")
-    with TestClient(create_app()) as client:
-        conversation_id, worktree = start(client, repo)
-        (tmp_path / worktree / "page.html").write_text("<p>wt</p>")
-        page = client.get(f"/api/conversations/{conversation_id}/workspace/page.html")
-
-    expected = tmp_path / "workspace" / "worktrees" / str(conversation_id) / "repo"
-    assert worktree == expected
-    assert str(expected) in worktrees(repo)
-    assert not (repo / "workspace").exists()
-    assert page.status_code == 200, page.text
