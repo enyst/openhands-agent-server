@@ -32,6 +32,7 @@ def layout(tmp_path, monkeypatch):
     config = Config(
         session_api_keys=[],
         workspace_path=workspace,
+        workspace_root=workspace,
         conversation_worktree_root=outside,
         conversations_path=tmp_path / "state" / "conversations",
         bash_events_dir=tmp_path / "state" / "bash_events",
@@ -206,8 +207,7 @@ def test_open_file_rechecks_the_opened_file(layout, monkeypatch):
         policy.open_file(outside)
 
 
-@pytest.mark.parametrize("root_field", ["workspace_root", "workspace_path"])
-def test_filesystem_root_does_not_authorize_serving(layout, root_field):
-    config = layout.config.model_copy(update={root_field: Path("/")})
+def test_filesystem_root_does_not_authorize_serving(layout):
+    config = layout.config.model_copy(update={"workspace_root": Path("/")})
     client = TestClient(create_app(config), raise_server_exceptions=False)
     assert _download(client, layout.workspace / "hello.txt").status_code == 403

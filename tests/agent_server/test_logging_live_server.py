@@ -34,6 +34,7 @@ def test_cyclic_failure_keeps_server_responsive(tmp_path: Path, probe: str):
                 "session_api_keys": [],
                 "conversations_path": str(tmp_path / "conversations"),
                 "workspace_path": str(tmp_path / "workspace"),
+                "workspace_root": str(tmp_path / "workspace"),
                 "bash_events_dir": str(tmp_path / "bash"),
             }
         )

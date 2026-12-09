@@ -561,7 +561,7 @@ def test_prepare_for_sandbox_pause_drains_conversations(server_env):
     )
     payload = {
         "agent": agent.model_dump(mode="json", context={"expose_secrets": True}),
-        "workspace": {"working_dir": "/tmp/workspace/project"},
+        "workspace": {"working_dir": str(server_env["workspace_path"])},
     }
     with httpx.Client(base_url=server_env["host"]) as client:
         start = client.post("/api/conversations", json=payload, timeout=10.0)
@@ -579,9 +579,7 @@ def test_prepare_for_sandbox_pause_drains_conversations(server_env):
     assert conversation_id in server_env["conversation_service"]._conversation_records
 
 
-def _start_idle_conversation(
-    client: httpx.Client, working_dir: str | Path = "/tmp/workspace/project"
-) -> str:
+def _start_idle_conversation(client: httpx.Client, working_dir: str | Path) -> str:
     agent = Agent(llm=LLM(model="gpt-4o-mini", api_key=SecretStr("test")), tools=[])
     payload = {
         "agent": agent.model_dump(mode="json", context={"expose_secrets": True}),
@@ -595,7 +593,7 @@ def _start_idle_conversation(
 def test_add_mcp_server_that_fails_to_start_is_invalid(server_env):
     """A server that exits at once is refused with 400 and not added (#6926)."""
     with httpx.Client(base_url=server_env["host"]) as client:
-        conversation_id = _start_idle_conversation(client)
+        conversation_id = _start_idle_conversation(client, server_env["workspace_path"])
         # A message readies the agent, so the add starts the server.
         message = client.post(
             f"/api/conversations/{conversation_id}/events",
@@ -635,7 +633,7 @@ def test_delete_closes_open_conversation_sockets(server_env, socket_kind):
     """Deleting a conversation closes the sockets attached to it (#5635)."""
     ws_host = server_env["host"].replace("http://", "ws://")
     with httpx.Client(base_url=server_env["host"]) as client:
-        conversation_id = _start_idle_conversation(client)
+        conversation_id = _start_idle_conversation(client, server_env["workspace_path"])
         with connect(f"{ws_host}/sockets/{socket_kind}/{conversation_id}") as ws:
             ws.recv(timeout=10)  # subscribed: snapshot (events) or sync (session)
 
@@ -657,7 +655,7 @@ def test_sandbox_pause_leaves_open_sockets_attached(server_env, socket_kind):
     ws_host = server_env["host"].replace("http://", "ws://")
     service = server_env["conversation_service"]
     with httpx.Client(base_url=server_env["host"]) as client:
-        conversation_id = _start_idle_conversation(client)
+        conversation_id = _start_idle_conversation(client, server_env["workspace_path"])
         with connect(f"{ws_host}/sockets/{socket_kind}/{conversation_id}") as before:
             before.recv(timeout=10)
 
@@ -753,7 +751,7 @@ def patched_llm(monkeypatch: pytest.MonkeyPatch) -> list[list[Message]]:
     return calls
 
 
-def test_conversation_outside_serving_root_can_fork_and_launch_children(
+def test_conversation_outside_the_root_is_refused_and_inside_forks_and_serves(
     authenticated_server_env, patched_llm, tmp_path
 ):
     work = tmp_path / "private-project"
@@ -764,23 +762,24 @@ def test_conversation_outside_serving_root_can_fork_and_launch_children(
         base_url=authenticated_server_env["host"],
         headers={"X-Session-API-Key": authenticated_server_env["api_key"]},
     ) as client:
-        parent_id = _start_idle_conversation(client, work)
-        parent = f"/api/conversations/{parent_id}"
-        fork = client.post(f"{parent}/fork", json={})
-        assert fork.status_code == 201, fork.text
-        assert fork.json()["workspace"]["working_dir"] == str(work)
-
-        child = client.post(
-            f"{parent}/children", json={"task": "Reply with ok.", "isolation": "shared"}
+        agent = Agent(llm=LLM(model="gpt-4o-mini", api_key=SecretStr("t")), tools=[])
+        outside = client.post(
+            "/api/conversations",
+            json={
+                "agent": agent.model_dump(mode="json"),
+                "workspace": {"working_dir": str(work)},
+            },
         )
-        assert child.status_code == 201, child.text
-        assert child.json()["workspace"] == str(work)
+        assert outside.status_code == 400, outside.text
+        assert "must be inside the workspace root" in outside.json()["detail"]
 
         served = authenticated_server_env["workspace_path"] / "public.txt"
         served.write_text("shared notes")
         allowed = client.get("/api/file/download", params={"path": str(served)})
         assert allowed.status_code == 200
         assert allowed.text == "shared notes"
+        denied = client.get("/api/file/download", params={"path": str(notes)})
+        assert denied.status_code == 403
 
         public_id = _start_idle_conversation(client, served.parent)
         public = f"/api/conversations/{public_id}"
@@ -788,21 +787,22 @@ def test_conversation_outside_serving_root_can_fork_and_launch_children(
         assert preview.status_code == 200
         assert preview.text == "shared notes"
 
-        for prefix in ("/api", parent):
-            download = client.get(
-                f"{prefix}/file/download", params={"path": str(notes)}
-            )
-            assert download.status_code == 403
-        assert client.get(f"{parent}/workspace/notes.txt").status_code == 403
+        fork = client.post(f"{public}/fork", json={})
+        assert fork.status_code == 201, fork.text
+        assert fork.json()["workspace"]["working_dir"] == str(served.parent)
+        child = client.post(
+            f"{public}/children", json={"task": "Reply with ok.", "isolation": "shared"}
+        )
+        assert child.status_code == 201, child.text
+        assert child.json()["workspace"] == str(served.parent)
 
-        for conversation, directory in ((parent, work), (public, served.parent)):
-            for prefix in ("/api", conversation):
-                for archive_format in ("git-delta", "tar.gz"):
-                    archive = client.get(
-                        f"{prefix}/file/archive",
-                        params={"path": str(directory), "format": archive_format},
-                    )
-                    assert archive.status_code == 403, archive.text
+        for prefix in ("/api", public):
+            for archive_format in ("git-delta", "tar.gz"):
+                archive = client.get(
+                    f"{prefix}/file/archive",
+                    params={"path": str(served.parent), "format": archive_format},
+                )
+                assert archive.status_code == 403, archive.text
 
 
 def test_child_launch_in_fresh_workspace_preserves_unborn_repository(
@@ -878,7 +878,7 @@ def test_remote_conversation_websocket_first_message_auth(
     )
     workspace = RemoteWorkspace(
         host=authenticated_server_env["host"],
-        working_dir="/tmp/workspace/project",
+        working_dir=str(authenticated_server_env["workspace_path"]),
         api_key=authenticated_server_env["api_key"],
     )
 
@@ -981,7 +981,7 @@ def test_preloaded_custom_tool_resolves_in_live_server(
                 "agent": agent.model_dump(
                     mode="json", context={"expose_secrets": True}
                 ),
-                "workspace": {"working_dir": "/tmp/workspace/project"},
+                "workspace": {"working_dir": str(env["workspace_path"])},
                 "initial_message": {
                     "role": "user",
                     "content": [{"type": "text", "text": "Initialize tools."}],
@@ -1238,7 +1238,7 @@ def test_websocket_attach_wait_does_not_block_ready_endpoint(server_env):
     llm = LLM(model="gpt-4o-mini", api_key=SecretStr("test"))
     agent = Agent(llm=llm, tools=[])
     workspace = RemoteWorkspace(
-        host=server_env["host"], working_dir="/tmp/workspace/project"
+        host=server_env["host"], working_dir=str(server_env["workspace_path"])
     )
     conv: RemoteConversation = Conversation(agent=agent, workspace=workspace)
     conversation_id = conv.id
@@ -1287,7 +1287,7 @@ def test_websocket_attach_wait_does_not_block_ready_endpoint(server_env):
 
     def attach_conversation() -> None:
         attach_workspace = RemoteWorkspace(
-            host=server_env["host"], working_dir="/tmp/workspace/project"
+            host=server_env["host"], working_dir=str(server_env["workspace_path"])
         )
         try:
             attach_result["conversation"] = Conversation(
@@ -1373,7 +1373,7 @@ def test_remote_conversation_over_real_server(server_env, patched_llm):
 
     # Create conversation via factory pointing at the live server
     workspace = RemoteWorkspace(
-        host=server_env["host"], working_dir="/tmp/workspace/project"
+        host=server_env["host"], working_dir=str(server_env["workspace_path"])
     )
     conv: RemoteConversation = Conversation(
         agent=agent, workspace=workspace
@@ -2492,7 +2492,7 @@ def test_conversation_stats_with_live_server(
 
     # Create conversation via factory pointing at the live server
     workspace = RemoteWorkspace(
-        host=server_env["host"], working_dir="/tmp/workspace/project"
+        host=server_env["host"], working_dir=str(server_env["workspace_path"])
     )
     conv: RemoteConversation = Conversation(agent=agent, workspace=workspace)
 
@@ -2577,7 +2577,7 @@ def test_long_conversation_full_state_fits_session_frame(server_env):
     """Per-call metrics over 4 MiB must not break reconnects (#6741)."""
     ws_host = server_env["host"].replace("http://", "ws://")
     with httpx.Client(base_url=server_env["host"]) as client:
-        conversation_id = _start_idle_conversation(client)
+        conversation_id = _start_idle_conversation(client, server_env["workspace_path"])
         event_service = server_env["conversation_service"]._event_services[
             UUID(conversation_id)
         ]
@@ -2629,7 +2629,7 @@ def test_ask_agent_usage_is_in_conversation_info_at_once(server_env, patched_llm
     """
     agent = Agent(llm=LLM(model="gpt-4o-mini", api_key=SecretStr("test")), tools=[])
     workspace = RemoteWorkspace(
-        host=server_env["host"], working_dir="/tmp/workspace/project"
+        host=server_env["host"], working_dir=str(server_env["workspace_path"])
     )
     conv: RemoteConversation = Conversation(agent=agent, workspace=workspace)
     try:
@@ -2731,7 +2731,7 @@ def test_events_not_lost_during_client_disconnection(
     agent = Agent(llm=llm, tools=[])
 
     workspace = RemoteWorkspace(
-        host=server_env["host"], working_dir="/tmp/workspace/project"
+        host=server_env["host"], working_dir=str(server_env["workspace_path"])
     )
     conv: RemoteConversation = Conversation(agent=agent, workspace=workspace)
 
@@ -2894,7 +2894,7 @@ def test_post_run_reconcile_needed_under_ws_callback_lag(
     llm = LLM(model="gpt-4o-mini", api_key=SecretStr("test"))
     agent = Agent(llm=llm, tools=[])
     workspace = RemoteWorkspace(
-        host=server_env["host"], working_dir="/tmp/workspace/project"
+        host=server_env["host"], working_dir=str(server_env["workspace_path"])
     )
 
     conv: RemoteConversation = Conversation(agent=agent, workspace=workspace)
@@ -3082,7 +3082,7 @@ def test_security_risk_field_with_live_server(
     )
 
     workspace = RemoteWorkspace(
-        host=server_env["host"], working_dir="/tmp/workspace/project"
+        host=server_env["host"], working_dir=str(server_env["workspace_path"])
     )
     conv: RemoteConversation = Conversation(agent=agent, workspace=workspace)
 
@@ -3244,7 +3244,7 @@ def test_hook_config_sent_to_server(
 
     # Create conversation via factory with hook_config
     workspace = RemoteWorkspace(
-        host=server_env["host"], working_dir="/tmp/workspace/project"
+        host=server_env["host"], working_dir=str(server_env["workspace_path"])
     )
     conv: RemoteConversation = Conversation(
         agent=agent,
@@ -3366,7 +3366,7 @@ def test_subagent_definitions_forwarded_to_server(server_env, patched_llm):
     # POST directly to the server with the serialized definitions
     payload = {
         "agent": agent.model_dump(mode="json", context={"expose_secrets": True}),
-        "workspace": {"working_dir": "/tmp/workspace/project"},
+        "workspace": {"working_dir": str(server_env["workspace_path"])},
         "agent_definitions": all_defs,
     }
     with httpx.Client(base_url=server_env["host"]) as client:
@@ -3465,7 +3465,7 @@ def test_agent_final_response_endpoint(server_env, monkeypatch: pytest.MonkeyPat
     llm = LLM(model="gpt-4o-mini", api_key=SecretStr("test"))
     agent = Agent(llm=llm, tools=[])
     workspace = RemoteWorkspace(
-        host=server_env["host"], working_dir="/tmp/workspace/project"
+        host=server_env["host"], working_dir=str(server_env["workspace_path"])
     )
     conv: RemoteConversation = Conversation(agent=agent, workspace=workspace)
     conversation_id = conv.id
@@ -3612,7 +3612,7 @@ def test_remote_state_exposes_invoked_skills(
     agent = Agent(llm=llm, tools=[], agent_context=AgentContext(skills=[skill]))
 
     workspace = RemoteWorkspace(
-        host=server_env["host"], working_dir="/tmp/workspace/project"
+        host=server_env["host"], working_dir=str(server_env["workspace_path"])
     )
     conv: RemoteConversation = Conversation(agent=agent, workspace=workspace)
 
@@ -4016,7 +4016,7 @@ def test_interrupt_endpoint_cancels_running_conversation(
                     "llm": {"model": "gpt-4o-mini", "api_key": "test"},
                     "tools": [],
                 },
-                "workspace": {"working_dir": "/tmp/workspace/project"},
+                "workspace": {"working_dir": str(server_env["workspace_path"])},
             },
         )
         assert create_resp.status_code == 201, create_resp.text
@@ -4282,7 +4282,7 @@ def test_max_budget_per_run_set_updated_and_cleared_over_live_server(
 
     agent = Agent(llm=LLM(model="gpt-4o-mini", api_key=SecretStr("test")), tools=[])
     workspace = RemoteWorkspace(
-        host=server_env["host"], working_dir="/tmp/workspace/project"
+        host=server_env["host"], working_dir=str(server_env["workspace_path"])
     )
     conv: RemoteConversation = Conversation(
         agent=agent,

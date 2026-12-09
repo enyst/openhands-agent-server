@@ -790,6 +790,7 @@ def test_deferred_init_trajectory_downloads_follow_init_conversations_path(tmp_p
             deferred_init=True,
             conversations_path=boot_conversations,
             bash_events_dir=tmp_path / "boot-bash-events",
+            workspace_root=tmp_path / "workspace",
         )
     )
     headers = {"X-Session-API-Key": "init-key"}

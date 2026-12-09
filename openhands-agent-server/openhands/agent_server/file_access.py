@@ -1,8 +1,9 @@
-"""Authorize file downloads and previews under one configured directory.
+"""Authorize file downloads, previews and new conversations under one root.
 
-The serving root defaults to the server's project directory. Conversation
-and saved workspace paths do not grant read access. Protected paths remain
-private even when they are inside the configured root.
+The workspace root (``workspace_root``, default ``workspace``) holds the
+default project and the conversation worktrees. Files are served only from
+inside it, and a new conversation must start inside it. Protected paths stay
+private even when they are inside the root.
 """
 
 from __future__ import annotations
@@ -34,6 +35,10 @@ logger = get_logger(__name__)
 
 OUTSIDE_WORKSPACE = "Path is outside the workspace"
 PROTECTED_PATH = "Path is not available for download"
+WORKING_DIR_OUTSIDE = (
+    "The conversation's working directory must be inside the workspace root"
+)
+WORKING_DIR_PROTECTED = "The conversation's working directory is a protected path"
 
 # System trees that expose process state (``/proc/self/environ``), kernel
 # knobs and devices. Never a workspace's content.
@@ -66,7 +71,7 @@ class FileAccessPolicy:
     @classmethod
     def from_config(cls, config: Config, stores: ServerStores) -> FileAccessPolicy:
         return cls(
-            root=_resolve(config.workspace_root or config.workspace_path),
+            root=_resolve(config.workspace_root),
             protected=protected_paths(config, stores),
         )
 
@@ -88,6 +93,28 @@ class FileAccessPolicy:
             raise Forbidden(OUTSIDE_WORKSPACE)
         if any(resolved.is_relative_to(p) for p in self.protected):
             raise Forbidden(PROTECTED_PATH)
+        return resolved
+
+    def check_working_dir(self, working_dir: str | Path) -> Path:
+        """``working_dir`` resolved, or 400 when a new conversation may not run there.
+
+        The agent reads and writes in its working directory and the workspace
+        route serves it, so it must be inside the root (the root itself
+        included) and not inside a protected path.
+        """
+        path = Path(working_dir)
+        if not path.is_absolute():
+            path = Path.cwd() / path
+        try:
+            resolved = path.resolve()
+        except (OSError, RuntimeError):
+            raise Invalid(WORKING_DIR_OUTSIDE)
+        if self.root == Path(self.root.anchor) or not resolved.is_relative_to(
+            self.root
+        ):
+            raise Invalid(f"{WORKING_DIR_OUTSIDE} ({self.root}): {resolved}")
+        if any(resolved.is_relative_to(p) for p in self.protected):
+            raise Invalid(f"{WORKING_DIR_PROTECTED}: {resolved}")
         return resolved
 
     def check_directory_tree(self, directory: Path) -> None:

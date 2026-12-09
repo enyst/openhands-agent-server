@@ -9,6 +9,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from openhands.agent_server.api import create_app
+from openhands.agent_server.config import Config
+from openhands.agent_server.file_access import FileAccessPolicy
 
 
 def git(repo: Path, *args: str) -> str:
@@ -45,6 +47,7 @@ def client(tmp_path, monkeypatch) -> Iterator[TestClient]:
         "OH_CONVERSATION_RUNTIME": "local",
         "OH_CONVERSATIONS_PATH": str(tmp_path / "conversations"),
         "OH_CONVERSATION_WORKTREE_ROOT": str(tmp_path / "worktrees"),
+        "OH_WORKSPACE_ROOT": str(tmp_path),
         "OH_PERSISTENCE_DIR": str(tmp_path / "persistence"),
         "OH_SECRET_KEY": "key",
     }.items():
@@ -187,3 +190,80 @@ def test_a_fork_keeps_the_shared_worktree_until_it_is_deleted(client, tmp_path):
     assert not worktree.exists()
     assert worktrees(repo) == [str(repo.resolve())]
     assert git(repo, "rev-parse", "--verify", f"openhands/{source}")
+
+
+def test_a_worktree_conversation_is_served_from_inside_the_root(client, tmp_path):
+    repo = make_repo(tmp_path / "repo")
+    conversation_id, worktree = start(client, repo)
+    assert worktree.is_relative_to(tmp_path / "worktrees")
+    (worktree / "page.html").write_text("<p>hi</p>")
+
+    response = client.get(f"/api/conversations/{conversation_id}/workspace/page.html")
+
+    assert response.status_code == 200, response.text
+    assert response.text == "<p>hi</p>"
+
+
+def test_a_new_conversation_outside_the_root_is_refused(client, tmp_path):
+    outside = tmp_path.parent / f"{tmp_path.name}-outside"
+    outside.mkdir()
+    for working_dir in (outside, tmp_path / "conversations", "/etc"):
+        response = client.post(
+            "/api/conversations",
+            json={
+                "agent": {"kind": "Agent", "llm": {"model": "test"}, "tools": []},
+                "workspace": {
+                    "kind": "LocalWorkspace",
+                    "working_dir": str(working_dir),
+                },
+            },
+        )
+        assert response.status_code == 400, (working_dir, response.text)
+    assert (
+        "workspace root"
+        in client.post(
+            "/api/conversations",
+            json={
+                "agent": {"kind": "Agent", "llm": {"model": "test"}, "tools": []},
+                "workspace": {"kind": "LocalWorkspace", "working_dir": str(outside)},
+            },
+        ).json()["detail"]
+    )
+
+
+def test_forks_and_children_are_not_checked_against_the_root(
+    client, tmp_path, monkeypatch
+):
+    repo = make_repo(tmp_path / "repo")
+    source, _ = start(client, repo, worktree=False)
+    # The root moves away from the source's folder. New conversations there
+    # are refused; its fork and child copy its folder and still start.
+    elsewhere = FileAccessPolicy(root=(tmp_path / "elsewhere").resolve(), protected=())
+    monkeypatch.setattr(
+        FileAccessPolicy, "from_config", classmethod(lambda cls, *_: elsewhere)
+    )
+    refused = client.post(
+        "/api/conversations",
+        json={
+            "agent": {"kind": "Agent", "llm": {"model": "test"}, "tools": []},
+            "workspace": {"kind": "LocalWorkspace", "working_dir": str(repo)},
+        },
+    )
+    assert refused.status_code == 400, refused.text
+    fork = client.post(f"/api/conversations/{source}/fork", json={})
+    assert fork.status_code == 201, fork.text
+    child = client.post(
+        f"/api/conversations/{source}/children",
+        json={"task": "hi", "isolation": "shared"},
+    )
+    assert child.status_code == 201, child.text
+
+
+def test_the_default_layout_keeps_worktrees_inside_the_root():
+    config = Config()
+    assert config.workspace_path.resolve().is_relative_to(
+        config.workspace_root.resolve()
+    )
+    assert config.conversation_worktree_root.resolve().is_relative_to(
+        config.workspace_root.resolve()
+    )

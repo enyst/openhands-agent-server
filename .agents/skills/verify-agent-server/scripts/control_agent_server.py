@@ -634,7 +634,11 @@ def write_server_config(run: Run, overrides: dict[str, Any]) -> None:
     config: dict[str, Any] = {
         "conversations_path": str(server / "workspace" / "conversations"),
         "workspace_path": str(server / "workspace" / "project"),
-        "workspace_root": str(run.fixtures / "served"),
+        # The one workspace root, like ``workspace/`` in the default layout:
+        # new conversations start and file routes serve only inside it. It
+        # holds the default project, fixtures/ and worktrees/; private/ links
+        # outside it.
+        "workspace_root": str(run.dir),
         "bash_events_dir": str(server / "workspace" / "bash_events"),
         "conversation_worktree_root": str(run.dir / "worktrees"),
         "vscode_port": int(run.data["vscode_port"]),
@@ -722,18 +726,21 @@ def new_run_dir(label: str | None) -> Path:
     suffix = secrets.token_hex(2)
     name = f"{stamp}-{suffix}" + (f"-{label}" if label else "")
     path = runs_home() / name
-    for sub in (
-        "private",
-        "evidence",
-        "fixtures",
-        "server",
-        "home",
-        "tmux",
-        "worktrees",
-    ):
+    for sub in ("evidence", "fixtures", "server", "home", "tmux", "worktrees"):
         (path / sub).mkdir(parents=True, exist_ok=True)
-    os.chmod(path / "private", 0o700)
+    # The run directory is the server's workspace root. Keys and config live
+    # outside it, behind the private/ link, so the server resolves them
+    # outside the root and never serves them.
+    private = private_home() / name
+    private.mkdir(parents=True, mode=0o700)
+    (path / "private").symlink_to(private, target_is_directory=True)
     return path
+
+
+def private_home() -> Path:
+    """Where runs keep keys and config: beside the runs, not inside one."""
+    home = runs_home()
+    return home.parent / f"{home.name}-private"
 
 
 def write_git_identity(home: Path) -> None:
@@ -946,7 +953,12 @@ def cmd_stop(args: argparse.Namespace) -> dict[str, Any]:
         shutil.rmtree(run.data["tmux_dir"], ignore_errors=True)
     if args.purge_private:
         for sub in ("private", "home", "server", "tmux", "worktrees", "fixtures"):
-            shutil.rmtree(run.dir / sub, ignore_errors=True)
+            target = run.dir / sub
+            if target.is_symlink():
+                shutil.rmtree(target.resolve(), ignore_errors=True)
+                target.unlink()
+            else:
+                shutil.rmtree(target, ignore_errors=True)
         result["purged"] = True
     result["evidence"] = str(run.evidence)
     result["evidence_files"] = sum(1 for p in run.evidence.rglob("*") if p.is_file())
@@ -6459,7 +6471,8 @@ waited for, within one bullet.""",
 
 Paths are relative to the run directory: home/ (HOME and
 home/.openhands = OH_PERSISTENCE_DIR), server/workspace/ (conversations,
-bash_events, default project), fixtures/, worktrees/. Output is redacted.""",
+bash_events, default project), fixtures/, worktrees/. The run directory is
+the server's workspace root; private/ links outside it. Output is redacted.""",
     )
     add_run_flag(st)
     st_sub = st.add_subparsers(dest="state_command", metavar="<ls|cat|grep>")

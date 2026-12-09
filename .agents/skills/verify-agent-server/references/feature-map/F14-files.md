@@ -3,7 +3,8 @@
 The file API uploads and downloads individual files, creates directories, lists
 the server user's home and subdirectories, and exports a conversation's redacted
 trajectory as a zip. Downloads must resolve inside the operator's configured
-`workspace_root`; the launcher uses `fixtures/served/`. Server state and home
+`workspace_root`; the launcher sets it to the run directory, whose `private/`
+links outside it. Server state and home
 credential paths stay protected even inside that root. Saving a workspace grants
 no read access. Scoped transfers also require a path inside the conversation's
 workspace. Global upload and directory creation accept absolute paths.
@@ -34,7 +35,7 @@ Routes: `GET /api/file/home`, `GET /api/file/search_subdirs`,
 - `F14.upload-size`: the SDK's `RemoteWorkspace.file_upload` and the TypeScript `RemoteWorkspace.fileUpload` report the uploaded `file_size`, as `LocalWorkspace.file_upload` does; the upload response carries it as `{"success": true, "file_size": N}`.
 - `F14.upload-atomic`: an overwrite that fails mid-write leaves the previous file intact; today the target is truncated before streaming and keeps a partial file.
 - `F14.download-errors`: downloading a missing file is 404 `File not found`, a directory 400 `Path is not a file`, a relative path 400.
-- `F14.workspace-guard`: downloads return 403 for paths outside the serving root. An in-root file is served byte for byte.
+- `F14.workspace-guard`: downloads return 403 for paths outside the serving root, including the run's `private/` (a link that leads outside). An in-root file is served byte for byte.
 - `F14.workspace-roots`: saving a workspace grants no file access. Moving the configured root changes which fixture can be downloaded.
 - `F14.protected-paths`: configured server state is excluded from downloads even inside the serving root.
 - `F14.mkdir`: `create_directory` creates missing parents, is idempotent and keeps existing contents, the new directory is listed by `search_subdirs`, and a path that is or runs through a file is 400.
@@ -294,7 +295,7 @@ Preconditions:
   directory on either side of the serving boundary.
   ```sh
   IN="$AGENT_SERVER_VERIFY_RUN/fixtures/served/qa-f14-guard"
-  OUT="$AGENT_SERVER_VERIFY_RUN/fixtures/served-sibling"
+  OUT="$AGENT_SERVER_VERIFY_RUN-served-sibling"
   mkdir -p "$IN" "$OUT"
   printf 'inside\n' > "$IN/note.txt"
   printf 'outside\n' > "$OUT/note.txt"
@@ -305,12 +306,15 @@ Preconditions:
   for P in "$OUT/note.txt" "$OUT/missing.txt" "$IN/outside-link"; do
     control-agent-server api GET /api/file/download --query path="$P" --expect 403 --check detail eq 'Path is outside the workspace'
   done
+  control-agent-server api GET /api/file/download --query path="$AGENT_SERVER_VERIFY_RUN/private/config.json" --expect 403 \
+    --check detail eq 'Path is outside the workspace' --save F14.workspace-guard/private-link
+  rm -rf "$OUT"
   ```
 - **Workspace roots (`F14.workspace-roots`).** Use the same registered
   workspace as the operator changes the serving root and restores it.
   ```sh
   CURRENT="$AGENT_SERVER_VERIFY_RUN/fixtures/served/qa-f14-current"
-  OTHER="$AGENT_SERVER_VERIFY_RUN/fixtures/qa-f14-other"
+  OTHER="$AGENT_SERVER_VERIFY_RUN-qa-f14-other"
   mkdir -p "$CURRENT" "$OTHER"
   printf 'current\n' > "$CURRENT/note.txt"
   printf 'other\n' > "$OTHER/note.txt"
@@ -321,9 +325,10 @@ Preconditions:
   control-agent-server restart --config-json "{\"workspace_root\": \"$OTHER\"}"
   control-agent-server api GET /api/file/download --query path="$OTHER/note.txt" --expect 200 --save F14.workspace-roots/moved
   control-agent-server api GET /api/file/download --query path="$CURRENT/note.txt" --expect 403
-  control-agent-server restart --config-json "{\"workspace_root\": \"$AGENT_SERVER_VERIFY_RUN/fixtures/served\"}"
+  control-agent-server restart --config-json "{\"workspace_root\": \"$AGENT_SERVER_VERIFY_RUN\"}"
   control-agent-server api GET /api/file/download --query path="$OTHER/note.txt" --expect 403 --save F14.workspace-roots/restored
   control-agent-server api DELETE /api/workspaces --query path="$OTHER" --expect 200
+  rm -rf "$OTHER"
   ```
 - **Protected paths (`F14.protected-paths`).** Point a fresh server's bash
   events directory at a synthetic fixture within its serving root.
@@ -724,8 +729,9 @@ Preconditions:
   Python ignores `SIGXFSZ`, so the write fails with `EFBIG` instead of
   killing the server. A body under 1 MB stays in Starlette's in-memory
   spool, so the limit hits the handler's write, not the multipart parser.
-- The launcher configures `fixtures/served/` for downloads and
-  workspace previews. Working in a directory or saving it as a workspace
+- The launcher sets `workspace_root` to the run directory (the default
+  project, `fixtures/` and `worktrees/` are inside it) for downloads,
+  workspace previews and conversation starts (`F04.workspace-root`). Working in a directory or saving it as a workspace
   grants no file access. Upload and `create_directory` accept absolute paths.
 - Outside paths are 403 before the handler looks at the disk, so a missing
   file outside a root is 403, not 404; inside a root the 404 and 400 apply.
@@ -734,7 +740,7 @@ Preconditions:
   (`.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`, `.docker`, `.netrc`,
   `.git-credentials`, `.config/gh`, `.config/gcloud`, `.openhands`) and
   `/proc`, `/sys`, `/dev`. The launcher's `private/` key files are not on it;
-  they are refused only because the root does not hold them. The filesystem
+  they are refused only because `private/` links outside the root. The filesystem
   root `/` disables file serving if configured as `workspace_root`.
 - Scoped path checks happen in a router dependency: relative and outside paths
   are 422 there, while the same relative path on a global route is 400.

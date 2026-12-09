@@ -2039,7 +2039,7 @@ Preconditions:
 ## Gotchas
 
 - File downloads use the operator's serving root
-  (`F14.workspace-guard`). The launcher uses `fixtures/served/`.
+  (`F14.workspace-guard`). The launcher uses the run directory.
 
 - `exec` reports the probe's stdout in `stdout_tail` and the full transcript
   under `evidence/<ID>/probe.json`; the SDK logs (and, without
