@@ -56,7 +56,6 @@ def server(tmp_path, monkeypatch) -> Iterator[TestClient]:
         secret_key=SecretStr("parity-key"),
         conversations_path=tmp_path / "conversations",
         workspace_path=tmp_path / "workspace",
-        workspace_root=tmp_path / "workspace",
     )
     (tmp_path / "workspace").mkdir()
     ServerStores.from_config(config).settings.save(

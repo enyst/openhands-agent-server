@@ -46,7 +46,6 @@ def server_env_for_repro(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         "session_api_keys": [],
         "conversations_path": str(conversations_path),
         "workspace_path": str(workspace_path),
-        "workspace_root": str(workspace_path),
     }
     cfg_file = tmp_path / "config.json"
     cfg_file.write_text(json.dumps(cfg))
@@ -82,7 +81,7 @@ def server_env_for_repro(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         time.sleep(0.1)
 
     try:
-        yield {"host": base_url, "workspace_path": str(workspace_path)}
+        yield {"host": base_url}
     finally:
         server.should_exit = True
         thread.join(timeout=2)
@@ -167,8 +166,7 @@ def test_event_loss_race_condition_with_ws_delay(
     llm = LLM(model="gpt-4o-mini", api_key=SecretStr("test"))
     agent = Agent(llm=llm, tools=[])
     workspace = RemoteWorkspace(
-        host=server_env_for_repro["host"],
-        working_dir=server_env_for_repro["workspace_path"],
+        host=server_env_for_repro["host"], working_dir="/tmp/workspace/project"
     )
     conv: RemoteConversation = Conversation(agent=agent, workspace=workspace)
 

@@ -791,7 +791,6 @@ class TestEndToEndOverLifespan:
             deferred_init=True,
             conversations_path=tmp_path / "convs",
             bash_events_dir=tmp_path / "bash",
-            workspace_root=workspace,
         )
         with TestClient(create_app(cfg)) as client:
             resp = client.post(
