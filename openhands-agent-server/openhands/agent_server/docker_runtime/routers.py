@@ -34,6 +34,7 @@ from openhands.agent_server.docker_runtime.registry import (
     RuntimeArchivedError,
 )
 from openhands.agent_server.event_router import require_feature_enabled
+from openhands.agent_server.file_access import disable_workspace_archive
 from openhands.agent_server.launch import (
     forward_to_runtime,
     launch_error,
@@ -98,9 +99,20 @@ async def _container(
         raise UpstreamFailed("Could not start conversation container") from exc
 
 
-def _upstream_path(request: Request, path: str) -> str:
+async def _checked_upstream_path(
+    request: Request, conversation_id: UUID, tail: str
+) -> str:
+    prefix = f"/api/conversations/{conversation_id}"
+    path = f"{prefix}/{tail}" if tail else prefix
     query = strip_auth_query("?" + request.url.query).lstrip("?")
-    return f"{path}?{query}" if query else path
+    upstream = f"{path}?{query}" if query else path
+    # Match the destination as HTTPX will send it, before starting a container.
+    if request.method in {"GET", "HEAD"} and (
+        httpx.URL(f"http://runtime{upstream}").path.rstrip("/")
+        == f"{prefix}/file/archive"
+    ):
+        await disable_workspace_archive()
+    return upstream
 
 
 async def _proxy_with_session(
@@ -128,7 +140,7 @@ async def _proxy_with_session(
         if path != prefix and not path.startswith(prefix + "/"):
             raise Invalid("Invalid conversation route")
         tail = path.removeprefix(prefix + "/")
-        file_read = tail in {"file/download", "file/archive"}
+        file_read = tail == "file/download"
         if file_read or tail == "workspace" or tail.startswith("workspace/"):
             root = await run_store(registry.container_serving_root, conversation_id)
             if root == "/":
@@ -518,11 +530,8 @@ async def proxy_conversation(
         await require_feature_enabled(
             registry.stores.settings, "ask_user", "Decision cards are turned off"
         )
+    upstream_path = await _checked_upstream_path(request, conversation_id, tail)
     container = await _container(registry, conversation_id)
-    upstream_path = _upstream_path(
-        request,
-        f"/api/conversations/{conversation_id}" + (f"/{tail}" if tail else ""),
-    )
     if tail == "secrets" and request.method == "POST":
         try:
             update = UpdateSecretsRequest.model_validate_json(await request.body())
@@ -573,15 +582,16 @@ async def proxy_workspace_file(
     conversation_registry: ConversationRegistry = Depends(get_conversation_registry),
 ) -> StreamingResponse:
     registry = get_registry(conversation_registry)
+    upstream_path = await _checked_upstream_path(
+        request, conversation_id, f"workspace/{file_path}"
+    )
     container = await _container(registry, conversation_id)
     return await _proxy_with_session(
         registry,
         conversation_id,
         container,
         request,
-        upstream_path=_upstream_path(
-            request, f"/api/conversations/{conversation_id}/workspace/{file_path}"
-        ),
+        upstream_path=upstream_path,
     )
 
 

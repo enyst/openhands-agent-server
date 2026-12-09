@@ -1,7 +1,6 @@
-"""The global file download and archive routes only read workspace files."""
+"""The global file download route only reads authorized workspace files."""
 
 import os
-import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -50,12 +49,6 @@ def layout(tmp_path, monkeypatch):
 
 def _download(client: TestClient, path: Path | str):
     return client.get("/api/file/download", params={"path": str(path)})
-
-
-def _archive(client: TestClient, path: Path | str):
-    return client.get(
-        "/api/file/archive", params={"path": str(path), "format": "tar.gz"}
-    )
 
 
 def test_download_inside_default_workspace(layout):
@@ -161,10 +154,6 @@ def test_protected_paths_inside_a_workspace_are_403(layout):
 
     # The rest of the root is readable.
     assert _download(client, layout.outside / "secret.txt").status_code == 200
-    # An archive of the root would pack the protected paths, so it is refused.
-    response = _archive(client, layout.tmp)
-    assert response.status_code == 403
-    assert response.json()["detail"] == PROTECTED_PATH
 
 
 def test_saved_workspace_is_not_a_root(layout):
@@ -191,72 +180,6 @@ def test_moved_root_is_served_and_the_old_one_is_not(layout):
     assert response.content == b"a"
     assert _download(client, layout.workspace / "hello.txt").status_code == 403
     assert _download(client, layout.outside / "secret.txt").status_code == 403
-
-
-def test_archive_inside_workspace(layout):
-    response = _archive(layout.client, layout.workspace)
-    assert response.status_code == 200
-    assert response.headers["content-type"] == "application/gzip"
-
-
-def test_archive_omits_headers_for_separate_git_directory(layout):
-    # A Git worktree can keep its repository metadata outside the served tree.
-    metadata = layout.outside / "repository.git"
-    subprocess.run(
-        [
-            "git",
-            "init",
-            "--quiet",
-            "--separate-git-dir",
-            str(metadata),
-            str(layout.workspace),
-        ],
-        check=True,
-    )
-    response = _archive(layout.client, layout.workspace)
-    assert response.status_code == 200
-    assert "x-archive-repo-root" not in response.headers
-    assert "x-archive-branch" not in response.headers
-
-
-def test_archive_reads_local_packed_branch(layout):
-    workspace = layout.workspace
-    subprocess.run(["git", "init", "-q", "-b", "fixture"], cwd=workspace, check=True)
-    subprocess.run(
-        [
-            "git",
-            "-c",
-            "user.name=Fixture",
-            "-c",
-            "user.email=fixture@example.invalid",
-            "commit",
-            "-q",
-            "--allow-empty",
-            "-m",
-            "fixture",
-        ],
-        cwd=workspace,
-        check=True,
-    )
-    head = (workspace / ".git/refs/heads/fixture").read_text().strip()
-    subprocess.run(["git", "pack-refs", "--all"], cwd=workspace, check=True)
-    response = _archive(layout.client, workspace)
-    assert response.status_code == 200
-    assert response.headers["x-archive-branch"] == "fixture"
-    assert response.headers["x-archive-head-commit"] == head
-
-
-def test_archive_outside_workspace_is_403(layout):
-    assert _archive(layout.client, layout.outside).status_code == 403
-    assert _archive(layout.client, f"{layout.workspace}/..").status_code == 403
-    # Missing outside paths are 403 too, not 404.
-    assert _archive(layout.client, layout.outside / "nope").status_code == 403
-
-
-def test_archive_symlinked_directory_escape_is_403(layout):
-    link = layout.workspace / "out"
-    link.symlink_to(layout.outside, target_is_directory=True)
-    assert _archive(layout.client, link).status_code == 403
 
 
 def test_open_file_refuses_a_final_symlink_swapped_in_after_the_check(
@@ -288,4 +211,3 @@ def test_filesystem_root_does_not_authorize_serving(layout, root_field):
     config = layout.config.model_copy(update={root_field: Path("/")})
     client = TestClient(create_app(config), raise_server_exceptions=False)
     assert _download(client, layout.workspace / "hello.txt").status_code == 403
-    assert _archive(client, layout.workspace).status_code == 403

@@ -56,7 +56,7 @@ Routes: none
 - `F34.events-batch-post`: `ConversationClient.batchGetEvents` posts to `POST .../events/batch` and returns the events in input order with `null` for an unknown id, exactly what the canonical GET batch returns, and rejects an unknown conversation (404) and a missing key (401) with an `HttpError`.
 - `F34.load-plugin`: `ConversationClient.loadPlugin` and `PluginsClient.loadPluginForConversation` load a plugin from a conversation's registered marketplace (its skills and hook show in `GET`), and an unknown plugin, an empty ref, an unknown conversation and a missing key reject with the server's 404, 400, 404 and 401.
 - `F34.git-commits`: `GitClient.getCommits` (with `limit`) and `getCommitChanges` (full or abbreviated SHA), through `ConversationManager.git`, `AgentServerClient.git` and a standalone `GitClient`, return the server's commit history and per-commit changes; `limit` 0 is 422, an unknown SHA 400, no key 401.
-- `F34.file-archive`: `FileClient.downloadArchiveBuffer` and `downloadArchive` return a `tar.gz` (`ArrayBuffer`) and a git-delta patch (`Blob`) of a repository, pass `useDefaultExcludes` and repeated `exclude` globs and `baseRef` through, and reject a relative path or option-shaped `baseRef` (400) and a missing key (401).
+- `F34.file-archive`: `FileClient.downloadArchiveBuffer` and `downloadArchive` surface the Experimental archive denial as an HTTP 403. A missing key returns 401.
 - `F34.init-client`: `InitClient` (standalone, `AgentServerClient.init`, `ConversationManager.init`) reads a dormant server's status without a key, refuses `initialize` without or with a wrong `initApiKey` (401), initializes it with the dormant secret (`ready`), and a second `initialize` is a 400.
 - `F34.restart-reload`: after a server restart a new `ConversationManager` loads the same conversation with its status, title, events, hook config and workspace files.
 - `F34.event-stream-reconnect`: a `ConversationEventStream` with `reconnect: {enabled: true}` and `queryParams: {resend_mode: 'all'}`, on the `ws` package's constructor, reconnects by itself after a server restart, replays the history again with the same query, and delivers a message posted after the restart.
@@ -111,10 +111,9 @@ Routes: none
   `ConversationManager.git` and `AgentServerClient.git`; with a
   `conversationId` they go through the runtime transport like `FileClient`
   (`F34.git-commits`).
-- Archives: `FileClient.downloadArchive(path, {format, baseRef,
-  useDefaultExcludes, exclude})` (a `Blob`) and `downloadArchiveBuffer` (an
-  `ArrayBuffer`), `GET /api/file/archive`, `exclude` sent as repeated query
-  parameters (`F34.file-archive`).
+- `FileClient.downloadArchive` and `downloadArchiveBuffer` call the workspace
+  archive endpoint. Experimental returns a typed HTTP error for both methods
+  (`F34.file-archive`).
 - Deferred init: `InitClient.getStatus()` (`GET /api/init`) and
   `initialize(request, {initApiKey})` (`POST /api/init`, the key sent as
   `X-Init-API-Key`, never as the session key), also as
@@ -1494,7 +1493,7 @@ Preconditions:
   `AgentServerClient.git` and standalone), on a fresh `git-repo` fixture
   (commits `Initial commit` and `Add util`).
   ```sh
-  TREPO=$(control-agent-server fixture git-repo --name served/qa-f34-typed-repo --print-path)
+  TREPO=$(control-agent-server fixture git-repo --name qa-f34-typed-repo --print-path)
   THEAD=$(git -C "$TREPO" rev-parse HEAD)
   TROOT=$(git -C "$TREPO" rev-parse HEAD~1)
   cat > "$F34/typed-git.mjs" <<'JS'
@@ -1528,54 +1527,23 @@ Preconditions:
   `ADDED src/util.py` (the root commit: both its files as `ADDED`); a
   `limit` of 0 is a 422 on `query.limit`, an unknown SHA 400, no key 401.
   The commits it returned equal REST's.
-- **Archives (`F34.file-archive`).** `F14.archive-tar`,
-  `F14.archive-excludes` and `F14.archive-git-delta` reached through
-  `FileClient`, on the same repository (one modified, one untracked file).
-
-  Requires: `F34.git-commits`
+- **Archives (`F34.file-archive`).** Exercise both client methods on a synthetic
+  path inside the serving root.
   ```sh
   cat > "$F34/typed-archive.mjs" <<'JS'
-  import { writeFileSync } from 'node:fs';
-  import { m, c, host, apiKey, F34, assert } from './lib.mjs';
-  const repo = process.argv[2];
+  import { m, c, host, apiKey, assert } from './lib.mjs';
   const files = new c.FileClient({ host, apiKey });
-  const tar = await files.downloadArchiveBuffer(repo, { format: 'tar.gz' });
-  assert.ok(tar instanceof ArrayBuffer);
-  writeFileSync(`${F34}/typed-archive.tgz`, Buffer.from(tar));
-  const trimmed = await new c.AgentServerClient({ host, apiKey }).files.downloadArchiveBuffer(repo,
-    { format: 'tar.gz', useDefaultExcludes: false, exclude: ['notes.txt', 'src/*'] });
-  writeFileSync(`${F34}/typed-archive-trimmed.tgz`, Buffer.from(trimmed));
-  const delta = await files.downloadArchive(repo, { baseRef: 'HEAD' });
-  assert.ok(delta instanceof Blob);
-  writeFileSync(`${F34}/typed-archive.patch`, Buffer.from(await delta.arrayBuffer()));
-  await assert.rejects(files.downloadArchive('qa-relative'), (e) => m.isHttpError(e) && e.status === 400);
-  await assert.rejects(files.downloadArchive(repo, { baseRef: '-qa' }), (e) => m.isHttpError(e) && e.status === 400);
-  await assert.rejects(new c.FileClient({ host }).downloadArchiveBuffer(repo), (e) => m.isHttpError(e) && e.status === 401);
+  const dir = process.argv[2];
+  const disabled = (error) => m.isHttpError(error) && error.status === 403
+    && error.detail === 'Workspace archives are disabled in Experimental';
+  await assert.rejects(files.downloadArchiveBuffer(dir, { format: 'tar.gz' }), disabled);
+  await assert.rejects(files.downloadArchive(dir, { format: 'git-delta', baseRef: 'HEAD' }), disabled);
+  await assert.rejects(new c.FileClient({ host }).downloadArchiveBuffer(dir),
+    (error) => m.isHttpError(error) && error.status === 401);
   console.log('QA_F34_TYPED_ARCHIVE_OK');
   JS
-  control-agent-server exec --timeout 60 --expect-output QA_F34_TYPED_ARCHIVE_OK --save F34.file-archive/program -- node "$F34/typed-archive.mjs" "$TREPO"
-  tar -tzf "$F34/typed-archive.tgz" > "$F34/typed-archive.list"
-  grep -qx 'qa-f34-typed-repo/notes.txt' "$F34/typed-archive.list"
-  grep -qx 'qa-f34-typed-repo/src/util.py' "$F34/typed-archive.list"
-  grep -qx 'qa-f34-typed-repo/archive_manifest.json' "$F34/typed-archive.list"
-  if grep -q '/\.git/' "$F34/typed-archive.list"; then false; fi
-  tar -tzf "$F34/typed-archive-trimmed.tgz" > "$F34/typed-archive-trimmed.list"
-  grep -qx 'qa-f34-typed-repo/.git/HEAD' "$F34/typed-archive-trimmed.list"
-  if grep -Eq 'notes\.txt|src/.+' "$F34/typed-archive-trimmed.list"; then false; fi
-  tar -xzOf "$F34/typed-archive-trimmed.tgz" qa-f34-typed-repo/archive_manifest.json > "$F34/typed-archive-manifest.json"
-  control-agent-server assert --json "$F34/typed-archive-manifest.json" --check excludes len-eq 2 --check excludes.0 eq notes.txt --check excludes.1 eq 'src/*'
-  grep -q '^+Modified, not committed\.' "$F34/typed-archive.patch"
-  grep -q '^+++ b/notes.txt' "$F34/typed-archive.patch"
+  control-agent-server exec --timeout 60 --expect-output QA_F34_TYPED_ARCHIVE_OK --save F34.file-archive/program -- node "$F34/typed-archive.mjs" "$SERVED34"
   ```
-  The program prints `QA_F34_TYPED_ARCHIVE_OK`: `downloadArchiveBuffer`
-  with `format: 'tar.gz'` resolves to an `ArrayBuffer` holding the
-  repository with its manifest and without `.git/`; with
-  `useDefaultExcludes: false` and two `exclude` globs (sent as repeated
-  query parameters) `.git/` is in, `notes.txt` and `src/*` are out, and the
-  manifest records both globs; `downloadArchive` with `baseRef: 'HEAD'`
-  resolves to a `Blob` with the git-delta patch of the uncommitted and
-  untracked changes. A relative path and an option-shaped `baseRef` are
-  400 `HttpError`s, no key 401.
 - **Deferred init (`F34.init-client`).** `F03.dormant-boot`,
   `F03.init-key-auth`, `F03.init-success` and `F03.init-second-call-400`
   reached through `InitClient`, on a second, dormant server launched and

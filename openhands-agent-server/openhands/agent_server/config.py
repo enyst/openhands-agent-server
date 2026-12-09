@@ -319,7 +319,7 @@ class Config(BaseModel):
     workspace_root: Path | None = Field(
         default=None,
         description=(
-            "Directory served by file downloads, archives and workspace previews. "
+            "Directory served by file downloads and workspace previews. "
             "Defaults to workspace_path. A filesystem root disables serving."
         ),
     )

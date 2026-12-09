@@ -215,7 +215,11 @@ async def test_long_lived_proxied_stream_holds_a_session_until_consumed(
     conversation_id = uuid4()
 
     response = await _proxy_with_session(
-        registry, conversation_id, target, request, upstream_path="/api/test"
+        registry,
+        conversation_id,
+        target,
+        request,
+        upstream_path=f"/api/conversations/{conversation_id}/events/search",
     )
 
     # The attachment outlives the route handler so the container cannot be

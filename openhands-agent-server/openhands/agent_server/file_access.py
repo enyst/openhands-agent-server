@@ -1,4 +1,4 @@
-"""Authorize file downloads, archives and previews under one configured directory.
+"""Authorize file downloads and previews under one configured directory.
 
 The serving root defaults to the server's project directory. Conversation
 and saved workspace paths do not grant read access. Protected paths remain
@@ -93,8 +93,8 @@ class FileAccessPolicy:
     def check_directory_tree(self, directory: Path) -> None:
         """403 when ``directory`` contains a protected path.
 
-        An archive packs everything below the directory, so it must not hold
-        the server's state or a credential directory either.
+        An entire Docker workspace mount can be served only when no protected
+        directory is nested inside it.
         """
         for protected in self.protected:
             if protected != directory and protected.is_relative_to(directory):
@@ -165,6 +165,11 @@ def protected_paths(config: Config, stores: ServerStores) -> tuple[Path, ...]:
         *(home / name for name in _HOME_PROTECTED),
     ]
     return tuple(_resolve(Path(path)) for path in candidates if path)
+
+
+async def disable_workspace_archive() -> None:
+    """Keep bulk workspace exports unavailable on the Experimental server."""
+    raise Forbidden("Workspace archives are disabled in Experimental")
 
 
 def file_access_policy(context: ServerContext) -> FileAccessPolicy:

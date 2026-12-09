@@ -186,13 +186,10 @@ async def test_proxy_checks_host_workspace_for_reads(
     assert isinstance(registry, DockerConversationRegistry)
     cid = uuid4()
     registry.provisioning.create(cid, tmp_path / workspace)
-    monkeypatch.setattr(
-        registry,
-        "get_or_create",
-        AsyncMock(
-            return_value=SimpleNamespace(host="http://inner", api_key="inner-key")
-        ),
+    get_container = AsyncMock(
+        return_value=SimpleNamespace(host="http://inner", api_key="inner-key")
     )
+    monkeypatch.setattr(registry, "get_or_create", get_container)
 
     async def proxy(*args, on_close, **kwargs):
         await on_close()
@@ -203,12 +200,17 @@ async def test_proxy_checks_host_workspace_for_reads(
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
-        for route in (
-            "workspace/page.txt",
-            "workspace",
-            "file/download",
-            "file/archive",
-        ):
+        for archive_format in ("git-delta", "tar.gz"):
+            params = {"path": "/workspace", "format": archive_format}
+            url = f"{base}/file/archive"
+            assert (await client.get(url, params=params)).status_code == 401
+            denied = await client.get(
+                url, params=params, headers={"X-Session-API-Key": "outer-key"}
+            )
+            assert denied.status_code == 403
+        get_container.assert_not_awaited()
+
+        for route in ("workspace/page.txt", "workspace", "file/download"):
             url = f"{base}/{route}"
             params = (
                 {"path": "/workspace/page.txt"} if route.startswith("file/") else {}

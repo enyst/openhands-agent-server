@@ -2038,7 +2038,7 @@ Preconditions:
 
 ## Gotchas
 
-- File downloads and archives use the operator's serving root
+- File downloads use the operator's serving root
   (`F14.workspace-guard`). The launcher uses `fixtures/served/`.
 
 - `exec` reports the probe's stdout in `stdout_tail` and the full transcript

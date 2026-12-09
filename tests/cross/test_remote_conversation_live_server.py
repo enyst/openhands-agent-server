@@ -782,16 +782,27 @@ def test_conversation_outside_serving_root_can_fork_and_launch_children(
         assert allowed.status_code == 200
         assert allowed.text == "shared notes"
 
+        public_id = _start_idle_conversation(client, served.parent)
+        public = f"/api/conversations/{public_id}"
+        preview = client.get(f"{public}/workspace/public.txt")
+        assert preview.status_code == 200
+        assert preview.text == "shared notes"
+
         for prefix in ("/api", parent):
             download = client.get(
                 f"{prefix}/file/download", params={"path": str(notes)}
             )
             assert download.status_code == 403
-            archive = client.get(
-                f"{prefix}/file/archive", params={"path": str(work), "format": "tar.gz"}
-            )
-            assert archive.status_code == 403
         assert client.get(f"{parent}/workspace/notes.txt").status_code == 403
+
+        for conversation, directory in ((parent, work), (public, served.parent)):
+            for prefix in ("/api", conversation):
+                for archive_format in ("git-delta", "tar.gz"):
+                    archive = client.get(
+                        f"{prefix}/file/archive",
+                        params={"path": str(directory), "format": archive_format},
+                    )
+                    assert archive.status_code == 403, archive.text
 
 
 def test_child_launch_in_fresh_workspace_preserves_unborn_repository(

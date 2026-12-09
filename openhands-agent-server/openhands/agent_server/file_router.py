@@ -5,6 +5,7 @@ import io
 import json
 import os
 import re
+import stat
 import subprocess
 import tarfile
 import tempfile
@@ -25,6 +26,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
+from starlette.background import BackgroundTask
 from starlette.types import Receive, Scope, Send
 
 from openhands.agent_server._secret_redaction import (
@@ -36,6 +38,7 @@ from openhands.agent_server.dependencies import get_config
 from openhands.agent_server.file_access import (
     FileAccessPolicy,
     OpenFileResponse,
+    disable_workspace_archive,
     file_access_policy,
 )
 from openhands.agent_server.models import FileUploadResult, Success
@@ -51,13 +54,13 @@ from openhands.sdk.errors import (
 from openhands.sdk.git.exceptions import GitCommandError, GitRepositoryError
 from openhands.sdk.git.utils import (
     GIT_EMPTY_TREE_HASH,
+    get_git_repository_metadata,
     get_valid_ref,
     run_git_command,
     validate_git_repository,
 )
 from openhands.sdk.logger import get_logger
 from openhands.sdk.utils.files import is_temp_file
-from openhands.sdk.utils.redact import redact_url_credentials_in_text, redact_url_params
 
 
 class SubdirectoryEntry(BaseModel):
@@ -318,11 +321,41 @@ def _existing_directory(target: Path) -> Path:
     return target.resolve()
 
 
-def _archive_scratch_dir(target: Path) -> Path | None:
-    # Keep large archives on the workspace volume when possible and outside
-    # the archived tree. TemporaryFile chooses the system temp dir otherwise.
+def _archive_scratch_file(target: Path, suffix: str) -> Path:
+    """Create the empty file an archive of ``target`` is written to."""
+    # Build the archive on the same volume as the workspace (its parent dir, so
+    # it is never included in itself) rather than the system temp dir: a large
+    # tar.gz on a tmpfs /tmp would defeat the stream-to-disk OOM fix, and on a
+    # small container root it could trip the pod's ephemeral-storage limit. Fall
+    # back to the default temp location if the parent is not usable.
+    scratch_dir: str | None = None
     parent = target.parent
-    return parent if parent != target and os.access(parent, os.W_OK) else None
+    if parent != target and os.access(parent, os.W_OK):
+        scratch_dir = str(parent)
+    fd, tmp_name = tempfile.mkstemp(suffix=suffix, dir=scratch_dir)
+    os.close(fd)
+    return Path(tmp_name)
+
+
+def _build_archive(
+    archive_format: ArchiveFormat,
+    repo_root: Path,
+    base_ref: str | None,
+    output_path: Path,
+    excludes: list[str],
+) -> str:
+    """Write the archive to ``output_path``; the git-delta base commit or ``""``.
+
+    ``output_path`` is removed when building fails.
+    """
+    try:
+        if archive_format == "git-delta":
+            return _create_git_delta(repo_root, base_ref, output_path, excludes)
+        _create_tar_gz_archive(repo_root, output_path, excludes)
+        return ""
+    except Exception:
+        output_path.unlink(missing_ok=True)
+        raise
 
 
 def _resolve_git_repo_root(target: Path, max_depth: int = 3) -> Path:
@@ -429,11 +462,7 @@ def _header_safe(value: str) -> str:
 
 
 def _create_git_delta(
-    root: Path,
-    base_ref: str | None,
-    output: IO[bytes],
-    excludes: list[str],
-    index_path: Path,
+    root: Path, base_ref: str | None, output_path: Path, excludes: list[str]
 ) -> str:
     """Write a git patch capturing the working-tree delta against a base.
 
@@ -464,6 +493,7 @@ def _create_git_delta(
         # An explicit base_ref that does not resolve is client error, not a
         # server fault; surface it so the caller gets a 4xx.
         raise ValueError(f"base_ref {base_ref!r} could not be resolved") from e
+    index_path = output_path.with_name(output_path.name + ".index")
     pathspecs = _excludes_to_git_pathspecs(excludes)
     env = {**os.environ, "GIT_INDEX_FILE": str(index_path)}
     try:
@@ -490,16 +520,18 @@ def _create_git_delta(
         )
         # Stream the diff straight to disk so a large binary patch is never
         # buffered in memory (OOM risk at pause/stop on a fat workspace).
-        subprocess.run(
-            ["git", "diff", "--binary", "--cached", ref, "--", ".", *pathspecs],
-            cwd=root,
-            env=env,
-            stdout=output,
-            stderr=subprocess.PIPE,
-            check=True,
-            timeout=300,
-        )
+        with open(output_path, "wb") as out:
+            subprocess.run(
+                ["git", "diff", "--binary", "--cached", ref, "--", ".", *pathspecs],
+                cwd=root,
+                env=env,
+                stdout=out,
+                stderr=subprocess.PIPE,
+                check=True,
+                timeout=300,
+            )
     except subprocess.CalledProcessError as e:
+        output_path.unlink(missing_ok=True)
         stderr = e.stderr.decode("utf-8", "replace") if e.stderr else ""
         raise GitCommandError(
             message="Failed to generate git delta",
@@ -508,12 +540,18 @@ def _create_git_delta(
             stderr=stderr.strip(),
         ) from e
     except subprocess.TimeoutExpired as e:
+        output_path.unlink(missing_ok=True)
         raise GitCommandError(
             message="Timed out generating git delta",
             command=e.cmd if isinstance(e.cmd, list) else [str(e.cmd)],
             exit_code=-1,
             stderr=f"timed out after {e.timeout}s",
         ) from e
+    except Exception:
+        output_path.unlink(missing_ok=True)
+        raise
+    finally:
+        index_path.unlink(missing_ok=True)
 
     if ref == GIT_EMPTY_TREE_HASH:
         return ""
@@ -617,9 +655,7 @@ class _ExactSizeReader:
         return data
 
 
-def _add_file_member(
-    tar: tarfile.TarFile, file_path: Path, arcname: str, policy: FileAccessPolicy
-) -> int | None:
+def _add_file_member(tar: tarfile.TarFile, file_path: Path, arcname: str) -> int | None:
     """Add a regular file to ``tar`` without risking tar-stream corruption.
 
     ``tar.add`` stats the file, writes a header for that size, then copies the
@@ -630,23 +666,27 @@ def _add_file_member(
     best-effort — the workspace may still be mutating).
     """
     try:
-        fd, opened = policy.open_file(file_path)
-        with os.fdopen(fd, "rb") as stream:
-            if opened != file_path:
-                # The entry became a symlink after the directory walk.
-                return None
-            info = tar.gettarinfo(arcname=arcname, fileobj=stream)
-            tar.addfile(info, _ExactSizeReader(stream, info.size))
-            return info.size
-    except (NotFound, Invalid, OSError) as exc:
-        logger.warning("Skipping unreadable file %s: %s", file_path, exc)
+        f = open(file_path, "rb")
+    except OSError as e:
+        logger.warning(f"Skipping unreadable file {file_path}: {e}")
         return None
+    try:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode):
+            # Raced into a non-regular path (dir/fifo/socket); skip it.
+            return None
+        info = tar.gettarinfo(arcname=arcname, fileobj=f)
+        tar.addfile(info, _ExactSizeReader(f, info.size))
+        return info.size
+    except OSError as e:
+        logger.warning(f"Skipping unreadable file {file_path}: {e}")
+        return None
+    finally:
+        f.close()
 
 
-def _create_tar_gz_archive(
-    root: Path, output: IO[bytes], excludes: list[str], policy: FileAccessPolicy
-) -> None:
-    """Stream a gzip tarball of ``root`` to an open temporary file.
+def _create_tar_gz_archive(root: Path, output_path: Path, excludes: list[str]) -> None:
+    """Stream a gzip tarball of ``root`` to ``output_path``.
 
     Walks ``root`` without following symlinks, pruning excluded directories so
     they are never descended into, and adds regular files only (symlinks are
@@ -658,69 +698,71 @@ def _create_tar_gz_archive(
     total_bytes = 0
     manifest_arcname = f"{root.name}/{ARCHIVE_MANIFEST_NAME}"
     manifest_collision = False
-    with tarfile.open(fileobj=output, mode="w:gz") as tar:
-        for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-            directory = Path(dirpath)
-            if policy.check(directory) != directory:
-                dirnames.clear()
-                continue
-            base = PurePosixPath(directory.relative_to(root).as_posix())
-            # Prune excluded directories in place so we never descend them.
-            dirnames[:] = [
-                d
-                for d in dirnames
-                if not _path_is_excluded(base / d, excludes, is_dir=True)
-                and not _is_sensitive_git_internal(base / d)
-            ]
-            # Emit a directory member for every surviving directory so empty
-            # authored directories round-trip (the byte-for-byte full-capture
-            # contract). tar would otherwise only recreate parents implied by
-            # file members, dropping childless directories entirely.
-            dir_arcname = (
-                root.name if base == PurePosixPath(".") else f"{root.name}/{base}"
-            )
-            try:
-                directory_info = tar.gettarinfo(dirpath, arcname=dir_arcname)
-                if directory_info is not None and directory_info.isdir():
-                    tar.addfile(directory_info)
-            except OSError as exc:
-                logger.warning("Skipping unreadable directory %s: %s", dirpath, exc)
-            for name in filenames:
-                rel = base / name
-                if _path_is_excluded(
-                    rel, excludes, is_dir=False
-                ) or _is_sensitive_git_internal(rel):
-                    continue
-                file_path = Path(dirpath) / name
-                if file_path.is_symlink() or not file_path.is_file():
-                    continue
-                arcname = f"{root.name}/{rel}"
-                # Best-effort and corruption-proof: the workspace may still be
-                # mutating, so a file that vanishes or is truncated mid-add is
-                # skipped without desynchronizing the tar stream.
-                size = _add_file_member(tar, file_path, arcname, policy)
-                if size is None:
-                    continue
-                if arcname == manifest_arcname:
-                    manifest_collision = True
-                file_count += 1
-                total_bytes += size
+    try:
+        with tarfile.open(output_path, "w:gz") as tar:
+            for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+                base = PurePosixPath(Path(dirpath).relative_to(root).as_posix())
+                # Prune excluded directories in place so we never descend them.
+                dirnames[:] = [
+                    d
+                    for d in dirnames
+                    if not _path_is_excluded(base / d, excludes, is_dir=True)
+                    and not _is_sensitive_git_internal(base / d)
+                ]
+                # Emit a directory member for every surviving directory so empty
+                # authored directories round-trip (the byte-for-byte full-capture
+                # contract). tar would otherwise only recreate parents implied by
+                # file members, dropping childless directories entirely.
+                dir_arcname = (
+                    root.name if base == PurePosixPath(".") else f"{root.name}/{base}"
+                )
+                if not Path(dirpath).is_symlink():
+                    # Guard like the per-file add below: a directory that vanishes
+                    # mid-capture (concurrent mutation) must skip its own member,
+                    # not abort the whole archive.
+                    try:
+                        tar.add(dirpath, arcname=dir_arcname, recursive=False)
+                    except OSError as e:
+                        logger.warning(f"Skipping unreadable directory {dirpath}: {e}")
+                for name in filenames:
+                    rel = base / name
+                    if _path_is_excluded(
+                        rel, excludes, is_dir=False
+                    ) or _is_sensitive_git_internal(rel):
+                        continue
+                    file_path = Path(dirpath) / name
+                    if file_path.is_symlink() or not file_path.is_file():
+                        continue
+                    arcname = f"{root.name}/{rel}"
+                    # Best-effort and corruption-proof: the workspace may still be
+                    # mutating, so a file that vanishes or is truncated mid-add is
+                    # skipped without desynchronizing the tar stream.
+                    size = _add_file_member(tar, file_path, arcname)
+                    if size is None:
+                        continue
+                    if arcname == manifest_arcname:
+                        manifest_collision = True
+                    file_count += 1
+                    total_bytes += size
 
-        # Skip our synthetic capture manifest when the workspace already has a
-        # real file at that path: the user's data must win over our metadata.
-        if manifest_collision:
-            logger.warning(
-                f"Workspace already contains {ARCHIVE_MANIFEST_NAME!r}; "
-                "preserving the user's file and skipping the synthetic "
-                "archive manifest."
-            )
-        else:
-            manifest = _build_archive_manifest(
-                root.name, file_count, total_bytes, excludes
-            )
-            info = tarfile.TarInfo(manifest_arcname)
-            info.size = len(manifest)
-            tar.addfile(info, io.BytesIO(manifest))
+            # Skip our synthetic capture manifest when the workspace already has a
+            # real file at that path: the user's data must win over our metadata.
+            if manifest_collision:
+                logger.warning(
+                    f"Workspace already contains {ARCHIVE_MANIFEST_NAME!r}; "
+                    "preserving the user's file and skipping the synthetic "
+                    "archive manifest."
+                )
+            else:
+                manifest = _build_archive_manifest(
+                    root.name, file_count, total_bytes, excludes
+                )
+                info = tarfile.TarInfo(manifest_arcname)
+                info.size = len(manifest)
+                tar.addfile(info, io.BytesIO(manifest))
+    except Exception:
+        output_path.unlink(missing_ok=True)
+        raise
 
 
 @file_router.post("/upload")
@@ -985,16 +1027,20 @@ async def download_trajectory(
 
 
 @file_router.get(
-    "/archive", responses=_FILE_DOWNLOAD_RESPONSES, response_class=FileResponse
+    "/archive",
+    dependencies=[Depends(disable_workspace_archive)],
+    responses={
+        **_FILE_DOWNLOAD_RESPONSES,
+        403: {"description": "Workspace archives are disabled in Experimental."},
+    },
+    response_class=FileResponse,
 )
 async def archive_directory(
     path: Annotated[
         str,
         Query(
             description=(
-                "Absolute path of the directory to archive, inside a workspace "
-                "(the roots GET /api/file/download accepts; other paths are "
-                "403). If it is not a git "
+                "Absolute path of the directory to archive. If it is not a git "
                 "repository but holds exactly one git repository (up to three "
                 "levels down), that repository is archived instead, for both "
                 "formats; pass the repository itself, or a directory holding "
@@ -1052,202 +1098,82 @@ async def archive_directory(
             )
         ),
     ] = None,
-    context: ServerContext = Depends(get_server_context),
 ) -> FileResponse:
     """Archive a workspace directory for persistence before runtime deletion.
 
-    Produces a downloadable archive of ``path``, which must be inside the
-    configured serving root, as for ``GET /api/file/download``, and must not
-    contain the server's own state or a credential directory; otherwise 403.
-    Symlinks are never followed out of the requested directory, so the archive
-    cannot include files from outside it. The temporary archive is created
-    outside ``path`` and removed after the response is sent.
+    The Experimental server denies this endpoint before archive generation.
+
+    Produces a downloadable archive of ``path``. Symlinks are never followed
+    out of the requested directory, so the archive cannot include files from
+    outside it. The temporary archive is created outside ``path`` and removed
+    after the response is sent.
     """
     update_last_execution_time()
 
-    return await asyncio.to_thread(
-        _archive_response,
-        path,
-        archive_format,
-        base_ref,
-        use_default_excludes,
-        exclude,
-        context,
-    )
-
-
-def _archive_response(
-    path: str,
-    archive_format: ArchiveFormat,
-    base_ref: str | None,
-    use_default_excludes: bool,
-    exclude: list[str] | None,
-    context: ServerContext,
-) -> FileResponse:
-    policy = file_access_policy(context)
-    target = policy.check_resolved(_existing_directory(policy.check(Path(path))))
-    policy.check_directory_tree(target)
+    target = Path(path)
+    if not target.is_absolute():
+        raise Invalid("Path must be absolute")
+    target = await asyncio.to_thread(_existing_directory, target)
     if base_ref is not None and base_ref.startswith("-"):
         raise Invalid("base_ref must not start with '-'")
 
     effective_excludes = (
         list(_DEFAULT_ARCHIVE_EXCLUDES) if use_default_excludes else []
     ) + (exclude or [])
-    # A workspace may contain a single nested Git repository. The chosen
-    # archive directory must itself still be inside the authorized target.
-    requested_tree = FileAccessPolicy(root=target, protected=policy.protected)
-    repo_root = requested_tree.check(_resolve_git_repo_root(target))
-    requested_tree.check_directory_tree(repo_root)
-    scratch_dir = _archive_scratch_dir(target)
+    output_path = await asyncio.to_thread(
+        _archive_scratch_file, target, _ARCHIVE_SUFFIX[archive_format]
+    )
+
+    # The caller passes the workspace base, but a repo-backed conversation clones
+    # into a subdirectory; resolve to the actual repo so both formats root the
+    # archive at the repo (consistent paths across git-delta, tar.gz, and the
+    # initial snapshot) and git-delta does not 400 on the non-repo parent.
+    repo_root = await asyncio.to_thread(_resolve_git_repo_root, target)
     try:
-        with tempfile.TemporaryFile(dir=scratch_dir) as output:
-            base_commit = ""
-            if archive_format == "git-delta":
-                with tempfile.TemporaryDirectory(dir=scratch_dir) as index_dir:
-                    base_commit = _create_git_delta(
-                        repo_root,
-                        base_ref,
-                        output,
-                        effective_excludes,
-                        Path(index_dir) / "index",
-                    )
-            else:
-                member_policy = FileAccessPolicy(
-                    root=repo_root, protected=policy.protected
-                )
-                _create_tar_gz_archive(
-                    repo_root, output, effective_excludes, member_policy
-                )
-            headers = _archive_headers(repo_root, base_commit, base_ref, requested_tree)
-            output.seek(0)
-            filename = f"{repo_root.name}{_ARCHIVE_SUFFIX[archive_format]}"
-            return OpenFileResponse(
-                os.dup(output.fileno()),
-                Path(filename),
-                media_type=_ARCHIVE_MEDIA_TYPE[archive_format],
-                headers=headers,
-            )
-    except DomainError:
-        raise
+        base_commit = await asyncio.to_thread(
+            _build_archive,
+            archive_format,
+            repo_root,
+            base_ref,
+            output_path,
+            effective_excludes,
+        )
     except GitRepositoryError as e:
-        raise Invalid(f"Not a git repository: {e}") from e
+        output_path.unlink(missing_ok=True)
+        raise Invalid(f"Not a git repository: {e}")
     except ValueError as e:
-        raise Invalid(str(e)) from e
+        output_path.unlink(missing_ok=True)
+        raise Invalid(str(e))
     except GitCommandError as e:
-        raise OperationFailed(f"Failed to generate git delta: {e}") from e
+        output_path.unlink(missing_ok=True)
+        raise OperationFailed(f"Failed to generate git delta: {e}")
     except Exception as e:
         logger.error(f"Failed to archive {target}: {e}")
-        raise OperationFailed(f"Failed to archive directory: {str(e)}") from e
+        raise OperationFailed(f"Failed to archive directory: {str(e)}")
 
-
-def _archive_git_metadata(repo_root: Path, policy: FileAccessPolicy) -> dict[str, str]:
-    """Best-effort identity from a standard .git directory in the archived tree."""
-    git_dir = repo_root / ".git"
-
-    def read(name: str) -> bytes:
-        # Metadata must come from this exact file, even if a directory changes
-        # while the tarball is being built. Do not follow gitfiles or symlinks.
-        path = git_dir / name
-        fd, _ = FileAccessPolicy(root=path, protected=policy.protected).open_file(path)
-        with os.fdopen(fd, "rb") as source:
-            data = source.read(1024 * 1024 + 1)
-        if len(data) > 1024 * 1024:
-            raise ValueError("Oversized Git metadata")
-        return data
-
-    try:
-        if policy.check(git_dir) != git_dir or not git_dir.is_dir():
-            return {}
-        head = read("HEAD").decode().strip()
-        config = read("config")
-    except (DomainError, OSError, ValueError):
-        return {}
-
-    metadata = {"repo_root": str(repo_root)}
-    # Let Git parse its quoting and escapes from checked bytes on stdin. The
-    # parser neither discovers a repository nor loads includes or user config.
-    try:
-        parser = subprocess.run(
-            ["git", "config", "--no-includes", "--file", "-", "--null", "--list"],
-            input=config,
-            cwd=repo_root.anchor,
-            env={
-                "PATH": os.environ.get("PATH", os.defpath),
-                "GIT_DIR": os.devnull,
-                "GIT_CONFIG_GLOBAL": os.devnull,
-                "GIT_CONFIG_NOSYSTEM": "1",
-            },
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            timeout=5,
-            check=True,
-        )
-        entries = [item.partition(b"\n") for item in parser.stdout.split(b"\0")]
-        # Includes and URL rewrites can change the effective remote.
-        if not any(
-            key.startswith((b"include.", b"includeif.", b"url."))
-            for key, _, _ in entries
-        ):
-            for key, _, value in entries:
-                if key == b"remote.origin.url":
-                    metadata["repo_remote"] = redact_url_params(
-                        redact_url_credentials_in_text(value.decode())
-                    )
-                    break
-    except (OSError, UnicodeError, subprocess.SubprocessError):
-        pass
-
-    branch = "DETACHED"
-    if head.startswith("ref: "):
-        ref = head.removeprefix("ref: ")
-        if (
-            not ref.startswith("refs/heads/")
-            or "\\" in ref
-            or any(part in {"", ".", ".."} for part in ref.split("/"))
-        ):
-            return metadata
-        branch = ref.removeprefix("refs/heads/")
-        try:
-            try:
-                head = read(ref).decode().strip()
-            except NotFound:
-                head = next(
-                    (
-                        line.partition(" ")[0]
-                        for line in read("packed-refs").decode().splitlines()
-                        if line.partition(" ")[2] == ref
-                    ),
-                    "",
-                )
-        except (DomainError, OSError, ValueError):
-            return metadata
-    if re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", head):
-        metadata.update(head_commit=head, branch=branch)
-    return metadata
-
-
-def _archive_headers(
-    repo_root: Path,
-    base_commit: str,
-    base_ref: str | None,
-    policy: FileAccessPolicy,
-) -> dict[str, str]:
     # Repo identity (remote / branch / HEAD) applies to both formats so a
     # tar.gz snapshot is self-describing too; base_commit/base_ref are
     # git-delta-only (they describe the patch's replay base).
     headers: dict[str, str] = {}
-    repo_metadata = _archive_git_metadata(repo_root, policy)
-    for key, header in (
-        ("repo_remote", "X-Archive-Repo-Remote"),
-        ("branch", "X-Archive-Branch"),
-        ("head_commit", "X-Archive-Head-Commit"),
-        ("repo_root", "X-Archive-Repo-Root"),
-    ):
-        if value := repo_metadata.get(key):
-            headers[header] = _header_safe(value)
+    if (repo_root / ".git").exists():
+        repo_metadata = await asyncio.to_thread(get_git_repository_metadata, repo_root)
+        for key, header in (
+            ("repo_remote", "X-Archive-Repo-Remote"),
+            ("branch", "X-Archive-Branch"),
+            ("head_commit", "X-Archive-Head-Commit"),
+        ):
+            if value := repo_metadata.get(key):
+                headers[header] = _header_safe(value)
+        headers["X-Archive-Repo-Root"] = _header_safe(str(repo_root))
     if base_commit:
         # Make a git-delta self-describing so consumers can replay the patch.
         headers["X-Archive-Base-Commit"] = base_commit
         headers["X-Archive-Base-Ref"] = _header_safe(base_ref or "auto")
 
-    return headers
+    return FileResponse(
+        path=output_path,
+        filename=f"{repo_root.name}{_ARCHIVE_SUFFIX[archive_format]}",
+        media_type=_ARCHIVE_MEDIA_TYPE[archive_format],
+        headers=headers,
+        background=BackgroundTask(output_path.unlink, missing_ok=True),
+    )
