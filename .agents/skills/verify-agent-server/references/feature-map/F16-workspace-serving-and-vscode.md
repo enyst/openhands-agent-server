@@ -37,7 +37,7 @@ Routes: `GET /api/conversations/{conversation_id}/workspace`,
 - `F16.live-content`: a file changed on disk is served fresh at once, with a new `ETag` (no server-side cache).
 - `F16.traversal-rejected`: encoded `..` segments and absolute paths (`//etc/hostname`, `%2Fetc%2Fhostname`) answer 400 `Path is outside the workspace`; a `..` that stays inside is served.
 - `F16.symlink-escape`: a symlinked file or directory that resolves outside the workspace is 400; a symlink to a file inside it is served.
-- `F16.root-guard`: a conversation whose stored working directory is no longer inside a workspace root (started while its directory was in `extra_workspace_roots`, then the server restarted without it) serves nothing: its root and its files are 403 `Path is outside the workspace`, and they are served again once the root is back.
+- `F16.root-guard`: a conversation whose stored working directory is no longer inside the workspace root (started while `workspace_root` pointed elsewhere, then the server restarted with the default) serves nothing: its root and its files are 403 `Path is outside the workspace`, and they are served again once the root is back.
 - `F16.unknown-conversation`: an unknown conversation id is 404 `Conversation not found: <id>` on both routes, a non-UUID id is 422, and the dashless hex form of a real id works.
 - `F16.workspace-dir-missing`: a conversation whose workspace directory was removed answers 404 `Workspace directory does not exist`, and serves again once the directory is back.
 - `F16.deleted-conversation`: after `DELETE /api/conversations/{id}` its workspace is no longer served (404 `Conversation not found`), although the files stay on disk.
@@ -238,28 +238,28 @@ Preconditions:
   ```
   Both escaping links are 400 (the path is resolved before the check); the
   link to `data.json` is served.
-- **Workspace outside the roots (`F16.root-guard`).** Start a conversation in
-  an extra root, then drop the root by restart, as an upgrade from a server
-  without the limit would leave it.
+- **Workspace outside the root (`F16.root-guard`).** Move the whole
+  layout to another root by restart, start a conversation there, then reset
+  the config, as an upgrade or a root change would leave it.
   ```sh
-  XR="$AGENT_SERVER_VERIFY_RUN/qa-f16-extra"
+  XR="$AGENT_SERVER_VERIFY_RUN/qa-f16-root"
+  MOVED="{\"workspace_root\": \"$XR\", \"workspace_path\": \"$XR/project\", \"conversation_worktree_root\": \"$XR/worktrees\"}"
   mkdir -p "$XR/ws"
-  printf '<h1>qa-f16 extra</h1>\n' > "$XR/ws/index.html"
-  control-agent-server restart --config-json "{\"extra_workspace_roots\": [\"$AGENT_SERVER_VERIFY_RUN/fixtures\", \"$XR\"]}"
+  printf '<h1>qa-f16 moved</h1>\n' > "$XR/ws/index.html"
+  control-agent-server restart --config-json "$MOVED"
   XCID=$(control-agent-server conversation start --no-run --tools none --no-autotitle --workspace "$XR/ws" --print-id)
   control-agent-server api GET "/api/conversations/$XCID/workspace/index.html" --expect 200 --save F16.root-guard/inside
-  control-agent-server restart --config-json "{\"extra_workspace_roots\": [\"$AGENT_SERVER_VERIFY_RUN/fixtures\"]}"
+  control-agent-server restart --reset-config
   control-agent-server api GET "/api/conversations/$XCID/workspace/index.html" --expect 403 \
     --check detail eq 'Path is outside the workspace' --save F16.root-guard/dropped
   control-agent-server api GET "/api/conversations/$XCID/workspace" --expect 403
-  control-agent-server restart --config-json "{\"extra_workspace_roots\": [\"$AGENT_SERVER_VERIFY_RUN/fixtures\", \"$XR\"]}"
+  control-agent-server restart --config-json "$MOVED"
   control-agent-server api GET "/api/conversations/$XCID/workspace/index.html" --expect 200
-  control-agent-server restart --config-json "{\"extra_workspace_roots\": [\"$AGENT_SERVER_VERIFY_RUN/fixtures\"]}"
+  control-agent-server restart --reset-config
   ```
-  While `qa-f16-extra` is a root the page is served; after the restart
-  without it, both the file and the root index are 403 even though the
-  conversation and its files still exist; with the root back they serve
-  again.
+  While `qa-f16-root` is the root the page is served; after the reset both
+  the file and the root index are 403 even though the conversation and its
+  files still exist; with the root back they serve again.
 - **Unknown and malformed ids (`F16.unknown-conversation`).** A random UUID, a
   non-UUID, and the dashless form of `CID`.
   ```sh

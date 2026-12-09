@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from openhands.agent_server.api import create_app
 from openhands.agent_server.config import Config
@@ -16,6 +17,7 @@ from openhands.agent_server.file_access import (
     FileAccessPolicy,
     workspace_roots,
 )
+from openhands.agent_server.init_router import InitRequest, _build_initialized_config
 from openhands.agent_server.models import StartConversationRequest
 from openhands.sdk import LLM, Agent
 from openhands.sdk.errors import Forbidden, Invalid
@@ -36,10 +38,9 @@ def layout(tmp_path, monkeypatch):
     (outside / "secret.txt").write_text("secret")
     config = Config(
         session_api_keys=[],
-        workspace_path=workspace,
+        workspace_root=workspace,
         conversations_path=tmp_path / "state" / "conversations",
         bash_events_dir=tmp_path / "state" / "bash_events",
-        conversation_worktree_root=tmp_path / "worktrees",
     )
     client = TestClient(create_app(config), raise_server_exceptions=False)
     return SimpleNamespace(
@@ -141,7 +142,7 @@ def test_download_fifo_is_refused_without_blocking(layout):
 
 def test_protected_paths_inside_a_workspace_are_403(layout):
     # A workspace that holds HOME, the server state and the persistence dir.
-    roots_cfg = layout.config.model_copy(update={"extra_workspace_roots": [layout.tmp]})
+    roots_cfg = layout.config.model_copy(update={"workspace_root": layout.tmp})
     client = TestClient(create_app(roots_cfg), raise_server_exceptions=False)
     ssh = layout.home / ".ssh"
     ssh.mkdir()
@@ -183,15 +184,21 @@ def test_saved_workspace_is_not_a_root(layout):
     assert _download(layout.client, saved / "a.txt").status_code == 403
 
 
-def test_extra_workspace_root_is_served(layout):
-    extra = layout.tmp / "extra"
-    extra.mkdir()
-    (extra / "a.txt").write_text("a")
-    config = layout.config.model_copy(update={"extra_workspace_roots": [extra]})
+def test_moved_root_is_served_and_the_old_one_is_not(layout):
+    moved = layout.tmp / "moved"
+    moved.mkdir()
+    (moved / "a.txt").write_text("a")
+    config = Config(
+        session_api_keys=[],
+        workspace_root=moved,
+        conversations_path=layout.config.conversations_path,
+        bash_events_dir=layout.config.bash_events_dir,
+    )
     client = TestClient(create_app(config), raise_server_exceptions=False)
-    response = _download(client, extra / "a.txt")
+    response = _download(client, moved / "a.txt")
     assert response.status_code == 200
     assert response.content == b"a"
+    assert _download(client, layout.workspace / "hello.txt").status_code == 403
 
 
 def test_archive_inside_workspace(layout):
@@ -238,21 +245,59 @@ def test_open_file_rechecks_the_opened_file(layout, monkeypatch):
         policy.open_file(outside)
 
 
-def test_workspace_roots_are_the_configured_ones(tmp_path):
-    extra_dir = tmp_path / "extra"
+def test_one_workspace_root_holds_project_and_worktrees(tmp_path):
+    config = Config(workspace_root=tmp_path / "root")
+    assert config.workspace_path == tmp_path / "root" / "project"
+    assert config.conversation_worktree_root == tmp_path / "root" / "worktrees"
+    assert workspace_roots(config) == ((tmp_path / "root").resolve(),)
+
+
+def test_default_layout_is_one_root():
+    config = Config()
+    assert config.workspace_root == Path("workspace")
+    assert config.workspace_path == Path("workspace/project")
+    assert config.conversation_worktree_root == Path("workspace/worktrees")
+    assert workspace_roots(config) == (Path("workspace").resolve(),)
+
+
+@pytest.mark.parametrize(
+    "fields, message",
+    [
+        ({"workspace_path": "elsewhere"}, "workspace_path"),
+        ({"conversation_worktree_root": "elsewhere"}, "conversation_worktree_root"),
+        ({"workspace_path": "root/../elsewhere"}, "workspace_path"),
+    ],
+)
+def test_layout_outside_the_root_refuses_to_start(tmp_path, fields, message):
+    values = {"workspace_root": tmp_path / "root"}
+    values.update({k: tmp_path / v for k, v in fields.items()})
+    with pytest.raises(ValidationError, match=f"{message} .* must be inside"):
+        Config(**values)
+
+
+def test_filesystem_root_is_never_the_workspace_root():
+    with pytest.raises(ValidationError, match="filesystem root"):
+        Config(workspace_root=Path("/"), workspace_path=Path("/project"))
+
+
+def test_container_worktree_root_is_a_second_root(tmp_path):
+    """Only inside a docker runtime container, where worktrees keep host paths."""
     config = Config(
-        workspace_path=tmp_path / "default",
-        conversation_worktree_root=tmp_path / "worktrees",
-        extra_workspace_roots=[extra_dir, Path("/")],
+        workspace_root=tmp_path / "workspace",
+        conversation_worktree_root=tmp_path / "host" / "worktrees",
+        container_worktree_root=True,
     )
-    roots = workspace_roots(config)
-    assert set(roots) == {
-        (tmp_path / "default").resolve(),
-        (tmp_path / "worktrees").resolve(),
-        extra_dir.resolve(),
+    assert set(workspace_roots(config)) == {
+        (tmp_path / "workspace").resolve(),
+        (tmp_path / "host" / "worktrees").resolve(),
     }
-    # The filesystem root is never a workspace root.
-    assert Path("/") not in roots
+
+
+def test_init_cannot_move_worktrees_outside_the_root(tmp_path):
+    base = Config(workspace_root=tmp_path / "root", deferred_init=True)
+    request = InitRequest(conversation_worktree_root=tmp_path / "elsewhere")
+    with pytest.raises(Invalid, match="conversation_worktree_root"):
+        _build_initialized_config(base, request)
 
 
 def _policy(tmp_path: Path, protected: tuple[Path, ...] = ()) -> FileAccessPolicy:

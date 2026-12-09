@@ -35,10 +35,10 @@ from tests.agent_server.conftest import client_context, update_test_context
 def client(tmp_path):
     """Create a test client for the FastAPI app without authentication.
 
-    ``tmp_path`` is a file access root, so downloads and archives of the
+    ``tmp_path`` is the workspace root, so downloads and archives of the
     test's files are inside a workspace.
     """
-    config = Config(session_api_keys=[], extra_workspace_roots=[tmp_path])
+    config = Config(session_api_keys=[], workspace_root=tmp_path)
     return TestClient(create_app(config), raise_server_exceptions=False)
 
 

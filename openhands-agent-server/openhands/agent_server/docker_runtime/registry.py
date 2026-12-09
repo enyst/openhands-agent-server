@@ -656,6 +656,10 @@ class DockerConversationRegistry(ConversationRegistry):
                 "OH_PERSISTENCE_DIR": _PERSISTENCE_DIR,
                 "OH_CONVERSATION_RUNTIME": "local",
                 "OH_CONVERSATION_WORKTREE_ROOT": str(worktrees_dir),
+                # One workspace root, plus the worktrees, which keep their
+                # host paths here (see Config.container_worktree_root).
+                "OH_WORKSPACE_ROOT": _WORKSPACE_DIR,
+                "OH_CONTAINER_WORKTREE_ROOT": "true",
                 "OH_ENABLE_BROWSER": (
                     "1"
                     if container_browser_enabled(self.config) and options.browser
@@ -692,6 +696,8 @@ class DockerConversationRegistry(ConversationRegistry):
             "OH_PERSISTENCE_DIR",
             "OH_CONVERSATION_RUNTIME",
             "OH_CONVERSATION_WORKTREE_ROOT",
+            "OH_WORKSPACE_ROOT",
+            "OH_CONTAINER_WORKTREE_ROOT",
             "OH_ENABLE_BROWSER",
             "OH_SECRET_KEY",
             V1_SESSION_API_KEY_ENV,

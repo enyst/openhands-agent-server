@@ -109,7 +109,7 @@ def _serve_path(
     responses=error_responses(
         {
             NotFound: "File or conversation not found",
-            Forbidden: "Workspace or file outside the workspace roots",
+            Forbidden: "Workspace or file outside the workspace root",
         }
     ),
 )
@@ -129,7 +129,7 @@ async def serve_workspace_root(
     responses=error_responses(
         {
             NotFound: "File or conversation not found",
-            Forbidden: "Workspace or file outside the workspace roots",
+            Forbidden: "Workspace or file outside the workspace root",
         }
     ),
 )

@@ -310,32 +310,41 @@ class Config(BaseModel):
             "The location of the directory where conversations and events are stored."
         ),
     )
+    workspace_root: Path = Field(
+        default=Path("workspace"),
+        description=(
+            "The workspace root. Conversations may only start with a working "
+            "directory inside it, and the file download, archive and workspace "
+            "routes only serve files inside it (403 otherwise). workspace_path "
+            "and conversation_worktree_root must be inside it, or the server "
+            "refuses to start. It may not be the filesystem root. When unset "
+            "but workspace_path is set, it is workspace_path's parent folder."
+        ),
+    )
     workspace_path: Path = Field(
         default=Path("workspace/project"),
         description=(
-            "Default workspace directory for conversations created by the "
-            "server, and the main workspace root: conversations may only start "
-            "inside it (or inside conversation_worktree_root or an "
-            "extra_workspace_roots entry), and file routes only serve inside "
-            "these roots."
+            "Default working directory for conversations created by the "
+            "server. Must be inside workspace_root; when only workspace_root "
+            "is set, it defaults to <workspace_root>/project."
         ),
     )
     conversation_worktree_root: Path = Field(
-        default=Path("/tmp/conversation-worktrees"),
+        default=Path("workspace/worktrees"),
         description=(
             "Root directory for conversation git worktrees. Each conversation gets a "
             "subdirectory under this root when using git-backed workspaces with "
-            "worktree=True."
+            "worktree=True. Must be inside workspace_root; when only "
+            "workspace_root is set, it defaults to <workspace_root>/worktrees."
         ),
     )
-    extra_workspace_roots: list[Path] = Field(
-        default_factory=list,
+    container_worktree_root: bool = Field(
+        default=False,
         description=(
-            "Directories that count as workspace roots besides workspace_path "
-            "and conversation_worktree_root. A conversation may only start "
-            "with a working directory inside a workspace root, and the file "
-            "download, archive and workspace routes only serve files inside "
-            "one (403 otherwise)."
+            "Set by the docker runtime for the server inside a conversation "
+            "container only. Git worktrees there keep their host paths (git "
+            "records absolute links), so conversation_worktree_root may lie "
+            "outside workspace_root and counts as a second workspace root."
         ),
     )
     bash_events_dir: Path = Field(
@@ -606,6 +615,38 @@ class Config(BaseModel):
             return _default_secret_key()
         return value
 
+    @model_validator(mode="before")
+    @classmethod
+    def _complete_workspace_layout(cls, data: Any) -> Any:
+        """Fill in the parts of the one-root layout that were not set.
+
+        ``workspace_root`` alone puts ``project/`` and ``worktrees/`` in it.
+        ``workspace_path`` alone makes its parent the root, as in the default
+        ``workspace/project`` (or the folder itself, when its parent is ``/``).
+        """
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        root = data.get("workspace_root")
+        path = data.get("workspace_path")
+        if root is None and path is not None:
+            parent = Path(path).parent
+            root = str(Path(path) if parent == Path(parent.anchor) else parent)
+            data["workspace_root"] = root
+        if root is not None:
+            if path is None:
+                data["workspace_path"] = str(Path(root) / "project")
+            if data.get("conversation_worktree_root") is None:
+                data["conversation_worktree_root"] = str(Path(root) / "worktrees")
+        return data
+
+    @model_validator(mode="after")
+    def _workspace_layout(self) -> Self:
+        problem = workspace_layout_problem(self)
+        if problem:
+            raise ValueError(problem)
+        return self
+
     @model_validator(mode="wrap")
     @classmethod
     def _remember_blank_secret_key(
@@ -646,6 +687,31 @@ class Config(BaseModel):
             setattr(self, "_cipher", cipher)
             setattr(self, "_cipher_keys", keys)
         return cipher
+
+
+def workspace_layout_problem(config: Config) -> str | None:
+    """Why ``config``'s workspace layout is invalid, or None when it is fine.
+
+    There is one workspace root; the default conversation folder and the
+    worktree root live inside it (see ``file_access``).
+    """
+    root = config.workspace_root.resolve()
+    if root == Path(root.anchor):
+        return "workspace_root must not be the filesystem root"
+    if not config.workspace_path.resolve().is_relative_to(root):
+        return (
+            f"workspace_path ({config.workspace_path}) must be inside "
+            f"workspace_root ({config.workspace_root})"
+        )
+    if (
+        not config.container_worktree_root
+        and not config.conversation_worktree_root.resolve().is_relative_to(root)
+    ):
+        return (
+            f"conversation_worktree_root ({config.conversation_worktree_root}) "
+            f"must be inside workspace_root ({config.workspace_root})"
+        )
+    return None
 
 
 def _read_config_file(path: Path) -> dict[str, Any]:

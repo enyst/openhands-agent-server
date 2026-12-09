@@ -1715,9 +1715,9 @@ Preconditions:
 ## Gotchas
 
 - Conversations start, and `GET /api/file/download` and `GET /api/file/archive`
-  read, only inside workspace roots (`F04.workspace-root`,
-  `F14.workspace-guard`). The launcher adds the run's `fixtures/` as a
-  root, so keep fixtures, fixture repositories and workspaces there;
+  read, only inside the workspace root (`F04.workspace-root`,
+  `F14.workspace-guard`). The launcher's root is `server/workspace`, and the
+  run's `fixtures/` links into it, so keep fixtures, fixture repositories and workspaces there;
   elsewhere a start is 400 and a download 403.
 
 - The package is ESM only. Import `clients/typescript/dist/index.js` (most

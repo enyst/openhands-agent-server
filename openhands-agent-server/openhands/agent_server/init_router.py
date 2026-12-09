@@ -39,6 +39,7 @@ from openhands.agent_server.config import (
     TelemetrySpec,
     WebhookSpec,
     export_session_api_key,
+    workspace_layout_problem,
 )
 from openhands.agent_server.conversation_registry import (
     create_conversation_registry,
@@ -237,7 +238,12 @@ def _build_initialized_config(base: Config, req: InitRequest) -> Config:
         updates["max_concurrent_runs"] = req.max_concurrent_runs
     if req.telemetry is not None:
         updates["telemetry"] = req.telemetry
-    return base.model_copy(update=updates)
+    config = base.model_copy(update=updates)
+    # model_copy skips validation, so check the workspace layout here.
+    problem = workspace_layout_problem(config)
+    if problem:
+        raise Invalid(problem)
+    return config
 
 
 def _restore_environ(previous: dict[str, str | None]) -> None:

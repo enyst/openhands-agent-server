@@ -781,9 +781,8 @@ def download_file_query(
         str,
         Query(
             description=(
-                "Absolute file path inside a workspace root (workspace_path, "
-                "conversation_worktree_root or extra_workspace_roots in the "
-                "config). Other paths are 403."
+                "Absolute file path inside the workspace root (workspace_root "
+                "in the config). Other paths are 403."
             )
         ),
     ],

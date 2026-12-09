@@ -53,7 +53,7 @@ def client_factory(tmp_path):
             conversation_service
         )
         # ``tmp_path`` is the workspace root, so its subdirectories are served.
-        config = Config(session_api_keys=[], workspace_path=tmp_path)
+        config = Config(session_api_keys=[], workspace_root=tmp_path)
         context = SimpleNamespace(
             config=config, stores=ServerStores.from_config(config)
         )
@@ -233,7 +233,7 @@ def test_non_local_workspace_returns_404(tmp_path):
 
     conversation_service.get_event_service.side_effect = _get_event_service
     app.dependency_overrides[get_conversation_service] = lambda: conversation_service
-    config = Config(session_api_keys=[], workspace_path=tmp_path)
+    config = Config(session_api_keys=[], workspace_root=tmp_path)
     app.dependency_overrides[get_server_context] = lambda: SimpleNamespace(
         config=config, stores=ServerStores.from_config(config)
     )

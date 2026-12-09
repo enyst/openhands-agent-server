@@ -483,9 +483,10 @@ Preconditions:
   A second server with `OH_WEB_URL=http://127.0.0.1/qa-f02-prefix`, used
   through its prefixed URLs like a browser behind a path-prefix proxy.
   ```sh
-  PREFIXED=$(control-agent-server launch --new --name f02-prefix --env OH_WEB_URL=http://127.0.0.1/qa-f02-prefix --config-json "{\"extra_workspace_roots\":[\"$AGENT_SERVER_VERIFY_RUN/fixtures\"]}" --print-run)
+  PREFIXED=$(control-agent-server launch --new --name f02-prefix --env OH_WEB_URL=http://127.0.0.1/qa-f02-prefix --print-run)
+  cp -a "$F02/workspace" "$PREFIXED/fixtures/qa-f02-workspace"
   trap 'control-agent-server stop --run "$PREFIXED" >/dev/null' EXIT
-  PCID=$(control-agent-server conversation start --run "$PREFIXED" --no-run --tools none --no-autotitle --workspace "$F02/workspace" --print-id)
+  PCID=$(control-agent-server conversation start --run "$PREFIXED" --no-run --tools none --no-autotitle --workspace "$PREFIXED/fixtures/qa-f02-workspace" --print-id)
   control-agent-server api GET /openapi.json --run "$PREFIXED" --auth none --max-chars 200 --check servers.0.url eq /qa-f02-prefix
   control-agent-server exec --run "$PREFIXED" -- bash "$F02/jar.sh" GET "/qa-f02-prefix/api/conversations/$PCID/workspace/qa-f02.html" key 200 'has:qa-f02-workspace-file'
   control-agent-server exec --run "$PREFIXED" --save F02.workspace-cookie-root-path/mint -- bash "$F02/jar.sh" POST /qa-f02-prefix/api/auth/workspace-session key 204

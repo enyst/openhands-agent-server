@@ -10,9 +10,9 @@ workspace picker lists the server user's home and the subdirectories of any
 absolute path. Every operation except `home` and `search_subdirs` also exists
 under `/api/conversations/{runtime_conversation_id}/file/...`, where the path
 must resolve inside that conversation's workspace. Download and archive,
-global and scoped, read only inside a workspace root (`workspace_path`,
-`conversation_worktree_root` and `extra_workspace_roots` in the config; the
-launcher adds the run's `fixtures/` as an extra root), resolve `..` and
+global and scoped, read only inside the workspace root (`workspace_root` in
+the config; the launcher sets it to `server/workspace`, which holds the
+default project and, through links, `fixtures/` and `worktrees/`), resolve `..` and
 symlinks before the check, and refuse the server's own state and `HOME`
 credential directories even inside a root; outside paths are 403 whether
 they exist or not. Saving a workspace (`POST /api/workspaces`) does not make
@@ -42,9 +42,9 @@ Routes: `GET /api/file/home`, `GET /api/file/search_subdirs`,
 - `F14.upload-size`: the SDK's `RemoteWorkspace.file_upload` and the TypeScript `RemoteWorkspace.fileUpload` report the uploaded `file_size`, as `LocalWorkspace.file_upload` does; the upload response carries it as `{"success": true, "file_size": N}`.
 - `F14.upload-atomic`: an overwrite that fails mid-write leaves the previous file intact; today the target is truncated before streaming and keeps a partial file.
 - `F14.download-errors`: downloading a missing file is 404 `File not found`, a directory 400 `Path is not a file`, a relative path 400.
-- `F14.workspace-guard`: the global download and archive refuse every path outside the workspace roots with 403 `Path is outside the workspace` (`/proc/self/environ`, `/etc/passwd`, the run's config and key files, a missing outside file, `..` traversal, a symlink to an outside file or directory, a sibling sharing a root's prefix), while a symlink that stays inside a root is served.
-- `F14.workspace-roots`: `workspace_path`, `conversation_worktree_root` and `extra_workspace_roots` are roots and a saved workspace is not; a directory outside the roots is 403 until the server restarts with it in `extra_workspace_roots`, and 403 again once it is dropped.
-- `F14.protected-paths`: with the server state and `HOME` inside a root (`extra_workspace_roots`), the conversations directory and `HOME` credential directories (`.ssh`, `.openhands`) are 403 `Path is not available for download`, and an archive of a directory that holds them is 403 too.
+- `F14.workspace-guard`: the global download and archive refuse every path outside the workspace root with 403 `Path is outside the workspace` (`/proc/self/environ`, `/etc/passwd`, the run's config and key files, a missing outside file, `..` traversal, a symlink to an outside file or directory, a sibling sharing the root's prefix), while a symlink that stays inside a root is served.
+- `F14.workspace-roots`: `workspace_root` is the one root: the default project, fixtures and worktrees inside it are served and a saved workspace outside it is not; a server whose `workspace_path` is outside `workspace_root` refuses to start; moving the root moves what is served, and resetting it restores the old root.
+- `F14.protected-paths`: with the server state and `HOME` inside the root (`workspace_root` set to the run directory), the conversations directory and `HOME` credential directories (`.ssh`, `.openhands`) are 403 `Path is not available for download`, and an archive of a directory that holds them is 403 too.
 - `F14.mkdir`: `create_directory` creates missing parents, is idempotent and keeps existing contents, the new directory is listed by `search_subdirs`, and a path that is or runs through a file is 400.
 - `F14.home`: `GET /api/file/home` reports the server user's `HOME`, its visible top-level directories as case-insensitively sorted `favorites` (no files, no symlinks), `/` as the only location, and hidden directories only with `include_hidden=true`.
 - `F14.subdirs`: `search_subdirs` lists only the immediate real subdirectories of an absolute path (no files, no symlinks, hidden only with `include_hidden=true`), sorted case-insensitively, with absolute paths.
@@ -314,18 +314,18 @@ Preconditions:
   ```
   The statuses are 404, 400, 400 and 422.
 - **Workspace guard (`F14.workspace-guard`).** Global download and archive
-  of paths outside every root, from outside and from inside a root. `$F`
-  is in the run's `fixtures/` root; `OUT` and that root's sibling sit
-  beside it.
+  of paths outside the root, from outside and from inside it. `$F` is in
+  the run's `fixtures/`, inside the root `server/workspace`; `OUT` sits
+  beside the run's folders and `SIB` beside the root, sharing its prefix.
   ```sh
   OUT="$AGENT_SERVER_VERIFY_RUN/qa-f14-outside"
-  SIB="$AGENT_SERVER_VERIFY_RUN/fixtures-sibling"
+  SIB="$AGENT_SERVER_VERIFY_RUN/server/workspace-sibling"
   mkdir -p "$OUT" "$SIB"
   printf 'outside\n' > "$OUT/secret.txt"
   printf 'sibling\n' > "$SIB/x.txt"
   for P in /proc/self/environ /etc/passwd "$AGENT_SERVER_VERIFY_RUN/private/config.json" \
       "$AGENT_SERVER_VERIFY_RUN/private/session_api_key" "$OUT/secret.txt" "$OUT/missing.txt" \
-      "$F/../../qa-f14-outside/secret.txt" "$SIB/x.txt"; do
+      "$AGENT_SERVER_VERIFY_RUN/server/workspace/../../qa-f14-outside/secret.txt" "$SIB/x.txt"; do
     control-agent-server api GET /api/file/download --query path="$P" --expect 403 \
       --check detail eq 'Path is outside the workspace' > /dev/null
   done
@@ -354,42 +354,50 @@ Preconditions:
   before the check, so the three that leave `$F` are 403 and the one that
   stays inside is served byte for byte. The scoped route refuses the same
   file earlier, with its own 422.
-- **Workspace roots (`F14.workspace-roots`).** The configured roots, a saved
-  workspace that is not one, and an extra root added and dropped by restart.
+- **Workspace roots (`F14.workspace-roots`).** The one root, a saved
+  workspace outside it, a layout the server refuses, and a moved root.
   ```sh
-  ROOT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["workspace_path"])' "$AGENT_SERVER_VERIFY_RUN/private/config.json")
-  WT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["conversation_worktree_root"])' "$AGENT_SERVER_VERIFY_RUN/private/config.json")
-  FX="$AGENT_SERVER_VERIFY_RUN/fixtures"
-  mkdir -p "$ROOT" "$WT/qa-f14"
-  printf 'default\n' > "$ROOT/qa-f14-default.txt"
+  ROOT="$AGENT_SERVER_VERIFY_RUN/server/workspace"
+  python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); assert c["workspace_root"] == sys.argv[2], c' "$AGENT_SERVER_VERIFY_RUN/private/config.json" "$ROOT"
+  WT="$AGENT_SERVER_VERIFY_RUN/worktrees"
+  mkdir -p "$ROOT/project" "$WT/qa-f14"
+  printf 'default\n' > "$ROOT/project/qa-f14-default.txt"
   printf 'wt\n' > "$WT/qa-f14/w.txt"
-  control-agent-server api GET /api/file/download --query path="$ROOT/qa-f14-default.txt" --expect 200 --save F14.workspace-roots/workspace-path
+  control-agent-server api GET /api/file/download --query path="$ROOT/project/qa-f14-default.txt" --expect 200 --save F14.workspace-roots/workspace-path
   control-agent-server api GET /api/file/download --query path="$F/v2.txt" --expect 200 --save F14.workspace-roots/fixtures
   control-agent-server api GET /api/file/download --query path="$WT/qa-f14/w.txt" --expect 200 --save F14.workspace-roots/worktree-root
   EXTRA="$AGENT_SERVER_VERIFY_RUN/qa-f14-extra"
-  mkdir -p "$EXTRA"
+  mkdir -p "$EXTRA/project"
   printf 'extra\n' > "$EXTRA/e.txt"
   control-agent-server api POST /api/workspaces --expect 200 \
     --json "{\"workspaces\": [{\"id\": \"$EXTRA\", \"name\": \"qa-f14-extra\", \"path\": \"$EXTRA\"}]}"
   control-agent-server api GET /api/file/download --query path="$EXTRA/e.txt" --expect 403 --save F14.workspace-roots/saved-is-not-a-root
   control-agent-server api DELETE /api/workspaces --query path="$EXTRA" --expect 200
-  control-agent-server restart --config-json "{\"extra_workspace_roots\": [\"$FX\", \"$EXTRA\"]}"
-  control-agent-server api GET /api/file/download --query path="$EXTRA/e.txt" --expect 200 --save F14.workspace-roots/extra
+  if control-agent-server restart --config-json "{\"workspace_root\": \"$EXTRA\"}"; then false; fi
+  grep -q 'workspace_path .* must be inside workspace_root' "$AGENT_SERVER_VERIFY_RUN/private/server.log"
+  control-agent-server restart --reset-config --config-json "{\"workspace_root\": \"$EXTRA\", \"workspace_path\": \"$EXTRA/project\", \"conversation_worktree_root\": \"$EXTRA/worktrees\"}"
+  control-agent-server api GET /api/file/download --query path="$EXTRA/e.txt" --expect 200 --save F14.workspace-roots/moved
   control-agent-server api GET /api/file/archive --query path="$EXTRA" --query format=tar.gz --expect 200
-  control-agent-server restart --config-json "{\"extra_workspace_roots\": [\"$FX\"]}"
-  control-agent-server api GET /api/file/download --query path="$EXTRA/e.txt" --expect 403 --save F14.workspace-roots/dropped
+  control-agent-server api GET /api/file/download --query path="$F/v2.txt" --expect 403
+  control-agent-server restart --reset-config
+  control-agent-server api GET /api/file/download --query path="$EXTRA/e.txt" --expect 403 --save F14.workspace-roots/restored
+  control-agent-server api GET /api/file/download --query path="$F/v2.txt" --expect 200
   ```
-  `workspace_path` (the default project), the worktree root and the
-  fixtures root are served; the saved workspace stays 403; the directory is readable and archivable
-  only while the config lists it in `extra_workspace_roots`.
-- **Protected paths (`F14.protected-paths`).** A second server whose extra
-  roots hold its own server state and `HOME`; the trap stops it.
+  The default project, fixtures and worktrees inside `server/workspace` are
+  served; the saved workspace outside it stays 403. Moving only
+  `workspace_root` leaves `workspace_path` outside it, so the server exits at
+  startup naming both settings. With the whole layout moved, the new root is
+  readable and archivable and the old fixtures are 403; resetting the config
+  restores the old root.
+- **Protected paths (`F14.protected-paths`).** A second server whose root
+  is its whole run directory, so it holds the server state and `HOME`; the
+  trap stops it.
   ```sh
   B3=$(control-agent-server launch --new --name f14-protected --print-run)
   trap 'control-agent-server stop --run "$B3" > /dev/null' EXIT
   SRV="$B3/server"
   RHOME="$B3/home"
-  control-agent-server restart --run "$B3" --config-json "{\"extra_workspace_roots\": [\"$B3/fixtures\", \"$SRV\", \"$RHOME\"]}"
+  control-agent-server restart --run "$B3" --config-json "{\"workspace_root\": \"$B3\"}"
   B3CID=$(control-agent-server conversation start --run "$B3" --no-run --placeholder-agent --tools none --no-autotitle --print-id)
   mkdir -p "$RHOME/.ssh"
   printf 'key\n' > "$RHOME/.ssh/id_qa"
@@ -404,7 +412,7 @@ Preconditions:
     --check detail eq 'Path is not available for download' --save F14.protected-paths/archive
   control-agent-server api GET /api/file/archive --run "$B3" --query path="$RHOME" --query format=tar.gz --expect 403
   ```
-  With the whole server directory and `HOME` inside roots, a conversation's
+  With the whole server directory and `HOME` inside the root, a conversation's
   `meta.json`, `~/.ssh` and `~/.openhands` stay 403 `Path is not available
   for download` while an ordinary `HOME` file is served, and neither
   directory can be archived because the archive would pack them.
@@ -974,13 +982,15 @@ Preconditions:
   Python ignores `SIGXFSZ`, so the write fails with `EFBIG` instead of
   killing the server. A body under 1 MB stays in Starlette's in-memory
   spool, so the limit hits the handler's write, not the multipart parser.
-- Download and archive read only inside workspace roots; upload and
-  `create_directory` still write any absolute path. The launcher adds the
-  run's `fixtures/` to `extra_workspace_roots`, so fixtures there (and
-  conversation workspaces, which must be inside a root to start at all, see
-  `F04.workspace-root`) are readable; outside the roots the run directory is
-  403. A `--config-json` with `extra_workspace_roots` replaces the list, so
-  the recipes repeat `fixtures/` in it. A saved workspace is not a root; only `extra_workspace_roots` adds one.
+- Download and archive read only inside the workspace root; upload and
+  `create_directory` still write any absolute path. The launcher sets
+  `workspace_root` to `server/workspace` and makes the run's `fixtures/` and
+  `worktrees/` links into it, so fixtures (and conversation workspaces, which
+  must be inside the root to start at all, see `F04.workspace-root`) are
+  readable; the rest of the run directory is 403. A saved workspace is not a
+  root. A `--config-json` that moves `workspace_root` must also move
+  `workspace_path` and `conversation_worktree_root` into it, or the server
+  refuses to start.
 - Outside paths are 403 before the handler looks at the disk, so a missing
   file outside a root is 403, not 404; inside a root the 404 and 400 apply.
 - The protected list is the server's own state (config file, conversations,
@@ -988,8 +998,8 @@ Preconditions:
   (`.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`, `.docker`, `.netrc`,
   `.git-credentials`, `.config/gh`, `.config/gcloud`, `.openhands`) and
   `/proc`, `/sys`, `/dev`. The launcher's `private/` key files are not on it;
-  they are refused only because no root holds them. The filesystem root `/`
-  is never a root, even in `extra_workspace_roots`.
+  they are refused only because the root does not hold them. The filesystem
+  root `/` is never accepted as `workspace_root`.
 - Scoped path checks happen in a router dependency: relative and outside paths
   are 422 there, while the same relative path on a global route is 400.
   `home` and `search_subdirs` have no scoped variant.

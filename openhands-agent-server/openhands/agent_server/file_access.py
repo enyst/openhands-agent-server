@@ -9,9 +9,12 @@ inside one:
 - the conversation-scoped ``/api/conversations/{id}/file/...`` routes, which
   reuse the two global handlers.
 
-The roots are ``Config.workspace_path``, ``Config.conversation_worktree_root``
-(where the server creates worktrees) and ``Config.extra_workspace_roots``.
-The filesystem root is never one. Without the limit a reader could fetch any
+There is one root, ``Config.workspace_root`` (default ``workspace``). The
+default conversation folder (``workspace_path``) and the worktree root must be
+inside it, or the server refuses to start. The one exception is the server
+inside a docker runtime container (``container_worktree_root``): its git
+worktrees keep their host paths, so its worktree root is a second root. The
+filesystem root is never a root. Without the limit a reader could fetch any
 file the server user can read: the config file, the settings and secrets
 stores, ``/proc/self/environ`` (``OH_SECRET_KEY`` and the session API keys),
 ``~/.ssh``; and a conversation started in ``/var/lib/openhands`` or ``HOME``
@@ -57,7 +60,7 @@ logger = get_logger(__name__)
 OUTSIDE_WORKSPACE = "Path is outside the workspace"
 PROTECTED_PATH = "Path is not available for download"
 WORKING_DIR_OUTSIDE = (
-    "The conversation's working directory must be inside a workspace root"
+    "The conversation's working directory must be inside the workspace root"
 )
 WORKING_DIR_PROTECTED = "The conversation's working directory is a protected path"
 
@@ -226,9 +229,12 @@ def protected_paths(config: Config, stores: ServerStores) -> tuple[Path, ...]:
 def workspace_roots(config: Config) -> tuple[Path, ...]:
     roots = _unique(
         [
-            config.workspace_path,
-            config.conversation_worktree_root,
-            *config.extra_workspace_roots,
+            config.workspace_root,
+            # Only inside a docker runtime container, where worktrees keep
+            # their host paths.
+            config.conversation_worktree_root
+            if config.container_worktree_root
+            else None,
         ]
     )
     # "/" as a root would make every path a workspace path.
