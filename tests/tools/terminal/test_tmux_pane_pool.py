@@ -55,6 +55,21 @@ def test_initialize_idempotent():
         p.close()
 
 
+def test_task_shell_that_exits_at_once_names_the_command(tmp_path, monkeypatch):
+    import libtmux
+    from libtmux.exc import TmuxObjectDoesNotExist
+
+    # A failed `su` closes the new window before it can be looked up.
+    def gone(server, window_id):
+        raise TmuxObjectDoesNotExist("window_id", window_id, "list-windows")
+
+    monkeypatch.setattr(libtmux.Window, "from_window_id", staticmethod(gone))
+    terminal = TmuxTerminal(str(tmp_path))
+    with pytest.raises(RuntimeError, match="exited during startup: .*/bin/bash -i"):
+        terminal.initialize()
+    assert not terminal.server.is_alive()
+
+
 @pytest.mark.parametrize("pooled", [False, True], ids=["standalone", "pooled"])
 @pytest.mark.parametrize(
     ("username", "target_uid", "expect_su"),

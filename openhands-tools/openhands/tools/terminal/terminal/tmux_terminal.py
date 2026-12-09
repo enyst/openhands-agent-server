@@ -2,6 +2,7 @@
 
 import logging
 import os
+import shlex
 import subprocess
 import sys
 import time
@@ -285,6 +286,13 @@ def _new_task_window(
         pane = window.active_pane
         assert pane is not None, "Window should have an active pane"
         return window, pane
+    except LibTmuxException as e:
+        with suppress(Exception):
+            session.cmd("kill-window", target=window_id)
+        # The window is gone when its shell exits at once, e.g. a failed su.
+        raise RuntimeError(
+            f"tmux task shell exited during startup: {shlex.join(shell)}"
+        ) from e
     except Exception:
         with suppress(Exception):
             session.cmd("kill-window", target=window_id)

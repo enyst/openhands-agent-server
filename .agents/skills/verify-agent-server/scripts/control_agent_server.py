@@ -4638,6 +4638,7 @@ NEEDS = (
     "chromium",
     "vscode",
     "network",
+    "root",
 )
 
 
@@ -4729,6 +4730,14 @@ def machine_capabilities() -> dict[str, dict[str, Any]]:
             vscode or f"no code-server at {code_server}",
         ),
         "network": network_reachable("https://github.com"),
+        # Recipes that run the server as a throwaway OS account (useradd, setpriv).
+        "root": (
+            os.geteuid() == 0
+            and bool(shutil.which("useradd") and shutil.which("setpriv")),
+            "root with useradd and setpriv"
+            if os.geteuid() == 0
+            else "not running as root",
+        ),
     }
     return {
         name: {"available": ok, "detail": detail}
