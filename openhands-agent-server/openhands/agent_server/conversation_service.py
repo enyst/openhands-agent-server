@@ -2028,7 +2028,14 @@ class ConversationService:
             self.conversation_worktree_root, stored.workspace.working_dir
         )
 
-    def _delete_broken_conversation_dir(self, conversation_id: UUID) -> bool:
+    def project_deletion_dir(self, project_id: UUID) -> Path:
+        # Keep pending history identifiable even if rmtree removes meta.json
+        # before failing and the server restarts before the retry.
+        return self.conversations_dir / ".project-deletions" / project_id.hex
+
+    def _remove_history(
+        self, conversation_id: UUID, project_id: UUID | None = None
+    ) -> bool:
         conversation_dir = self.conversations_dir / conversation_id.hex
         if not conversation_dir.is_dir() or conversation_dir.is_symlink():
             return False
@@ -2046,6 +2053,19 @@ class ConversationService:
             except ConversationLeaseHeldError:
                 return False
 
+        if project_id is not None:
+            pending = self.project_deletion_dir(project_id)
+            try:
+                pending.mkdir(parents=True, exist_ok=True)
+                conversation_dir.rename(pending / conversation_id.hex)
+            except OSError as exc:
+                if lease is not None and generation is not None:
+                    lease.release(generation)
+                raise OperationFailed(
+                    "Failed to prepare project history for deletion"
+                ) from exc
+            return True
+
         if safe_rmtree(
             conversation_dir, f"conversation directory for {conversation_id}"
         ):
@@ -2053,6 +2073,19 @@ class ConversationService:
         if lease is not None and generation is not None:
             lease.release(generation)
         raise OSError(f"Could not delete conversation {conversation_id}")
+
+    async def _remove_inactive_history(
+        self,
+        conversation_id: UUID,
+        stored: StoredConversation | None,
+        project_id: UUID | None,
+    ) -> bool:
+        if project_id is not None and stored is not None:
+            if not await self._remove_unused_worktree(stored):
+                raise OperationFailed("Failed to remove the conversation's worktree")
+        return await asyncio.to_thread(
+            self._remove_history, conversation_id, project_id
+        )
 
     def is_archived(self, conversation_id: UUID) -> bool:
         """Whether the conversation is archived: read-only, without a runtime."""
@@ -2083,7 +2116,8 @@ class ConversationService:
         uses it. Returns False when the removal failed."""
         worktree_dir = self._worktree_dir(stored)
         if worktree_dir is not None and not any(
-            self._worktree_dir(other.stored) == worktree_dir
+            other_id != stored.id
+            and self._worktree_dir(other.stored) == worktree_dir
             and not self.is_archived(other_id)
             for other_id, other in self._conversation_records.items()
         ):
@@ -2130,13 +2164,20 @@ class ConversationService:
             logger.info("Archived conversation %s", conversation_id)
             return True
 
-    async def delete_conversation(self, conversation_id: UUID) -> bool:
+    async def delete_conversation(
+        self, conversation_id: UUID, *, project_id: UUID | None = None
+    ) -> bool:
         event_services = self._event_services
         if event_services is None:
             raise ServiceInactive()
         async with self._conversation_lifecycle(conversation_id):
             event_service = event_services.get(conversation_id)
             record = self._conversation_records.get(conversation_id)
+            if project_id is not None and (
+                record is None
+                or record.stored.tags.get(PROJECT_TAG_KEY) != project_id.hex
+            ):
+                return False
             if event_service is None or not event_service.is_open():
                 broken = conversation_id in self._broken_metadata
                 if record is not None:
@@ -2144,8 +2185,8 @@ class ConversationService:
                     broken = isinstance(item, BrokenConversationInfo)
                 archived = record is not None and self.is_archived(conversation_id)
                 if broken or archived:
-                    if not await asyncio.to_thread(
-                        self._delete_broken_conversation_dir, conversation_id
+                    if not await self._remove_inactive_history(
+                        conversation_id, record.stored if record else None, project_id
                     ):
                         return False
                     event_services.pop(conversation_id, None)
@@ -2194,19 +2235,22 @@ class ConversationService:
                     f"{conversation_id}: {e}"
                 )
             event_services.pop(conversation_id, None)
+            if project_id is not None and not await self._remove_inactive_history(
+                conversation_id, event_service.stored, project_id
+            ):
+                return False
             # Children are orphaned, not cascaded: parent_conversation_id is
             # left dangling, like forked_from_conversation_id on source delete.
             self._conversation_records.pop(conversation_id, None)
             self._credential_bindings.pop(conversation_id, None)
 
-            # Safely remove only the conversation directory (workspace is preserved).
-            # This operation may fail due to permission issues, but we don't want that
-            # to prevent the conversation from being marked as deleted.
-            safe_rmtree(
-                event_service.conversation_dir,
-                f"conversation directory for {conversation_id}",
-            )
-            await self._remove_unused_worktree(event_service.stored)
+            if project_id is None:
+                # Standalone deletion historically treats disk cleanup as best effort.
+                safe_rmtree(
+                    event_service.conversation_dir,
+                    f"conversation directory for {conversation_id}",
+                )
+                await self._remove_unused_worktree(event_service.stored)
 
             logger.info(f"Successfully deleted conversation {conversation_id}")
             return True

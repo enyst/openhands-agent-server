@@ -2314,7 +2314,7 @@ async def test_a_failed_delete_keeps_the_project_to_retry(
     await _join(service, pid, member)
     delete = service.delete_conversation
 
-    async def busy(conversation_id):
+    async def busy(conversation_id, *, project_id):
         raise Conflict("Another server owns the conversation")
 
     monkeypatch.setattr(service, "delete_conversation", busy)
@@ -2484,3 +2484,76 @@ async def test_a_failed_folder_allocation_leaves_no_project(
     assert response.status_code >= 400
 
     assert (await client.get("/api/projects")).json()["projects"] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("archived", [False, True])
+async def test_partial_member_history_deletion_can_be_retried_after_restart(
+    client, service, stores, tmp_path, monkeypatch, archived
+):
+    import shutil
+
+    pid = (await client.post("/api/projects", json={"name": "P"})).json()["id"]
+    cid = await _start(service, tmp_path, tags={"project": pid})
+    url = f"/api/projects/{pid}"
+    if archived:
+        assert (await client.post(f"{url}/archive")).status_code == 200
+    marker = "pending-history.txt"
+    (service.conversations_dir / cid.hex / marker).write_text("member history")
+    remove = shutil.rmtree
+
+    def fail_partway(path, *args, **kwargs):
+        if next(Path(path).rglob(marker), None) is not None:
+            next(Path(path).rglob("meta.json")).unlink()
+            raise OSError("fixture interrupted during removal")
+        return remove(path, *args, **kwargs)
+
+    with monkeypatch.context() as failure:
+        failure.setattr(shutil, "rmtree", fail_partway)
+        failed = await client.delete(url, params={"with_conversations": True})
+    assert failed.status_code == 500
+    assert (await client.get(url)).status_code == 200
+    assert list(service.conversations_dir.rglob(marker))
+
+    async with ConversationService(
+        conversations_dir=service.conversations_dir, stores=stores
+    ) as restarted:
+        from openhands.agent_server.projects_router import delete_project
+
+        await delete_project(UUID(pid), stores, restarted, with_conversations=True)
+    assert (await client.get(url)).status_code == 404
+    assert not list(service.conversations_dir.rglob(marker))
+
+
+@pytest.mark.asyncio
+async def test_archive_retries_failed_member_worktree_removal(
+    client, service, tmp_path, monkeypatch
+):
+    from openhands.agent_server import local_storage
+    from tests.agent_server.test_local_storage import make_repo
+
+    repo = make_repo(tmp_path / "source")
+    service.conversation_worktree_root = tmp_path / "worktrees"
+    pid = (await client.post("/api/projects", json={"name": "P"})).json()["id"]
+    member, _ = await service.start_conversation(
+        StartConversationRequest(
+            agent=Agent(llm=LLM(model="test"), tools=[]),
+            workspace=LocalWorkspace(working_dir=str(repo)),
+            worktree=True,
+            tags={"project": pid},
+        )
+    )
+    worktree = Path(member.workspace.working_dir)
+    assert worktree.is_dir() and worktree != repo
+    url = f"/api/projects/{pid}"
+    with monkeypatch.context() as failure:
+        failure.setattr(local_storage, "safe_rmtree", lambda *args: False)
+        failed = await client.post(f"{url}/archive")
+    assert failed.status_code == 500
+    assert (await client.get(url)).json()["archived_at"] is None
+    assert worktree.is_dir()
+    retried = await client.post(f"{url}/archive")
+    assert retried.status_code == 200 and retried.json()["archived_at"]
+    assert not worktree.exists()
+    assert (repo / "README.md").read_text() == "hi"
+    assert await service.get_persisted_event_service(member.id) is not None

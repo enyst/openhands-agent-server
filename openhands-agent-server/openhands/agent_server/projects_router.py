@@ -853,7 +853,16 @@ async def delete_project(
     for stored, _ in await service.list_tagged_conversations(
         PROJECT_TAG_KEY, project_id.hex
     ):
-        await service.delete_conversation(stored.id)
+        if not await service.delete_conversation(stored.id, project_id=project_id):
+            raise Conflict(
+                "Project membership changed or a conversation is busy. Retry deletion."
+            )
+    if not await asyncio.to_thread(
+        safe_rmtree,
+        service.project_deletion_dir(project_id),
+        "project conversation history",
+    ):
+        raise OperationFailed("Failed to delete the project's conversation history")
     try:
         await asyncio.to_thread(_artifacts(stores).delete_project, project_id)
     except OSError as exc:
