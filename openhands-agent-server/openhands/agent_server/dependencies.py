@@ -24,7 +24,7 @@ from pydantic import TypeAdapter, ValidationError
 from starlette.requests import HTTPConnection
 
 from openhands.agent_server.access import authorize
-from openhands.agent_server.auth import Principal, authenticate
+from openhands.agent_server.auth import Principal, Role, authenticate
 from openhands.agent_server.bash_service import BashEventService
 from openhands.agent_server.config import Config
 from openhands.agent_server.conversation_registry import ConversationRegistry
@@ -257,8 +257,12 @@ async def get_event_service(
         ConversationService, Depends(get_conversation_service)
     ],
     registry: Annotated[ConversationRegistry, Depends(get_conversation_registry)],
+    principal: Annotated[Principal, Depends(check_api_credential)],
 ) -> EventService:
-    if registry.serves_persisted_event_reads(conversation_id):
+    # A reader reads the saved log and never wakes the conversation.
+    if principal.role is Role.READ or registry.serves_persisted_event_reads(
+        conversation_id
+    ):
         event_service = await conversation_service.get_persisted_event_service(
             conversation_id
         )

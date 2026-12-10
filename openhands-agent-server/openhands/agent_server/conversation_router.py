@@ -18,9 +18,11 @@ from pydantic import TypeAdapter, ValidationError
 from openhands.agent_server._secrets_exposure import (
     decrypt_incoming_llm_secrets,
 )
+from openhands.agent_server.auth import Principal, Role
 from openhands.agent_server.conversation_registry import ConversationRegistry
 from openhands.agent_server.conversation_service import ConversationService
 from openhands.agent_server.dependencies import (
+    check_api_credential,
     get_cipher,
     get_conversation_registry,
     get_conversation_service,
@@ -296,6 +298,7 @@ async def reprovision_local_conversation_runtime(
 async def get_conversation_agent_final_response(
     conversation_id: UUID,
     conversation_service: ConversationService = Depends(get_conversation_service),
+    principal: Principal = Depends(check_api_credential),
 ) -> AgentResponseResult:
     """Get the agent's final response for a conversation.
 
@@ -304,7 +307,9 @@ async def get_conversation_agent_final_response(
     if the agent has not produced a final response yet.
     """
     try:
-        event_service = await conversation_service.get_event_service(conversation_id)
+        event_service = await conversation_service.get_event_service(
+            conversation_id, wake=principal.role is Role.WRITE
+        )
     except ConversationArchived:
         response = await run_store(
             conversation_service.archived_final_response, conversation_id
@@ -754,9 +759,12 @@ def _model_router_status(llm: LLM) -> ModelRouterStatus:
 async def get_conversation_model_router(
     conversation_id: UUID,
     conversation_service: ConversationService = Depends(get_conversation_service),
+    principal: Principal = Depends(check_api_credential),
 ) -> ModelRouterStatus:
     """Return model-router state for the conversation's active LLM."""
-    event_service = await conversation_service.get_event_service(conversation_id)
+    event_service = await conversation_service.get_event_service(
+        conversation_id, wake=principal.role is Role.WRITE
+    )
     if event_service is None:
         raise NotFound()
     return _model_router_status(event_service.get_conversation().agent.llm)

@@ -2308,7 +2308,22 @@ class ConversationService:
         matches.sort(key=lambda item: item[0].updated_at, reverse=True)
         return matches
 
-    async def get_event_service(self, conversation_id: UUID) -> EventService | None:
+    async def get_event_service(
+        self, conversation_id: UUID, *, wake: bool = True
+    ) -> EventService | None:
+        """The conversation's running service. With ``wake=False`` (a reader)
+        an idle conversation is not loaded: it raises ``Conflict``."""
+        if not wake and self._event_services is not None:
+            event_service = self._event_services.get(conversation_id)
+            if event_service is not None and event_service.is_open():
+                return event_service
+            if conversation_id in self._conversation_records:
+                if self.is_archived(conversation_id):
+                    raise ConversationArchived()
+                raise Conflict(
+                    "This conversation is not running. Its history can still be read."
+                )
+            return None
         return await self._get_or_load_event_service(conversation_id)
 
     def archived_state(self, conversation_id: UUID) -> ConversationState:
@@ -2335,7 +2350,10 @@ class ConversationService:
         record = self._conversation_records.get(conversation_id)
         if record is None:
             return None
-        return EventService.for_persisted_events(record.stored, self.conversations_dir)
+        # Opening the log lists every event file: keep that off the event loop.
+        return await asyncio.to_thread(
+            EventService.for_persisted_events, record.stored, self.conversations_dir
+        )
 
     async def generate_conversation_title(
         self, conversation_id: UUID, max_length: int = 50, llm: LLM | None = None

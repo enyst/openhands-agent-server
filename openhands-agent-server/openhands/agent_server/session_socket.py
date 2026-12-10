@@ -20,7 +20,7 @@ from pydantic import ValidationError
 
 from openhands.agent_server import sockets
 from openhands.agent_server.access import authorize
-from openhands.agent_server.auth import Principal
+from openhands.agent_server.auth import Principal, Role
 from openhands.agent_server.config import Config
 from openhands.agent_server.conversation_service import (
     CONVERSATION_ARCHIVED_WS_CLOSE,
@@ -60,6 +60,7 @@ from openhands.sdk.agent.stream_context import (
     StreamStarted,
 )
 from openhands.sdk.conversation.event_store import EventLog
+from openhands.sdk.errors import Conflict
 from openhands.sdk.event import StreamingDeltaEvent
 from openhands.sdk.event.conversation_state import ConversationStateUpdateEvent
 
@@ -411,13 +412,20 @@ async def session_socket(
 
     logger.info("session_socket_connected: %s after_seq=%s", conversation_id, after_seq)
     try:
-        event_service = await conv_service.get_event_service(conversation_id)
+        event_service = await conv_service.get_event_service(
+            conversation_id, wake=principal.role is Role.WRITE
+        )
     except ConversationArchived:
         await _safe_close_websocket(websocket, *CONVERSATION_ARCHIVED_WS_CLOSE)
         return
     except CredentialBindingActivationRequired:
         await _safe_close_websocket(
             websocket, code=1013, reason="credential_binding_activation_required"
+        )
+        return
+    except Conflict:  # a reader never wakes an idle conversation
+        await _safe_close_websocket(
+            websocket, code=1013, reason="conversation_not_running"
         )
         return
     if event_service is None:

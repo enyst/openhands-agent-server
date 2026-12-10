@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 
+from openhands.agent_server.auth import CredentialKind, Principal, Role
 from openhands.agent_server.config import Config
 from openhands.agent_server.conversation_registry import ConversationRegistry
 from openhands.agent_server.conversation_router import (
@@ -24,6 +25,12 @@ from openhands.sdk.event.llm_convertible import MessageEvent
 from openhands.sdk.llm import TextContent
 from openhands.sdk.security.confirmation_policy import NeverConfirm
 from openhands.sdk.workspace import LocalWorkspace
+
+
+_WRITER = Principal(CredentialKind.SESSION_API_KEY)
+# An archived conversation's final response is read without a runtime, so a
+# reader, who never wakes a conversation, gets it too.
+_READER = Principal(CredentialKind.JWT, subject="github:1", role=Role.READ)
 
 
 def _request(workspace: Path) -> StartConversationRequest:
@@ -120,7 +127,7 @@ async def test_archived_conversation_refuses_runtime_routes(tmp_path):
         # Bash, files, git and VS Code: their workspace is gone.
         with pytest.raises(ConversationArchived):
             await bind_local_conversation_runtime(
-                info.id, MagicMock(), service, _registry(service)
+                info.id, MagicMock(), service, _WRITER
             )
 
 
@@ -158,5 +165,5 @@ async def test_archive_preserves_final_response_on_selected_branch(tmp_path):
         assert await service.archive_conversation(info.id)
 
     async with ConversationService(conversations_dir=tmp_path / "c") as service:
-        result = await get_conversation_agent_final_response(info.id, service)
+        result = await get_conversation_agent_final_response(info.id, service, _READER)
         assert result.response == "selected answer"

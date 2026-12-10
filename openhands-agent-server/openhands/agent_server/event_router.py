@@ -16,9 +16,11 @@ from fastapi import (
 )
 from starlette.responses import JSONResponse
 
+from openhands.agent_server.auth import Principal
 from openhands.agent_server.conversation_registry import ConversationRegistry
 from openhands.agent_server.conversation_service import ConversationService
 from openhands.agent_server.dependencies import (
+    check_api_credential,
     get_conversation_registry,
     get_conversation_service,
     get_event_service,
@@ -344,10 +346,11 @@ async def _gateway_context(
     conversation_id: UUID,
     conversation_service: ConversationService = Depends(get_conversation_service),
     registry: ConversationRegistry = Depends(get_conversation_registry),
+    principal: Principal = Depends(check_api_credential),
 ) -> tuple[EventService, float]:
     deadline = time.monotonic() + _GATEWAY_RUN_TIMEOUT_SECONDS
     event_service = await get_event_service(
-        conversation_id, conversation_service, registry
+        conversation_id, conversation_service, registry, principal
     )
     return event_service, deadline
 
