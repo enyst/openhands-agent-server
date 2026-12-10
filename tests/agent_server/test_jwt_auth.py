@@ -365,3 +365,17 @@ def test_init_still_accepts_secret_key_next_to_public_keys(dormant_app, es384):
         )
 
         assert response.status_code == 200
+
+
+def test_member_tokens_need_a_write_log_to_start(es384, tmp_path):
+    from openhands.agent_server.__main__ import member_tokens_without_write_log
+
+    assert member_tokens_without_write_log(config_for(es384))
+    logged = config_for(es384).model_copy(
+        update={"write_log_path": tmp_path / "write_log.jsonl"}
+    )
+    assert not member_tokens_without_write_log(logged)
+    # Keys alone (no issuer trust) keep the log optional.
+    assert not member_tokens_without_write_log(
+        Config(session_api_keys=["key"], write_log_path=None)
+    )

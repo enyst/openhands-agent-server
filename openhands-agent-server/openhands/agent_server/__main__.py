@@ -65,6 +65,15 @@ def _auth_opted_out() -> bool:
     return bool(config and config.auth_disabled)
 
 
+def member_tokens_without_write_log(config) -> bool:
+    """True when member tokens are trusted but writes would go unrecorded.
+
+    Trusting an issuer (``OH_AUTH_PUBLIC_KEYS_*``) admits members; the write
+    log is their audit trail, so it is a prerequisite, not an option.
+    """
+    return bool(config.auth_public_keys) and config.write_log_path is None
+
+
 def _is_loopback_host(host: str) -> bool:
     if host == "localhost":
         return True
@@ -335,6 +344,14 @@ def main() -> None:
                 "loopback address with --host, or set OH_AUTH_DISABLED=true to "
                 "run unauthenticated deliberately."
             )
+
+    server_config = _load_server_config()
+    if server_config is not None and member_tokens_without_write_log(server_config):
+        sys.exit(
+            "Refusing to start: member tokens are trusted (OH_AUTH_PUBLIC_KEYS_*) "
+            "but no write log is set. Set OH_WRITE_LOG_PATH to a private, "
+            "writable file so every member's writes are recorded."
+        )
 
     os.environ[_INTERNAL_SERVER_URL_ENV] = _get_internal_server_url(host, args.port)
 
