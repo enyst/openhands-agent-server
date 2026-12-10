@@ -18,7 +18,10 @@ from openhands.agent_server.api import create_app
 from openhands.agent_server.auth import Role, authenticate
 from openhands.agent_server.bash_service import BashEventService
 from openhands.agent_server.config import Config
+from openhands.agent_server.conversation_service import ConversationService
 from openhands.agent_server.dependencies import get_server_bash_event_service
+from openhands.agent_server.event_service import EventService
+from openhands.sdk.errors import Conflict
 from tests.agent_server.conftest import Issuer, bearer
 
 
@@ -284,3 +287,31 @@ def test_token_socket_closes_when_the_token_expires(es384):
             ws.receive_json()
 
     assert closed.value.code == 4001
+
+
+@pytest.fixture
+async def conversations(tmp_path):
+    async with ConversationService(conversations_dir=tmp_path) as service:
+        yield service
+
+
+async def test_reader_lookup_of_an_idle_conversation_is_a_conflict(conversations):
+    cid = uuid4()
+    conversations._conversation_records[cid] = MagicMock()  # saved, not running
+
+    with pytest.raises(Conflict, match="not running"):
+        await conversations.get_event_service(cid, wake=False)
+    assert cid not in conversations._event_services
+
+
+async def test_reader_lookup_of_an_unknown_conversation_finds_nothing(conversations):
+    assert await conversations.get_event_service(uuid4(), wake=False) is None
+
+
+async def test_reader_lookup_of_a_running_conversation_serves_it(conversations):
+    cid = uuid4()
+    running = AsyncMock(spec=EventService)
+    running.is_open = MagicMock(return_value=True)
+    conversations._event_services[cid] = running
+
+    assert await conversations.get_event_service(cid, wake=False) is running

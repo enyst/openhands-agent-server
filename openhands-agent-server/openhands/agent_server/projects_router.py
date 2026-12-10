@@ -43,8 +43,10 @@ from fastapi import (
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 
+from openhands.agent_server.auth import Principal, Role
 from openhands.agent_server.conversation_service import ConversationService
 from openhands.agent_server.dependencies import (
+    check_api_credential,
     get_conversation_service,
     get_settings_store,
     get_stores,
@@ -1012,6 +1014,7 @@ async def read_project_conversation(
     stores: _Stores,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     service: ConversationService = Depends(get_conversation_service),
+    principal: Principal = Depends(check_api_credential),
 ) -> ProjectTranscriptResponse:
     """The latest messages of a project member, without its tool calls.
 
@@ -1020,7 +1023,9 @@ async def read_project_conversation(
     catch up on a conversation without reading every event.
     """
     _find(await _load(_store(stores)), project_id)
-    event_service = await service.get_event_service(conversation_id)
+    event_service = await service.get_event_service(
+        conversation_id, wake=principal.role is Role.WRITE
+    )
     if (
         event_service is None
         or event_service.stored.tags.get(PROJECT_TAG) != project_id.hex

@@ -33,7 +33,7 @@ from fastapi import (
 from starlette.websockets import WebSocketState
 
 from openhands.agent_server.access import authorize
-from openhands.agent_server.auth import Principal, authenticate
+from openhands.agent_server.auth import Principal, Role, authenticate
 from openhands.agent_server.bash_service import BashEventService
 from openhands.agent_server.config import Config
 from openhands.agent_server.conversation_service import ConversationService
@@ -53,6 +53,7 @@ from openhands.agent_server.models import (
 )
 from openhands.agent_server.pub_sub import MaxSubscribersError, Subscriber
 from openhands.sdk import Event, Message
+from openhands.sdk.errors import Conflict
 from openhands.sdk.event import StreamingDeltaEvent
 from openhands.sdk.event.conversation_state import (
     FULL_STATE_KEY,
@@ -277,12 +278,17 @@ async def events_socket(
 
     logger.info(f"Event Websocket Connected: {conversation_id}")
     try:
-        event_service = await conv_service.get_event_service(conversation_id)
+        event_service = await conv_service.get_event_service(
+            conversation_id, wake=principal.role is Role.WRITE
+        )
     except CredentialBindingActivationRequired:
         await websocket.close(
             code=1013,
             reason="credential_binding_activation_required",
         )
+        return
+    except Conflict:  # a reader never wakes an idle conversation
+        await websocket.close(code=1013, reason="conversation_not_running")
         return
     if event_service is None:
         logger.warning(f"Converation not found: {conversation_id}")

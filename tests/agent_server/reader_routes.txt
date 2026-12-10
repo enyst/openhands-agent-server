@@ -60,6 +60,7 @@ GET /api/plugins/marketplace
 GET /api/profiles
 GET /api/profiles/{name}
 GET /api/projects
+GET /api/projects/summaries
 GET /api/projects/{project_id}
 GET /api/projects/{project_id}/artifacts
 GET /api/projects/{project_id}/artifacts/{name}
