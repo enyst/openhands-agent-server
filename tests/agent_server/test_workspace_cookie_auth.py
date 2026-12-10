@@ -21,7 +21,6 @@ from openhands.agent_server.dependencies import (
     WORKSPACE_SESSION_COOKIE_NAME,
     get_conversation_service,
 )
-from openhands.agent_server.event_service import EventService
 from openhands.agent_server.workspace_session import (
     WORKSPACE_SESSION_TTL_SECONDS,
     WorkspaceSessionStore,
@@ -47,18 +46,15 @@ def client_factory(tmp_path):
     ) -> TestClient:
         ws = workspace_dir if workspace_dir is not None else tmp_path
 
-        event_service = AsyncMock(spec=EventService)
-        event_service.stored = SimpleNamespace(
-            workspace=LocalWorkspace(working_dir=str(ws))
-        )
+        conversation = SimpleNamespace(workspace=LocalWorkspace(working_dir=str(ws)))
         conversation_service = AsyncMock(spec=ConversationService)
 
-        async def _get_event_service(cid: UUID):
+        async def _get_conversation(cid: UUID):
             if cid == conversation_id:
-                return event_service
+                return conversation
             return None
 
-        conversation_service.get_event_service.side_effect = _get_event_service
+        conversation_service.get_conversation.side_effect = _get_conversation
 
         app = create_app(
             Config(

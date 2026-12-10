@@ -15,13 +15,12 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse
 from fastapi.routing import APIRoute
 
+from openhands.agent_server.auth import Principal, Role
 from openhands.agent_server.bash_router import bash_router
-from openhands.agent_server.conversation_registry import ConversationRegistry
 from openhands.agent_server.conversation_service import ConversationService
 from openhands.agent_server.dependencies import (
-    get_conversation_registry,
+    check_api_credential,
     get_conversation_service,
-    get_event_service,
     get_vscode_service,
 )
 from openhands.agent_server.file_router import file_router
@@ -39,10 +38,10 @@ async def bind_local_conversation_runtime(
     runtime_conversation_id: UUID,
     request: Request,
     conversation_service: ConversationService = Depends(get_conversation_service),
-    registry: ConversationRegistry = Depends(get_conversation_registry),
+    principal: Principal = Depends(check_api_credential),
 ) -> None:
-    event_service = await get_event_service(
-        runtime_conversation_id, conversation_service, registry
+    event_service = await conversation_service.get_event_service(
+        runtime_conversation_id, wake=principal.role is Role.WRITE
     )
     if event_service is None:
         raise NotFound("Conversation not found")

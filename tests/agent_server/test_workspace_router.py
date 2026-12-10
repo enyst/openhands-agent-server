@@ -12,7 +12,6 @@ from openhands.agent_server.api import add_domain_error_handler
 from openhands.agent_server.config import Config
 from openhands.agent_server.conversation_service import ConversationService
 from openhands.agent_server.dependencies import get_conversation_service
-from openhands.agent_server.event_service import EventService
 from openhands.agent_server.file_access import CONVERSATION_OUTSIDE_WORKSPACE
 from openhands.agent_server.persistence import ServerStores
 from openhands.agent_server.server_context import get_server_context
@@ -37,19 +36,16 @@ def client_factory(tmp_path):
         app.include_router(workspace_router, prefix="/api")
 
         ws = workspace_dir if workspace_dir is not None else tmp_path
-        event_service = AsyncMock(spec=EventService)
-        event_service.stored = SimpleNamespace(
-            workspace=LocalWorkspace(working_dir=str(ws))
-        )
+        conversation = SimpleNamespace(workspace=LocalWorkspace(working_dir=str(ws)))
 
         conversation_service = AsyncMock(spec=ConversationService)
 
-        async def _get_event_service(cid: UUID):
+        async def _get_conversation(cid: UUID):
             if cid == conversation_id:
-                return event_service
+                return conversation
             return None
 
-        conversation_service.get_event_service.side_effect = _get_event_service
+        conversation_service.get_conversation.side_effect = _get_conversation
         app.dependency_overrides[get_conversation_service] = lambda: (
             conversation_service
         )
@@ -221,18 +217,17 @@ def test_non_local_workspace_returns_404(tmp_path):
     add_domain_error_handler(app)
     app.include_router(workspace_router, prefix="/api")
 
-    event_service = AsyncMock(spec=EventService)
-    event_service.stored = SimpleNamespace(
+    conversation = SimpleNamespace(
         workspace=RemoteWorkspace(
             host="https://example.invalid", working_dir="/workspace"
         )
     )
     conversation_service = AsyncMock(spec=ConversationService)
 
-    async def _get_event_service(found_cid: UUID):
-        return event_service if found_cid == cid else None
+    async def _get_conversation(found_cid: UUID):
+        return conversation if found_cid == cid else None
 
-    conversation_service.get_event_service.side_effect = _get_event_service
+    conversation_service.get_conversation.side_effect = _get_conversation
     app.dependency_overrides[get_conversation_service] = lambda: conversation_service
     config = Config(session_api_keys=[], workspace_root=tmp_path)
     app.dependency_overrides[get_server_context] = lambda: SimpleNamespace(

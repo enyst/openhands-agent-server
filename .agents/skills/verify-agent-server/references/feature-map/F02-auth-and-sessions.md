@@ -64,7 +64,8 @@ Routes: `POST /api/auth/workspace-session`, `DELETE /api/auth/workspace-session`
 - `F02.role-read-routes`: an `api:read` token reads: `GET` routes, secret names (`GET /api/settings/secrets`), a `POST` that only queries (`POST .../events/batch`), workspace files with the bearer, a workspace cookie it mints, and Git diffs of files inside the serving root; a diff of a path outside the root or under a protected path is 403 for a reader (a diff holds the whole file) but not for a writer.
 - `F02.role-write-refused`: an `api:read` token gets 403 `{"detail": "This needs write access"}` on every write, including the `GET`s that write (a secret value, `file/download` of any host path, Git search with the stored token), the skill, plugin, sub-agent and hook `POST`s (they load caller-chosen project dirs, org repos and marketplaces) and any request with `X-Expose-Secrets`, before the handler runs; the `/v1/*` gateway does not take read tokens at all (401). Docker runtimes are not used with member sign-in, so every route into one (and its sockets) needs write access, GETs included; there is no read path into a container.
 - `F02.role-sockets`: an `api:read` token opens `/sockets/events/{id}`, `/sockets/session/{id}` and `/sockets/bash-events` and receives, but each frame it sends is answered with an error frame (`ServerErrorEvent`, `error`, `BashError`) with code `Forbidden`, the socket stays open, and no message is sent and no command runs. A token's socket is closed with 4001 `Token expired` when the token lapses, idle or not, so a removed or demoted member must reconnect with a fresh token.
-- `F02.write-log`: with `OH_WRITE_LOG_PATH` set (a `--jwt-issuer` run sets it to `<run>/write_log.jsonl`), each write that passes the role check (HTTP, or a socket frame as method `WS`) appends one line: time, credential kind, token subject, the token's display name (its `name` claim, so a member's writes read by name; `null` without one), method, route template and path parameters, never bodies, queries or secret values; reads add nothing. When the line cannot be saved the write is refused with 503 and reads still work. The log is required once issuer keys are trusted: `agent-server` started with `OH_AUTH_PUBLIC_KEYS_*` and no `OH_WRITE_LOG_PATH` exits with "Refusing to start: member tokens are trusted".
+- `F02.role-idle`: a reader never wakes a conversation that is not running. Its event reads (`events/search`, `count`, `{event_id}`, `batch`) come from the saved history, and its workspace files from the saved record. Runtime routes (Git, bash history, trajectory), `agent_final_response`, `model_router` and a project transcript get 409 `This conversation is not running. Its history can still be read.`. `/sockets/events/{id}` and `/sockets/session/{id}` close with 1013 `conversation_not_running` (4004 when the conversation doesn't exist). Once a writer wakes the conversation, the reader's next socket attaches.
+- `F02.write-log`: with `OH_WRITE_LOG_PATH` set (a `--jwt-issuer` run sets it to `<run>/write_log.jsonl`), each write that passes the role check (HTTP, or a socket frame as method `WS`) appends one line: time, credential kind, token subject, the token's display name (its `name` claim, so a member's writes read by name; `null` without one), method, route template and path parameters, never bodies, queries or secret values; reads add nothing. When the line cannot be saved the write is refused with 503 and reads still work. The log is required once issuer keys are trusted: `agent-server` started with `OH_AUTH_PUBLIC_KEYS_*` and a missing or unusable `OH_WRITE_LOG_PATH` exits with "Refusing to start: member tokens are trusted".
 - `F02.workspace-session-ipv6-loopback`: a mint reached through the IPv6 loopback (`Host: [::1]:PORT`) gets `Secure; Partitioned`, like `localhost` and `127.0.0.1`.
 
 ## How to get to it (agent POV)
@@ -513,7 +514,7 @@ Preconditions:
   may sign `init` tokens, so `jwt-init-scope` is a valid token in the wrong
   scope), and the token-minted cookie is a random value that lasts no longer
   than the token (the CLI signs for 300 seconds) and opens workspace files only.
-- **Read and write roles (`F02.role-read-routes`, `F02.role-write-refused`, `F02.role-sockets`, `F02.write-log`).**
+- **Read and write roles (`F02.role-read-routes`, `F02.role-write-refused`, `F02.role-sockets`, `F02.role-idle`, `F02.write-log`).**
   A second `--jwt-issuer` server, whose key may also sign `api:read` tokens
   (`--auth jwt-read`, the token a read member or Guest gets) and which logs
   writes to `<run>/write_log.jsonl`. The session key is used only to start a
@@ -550,15 +551,31 @@ Preconditions:
   control-agent-server api POST "/api/conversations/$RCID/events/batch" --run "$ROLES" --auth jwt-read --json '[]' --expect 200 --save F02.role-read-routes/post-that-reads
   control-agent-server api GET "/api/conversations/$RCID/workspace/qa-f02.html" --run "$ROLES" --auth jwt-read --expect 200 --save F02.role-read-routes/workspace-bearer
   control-agent-server api GET "/api/conversations/$RCID/git/diff?path=$ROLES/fixtures/served/qa-f02/qa-f02.html" --run "$ROLES" --auth jwt-read --expect 200 --save F02.role-read-routes/diff-inside-root
-  control-agent-server api GET "/api/git/diff?path=/etc/hostname" --run "$ROLES" --auth jwt-read --expect 403 --check detail eq 'Path is outside the workspace' --save F02.role-read-routes/diff-outside-root
+  control-agent-server api GET "/api/git/diff?path=/etc/hostname" --run "$ROLES" --auth jwt-read --expect 403 --check detail eq "This file is outside the workspace folder, so it can't be read here" --save F02.role-read-routes/diff-outside-root
   control-agent-server api GET "/api/git/diff?path=/etc/hostname" --run "$ROLES" --auth jwt --expect 200
   control-agent-server api POST /api/auth/workspace-session --run "$ROLES" --auth jwt-read --jar f02-roles --expect 204
   control-agent-server api GET "/api/conversations/$RCID/workspace/qa-f02.html" --run "$ROLES" --auth none --jar f02-roles --expect 200 --save F02.role-read-routes/workspace-cookie
   control-agent-server ws listen /sockets/bash-events --run "$ROLES" --auth jwt-frame --send '{"command":"echo qa-f02-write"}' --until-kind BashOutput --duration 20
   jq -s -e '(map(select(.credential == "jwt") | .method + " " + .route) == ["PUT /api/settings/secrets", "WS /sockets/bash-events"]) and all(.credential != "jwt" or .name == "QA Member") and any(.method == "POST" and .route == "/api/conversations") and all(.method != "GET" or .route == "/api/settings") and (tostring | contains("qa-f02") | not)' "$LOG"
-  control-agent-server restart --run "$ROLES" --env OH_WRITE_LOG_PATH="$ROLES"
+  control-agent-server api POST "/api/conversations/$RCID/events" --run "$ROLES" --auth jwt --json '{"role":"user","content":[{"type":"text","text":"qa-f02-idle-history"}],"run":false}' --expect 2xx
+  control-agent-server restart --run "$ROLES"
+  LOADS=$(control-agent-server logs --run "$ROLES" --grep 'Confirmation policy set' | jq .total_matching)
+  control-agent-server api GET "/api/conversations/$RCID/events/search?limit=50&sort_order=TIMESTAMP_DESC" --run "$ROLES" --auth jwt-read --expect 200 --save F02.role-idle/history \
+    | jq -e 'any(.response.body.items[]; .kind == "MessageEvent")'
+  control-agent-server api GET "/api/conversations/$RCID/workspace/qa-f02.html" --run "$ROLES" --auth jwt-read --expect 200 --save F02.role-idle/workspace
+  control-agent-server api GET "/api/conversations/$RCID/git/changes" --run "$ROLES" --auth jwt-read --expect 409 --check detail eq 'This conversation is not running. Its history can still be read.' --save F02.role-idle/runtime
+  control-agent-server ws listen "/sockets/session/$RCID" --run "$ROLES" --auth jwt-read-frame --query after_seq=-1 --expect-close 1013 --duration 10 --save F02.role-idle/session-socket
+  control-agent-server ws listen "/sockets/events/$RCID" --run "$ROLES" --auth jwt-read-header --expect-close 1013 --duration 10 --save F02.role-idle/events-socket
+  control-agent-server logs --run "$ROLES" --grep 'Confirmation policy set' | jq -e ".total_matching == $LOADS"
+  control-agent-server api GET "/api/conversations/$RCID/events/count" --run "$ROLES" --auth jwt --expect 200
+  control-agent-server logs --run "$ROLES" --grep 'Confirmation policy set' | jq -e ".total_matching == $LOADS + 1"
+  control-agent-server ws listen "/sockets/session/$RCID" --run "$ROLES" --auth jwt-read-frame --query after_seq=-1 --until-kind durable:MessageEvent --duration 10 --save F02.role-idle/attach-after-wake
+  mv "$LOG" "$LOG.saved"
+  mkdir "$LOG"
   control-agent-server api DELETE /api/settings/secrets/QA_F02_ROLE --run "$ROLES" --auth jwt --expect 503 --save F02.write-log/unwritable
   control-agent-server api GET /api/settings/secrets --run "$ROLES" --auth jwt --expect 200 --check secrets.0.name eq QA_F02_ROLE
+  if control-agent-server restart --run "$ROLES"; then false; fi
+  control-agent-server logs --run "$ROLES" --grep "Refusing to start: member tokens are trusted" | jq -e '.total_matching > 0'
   control-agent-server stop --run "$ROLES"
   ```
   The reader sees everything a page shows (counts, secret names, skills,
@@ -566,7 +583,11 @@ Preconditions:
   write, sockets included, without the socket closing. The write log holds
   exactly the writes that passed: the session key's own `GET /api/settings`
   with `X-Expose-Secrets` and conversation start, and the writer token's
-  secret and socket frame, with no body or secret value in any line.
+  secret and socket frame, with no body or secret value in any line. After a
+  restart the conversation is idle: the reader still reads its history and
+  files but wakes nothing (the "Confirmation policy set" log line, written
+  each time a conversation loads, does not appear), until a writer's read
+  loads it and the reader's socket attaches.
 - **Legacy `SESSION_API_KEY` (`F02.legacy-env-key`).** A second server whose
   only key is the legacy variable.
 

@@ -11,7 +11,9 @@ from types import FrameType
 import uvicorn
 from uvicorn import Config
 
+from openhands.agent_server.access import open_write_log
 from openhands.agent_server.auth import auth_enabled
+from openhands.agent_server.config import Config as ServerConfig
 from openhands.agent_server.logging_config import LOGGING_CONFIG
 from openhands.sdk.logger import DEBUG, get_logger
 
@@ -65,13 +67,23 @@ def _auth_opted_out() -> bool:
     return bool(config and config.auth_disabled)
 
 
-def member_tokens_without_write_log(config) -> bool:
-    """True when member tokens are trusted but writes would go unrecorded.
-
-    Trusting an issuer (``OH_AUTH_PUBLIC_KEYS_*``) admits members; the write
-    log is their audit trail, so it is a prerequisite, not an option.
-    """
-    return bool(config.auth_public_keys) and config.write_log_path is None
+def _check_member_write_log(config: ServerConfig) -> None:
+    if not config.auth_public_keys:
+        return
+    if config.write_log_path is None:
+        sys.exit(
+            "Refusing to start: member tokens are trusted (OH_AUTH_PUBLIC_KEYS_*) "
+            "but no write log is set. Set OH_WRITE_LOG_PATH to a private, "
+            "writable file so every member's writes are recorded."
+        )
+    try:
+        with open_write_log(config.write_log_path):
+            pass  # Probe the same append operation without recording a write.
+    except OSError as exc:
+        sys.exit(
+            "Refusing to start: member tokens are trusted but OH_WRITE_LOG_PATH "
+            f"cannot be opened for append: {exc}"
+        )
 
 
 def _is_loopback_host(host: str) -> bool:
@@ -346,12 +358,8 @@ def main() -> None:
             )
 
     server_config = _load_server_config()
-    if server_config is not None and member_tokens_without_write_log(server_config):
-        sys.exit(
-            "Refusing to start: member tokens are trusted (OH_AUTH_PUBLIC_KEYS_*) "
-            "but no write log is set. Set OH_WRITE_LOG_PATH to a private, "
-            "writable file so every member's writes are recorded."
-        )
+    if server_config is not None:
+        _check_member_write_log(server_config)
 
     os.environ[_INTERNAL_SERVER_URL_ENV] = _get_internal_server_url(host, args.port)
 

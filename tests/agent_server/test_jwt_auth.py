@@ -4,6 +4,8 @@ import base64
 import hashlib
 import hmac
 import json
+import os
+import stat
 import time
 
 import pytest
@@ -12,6 +14,7 @@ from fastapi.testclient import TestClient
 from joserfc import jwk, jwt
 from pydantic import SecretStr, ValidationError
 
+from openhands.agent_server.__main__ import _check_member_write_log
 from openhands.agent_server.api import create_app
 from openhands.agent_server.auth import CredentialKind, auth_enabled, authenticate
 from openhands.agent_server.config import Config
@@ -368,14 +371,35 @@ def test_init_still_accepts_secret_key_next_to_public_keys(dormant_app, es384):
 
 
 def test_member_tokens_need_a_write_log_to_start(es384, tmp_path):
-    from openhands.agent_server.__main__ import member_tokens_without_write_log
+    with pytest.raises(SystemExit, match="no write log is set"):
+        _check_member_write_log(config_for(es384))
+    with pytest.raises(SystemExit, match="cannot be opened for append"):
+        _check_member_write_log(config_for(es384, write_log_path=tmp_path))
 
-    assert member_tokens_without_write_log(config_for(es384))
-    logged = config_for(es384).model_copy(
-        update={"write_log_path": tmp_path / "write_log.jsonl"}
-    )
-    assert not member_tokens_without_write_log(logged)
-    # Keys alone (no issuer trust) keep the log optional.
-    assert not member_tokens_without_write_log(
-        Config(session_api_keys=["key"], write_log_path=None)
-    )
+
+def test_member_startup_preserves_the_write_log(es384, tmp_path):
+    path = tmp_path / "logs" / "writes.jsonl"
+    config = config_for(es384, write_log_path=path)
+    _check_member_write_log(config)
+    assert path.read_bytes() == b""
+    if os.name == "posix":
+        assert stat.S_IMODE(path.stat().st_mode) & 0o077 == 0
+
+    path.write_bytes(b'{"prior":true}\n')
+    before = path.stat().st_mode
+    _check_member_write_log(config)
+    assert path.read_bytes() == b'{"prior":true}\n'
+    assert path.stat().st_mode == before
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="requires a POSIX FIFO")
+@pytest.mark.timeout(5)
+def test_member_startup_refuses_fifo_without_waiting(es384, tmp_path):
+    path = tmp_path / "audit-fifo"
+    os.mkfifo(path)
+    with pytest.raises(SystemExit, match="cannot be opened for append"):
+        _check_member_write_log(config_for(es384, write_log_path=path))
+
+
+def test_key_only_startup_keeps_the_log_optional():
+    _check_member_write_log(Config(session_api_keys=["key"], write_log_path=None))
