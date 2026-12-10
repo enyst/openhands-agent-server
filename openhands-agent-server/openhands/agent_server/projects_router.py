@@ -43,10 +43,8 @@ from fastapi import (
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 
-from openhands.agent_server.conversation_registry import ConversationRegistry
 from openhands.agent_server.conversation_service import ConversationService
 from openhands.agent_server.dependencies import (
-    get_conversation_registry,
     get_conversation_service,
     get_settings_store,
     get_stores,
@@ -817,7 +815,6 @@ async def archive_project(
     project_id: UUID,
     stores: _Stores,
     service: ConversationService = Depends(get_conversation_service),
-    registry: ConversationRegistry = Depends(get_conversation_registry),
 ) -> ProjectItem:
     """Archive a project: it takes no new work, and its conversations are
     archived, so their history is read-only and their runtimes are gone.
@@ -845,7 +842,7 @@ async def archive_project(
     for stored, _ in await service.list_tagged_conversations(
         PROJECT_TAG_KEY, project_id.hex
     ):
-        await registry.archive_conversation(stored.id)
+        await service.archive_conversation(stored.id)
     if archived.own_working_dir:
         await asyncio.to_thread(
             safe_rmtree,
