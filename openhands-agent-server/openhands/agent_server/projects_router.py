@@ -51,6 +51,7 @@ from openhands.agent_server.dependencies import (
     get_settings_store,
     get_stores,
 )
+from openhands.agent_server.exceptions import ConversationArchived
 from openhands.agent_server.experimental_features import feature_enabled_now
 from openhands.agent_server.models import StoredConversation
 from openhands.agent_server.persistence import (
@@ -790,6 +791,16 @@ async def update_project(
     return updated
 
 
+async def _remove_own_working_dir(project: ProjectItem) -> None:
+    """Remove the coordinator folder the server made for the project."""
+    if project.own_working_dir and not await asyncio.to_thread(
+        safe_rmtree,
+        Path(project.own_working_dir),
+        f"workspace of project {project.id}",
+    ):
+        raise OperationFailed("Failed to remove the project's workspace")
+
+
 @projects_router.delete(
     "/{project_id}",
     response_model=DeleteResponse,
@@ -815,22 +826,16 @@ async def delete_project(
             "Deleting a project deletes its conversations; confirm with "
             "with_conversations=true, or archive the project to keep them"
         )
-    removed = False
-
-    def apply(current: PersistedProjects) -> PersistedProjects:
-        nonlocal removed
-        remaining = _without(current, project_id)
-        removed = remaining is not current
-        return remaining
-
-    await _update(_store(stores), apply)
-    if not removed:
-        raise NotFound("Project not found")
+    project = _find(await _load(_store(stores)), project_id)
+    # The project leaves the catalog last, so a delete that fails partway
+    # can be retried.
     for stored, _ in await service.list_tagged_conversations(
         PROJECT_TAG_KEY, project_id.hex
     ):
         await service.delete_conversation(stored.id)
     await asyncio.to_thread(_artifacts(stores).delete_project, project_id)
+    await _remove_own_working_dir(project)
+    await _update(_store(stores), lambda current: _without(current, project_id))
     return DeleteResponse()
 
 
@@ -853,7 +858,7 @@ async def archive_project(
     is marked archived only once all its conversations are, so a failed
     archive leaves it open and can be retried.
     """
-    _find(await _load(_store(stores)), project_id)
+    project = _find(await _load(_store(stores)), project_id)
 
     async def archive_members() -> None:
         for stored, _ in await service.list_tagged_conversations(
@@ -862,13 +867,19 @@ async def archive_project(
             await service.archive_conversation(stored.id)
 
     await archive_members()
+    # A worker the coordinator started during the first pass. After it the
+    # coordinator is archived and can start no more.
+    await archive_members()
+    await _remove_own_working_dir(project)
+    # Marked last, so an archive that fails partway leaves the project open
+    # and can be retried.
     archived: ProjectItem | None = None
 
     def apply(current: PersistedProjects) -> PersistedProjects:
         nonlocal archived
-        project = _find(current, project_id)
-        if project.archived_at is not None:
-            archived = project
+        stored_project = _find(current, project_id)
+        if stored_project.archived_at is not None:
+            archived = stored_project
             return current
         changed, archived = _replace_project(
             current, project_id, {"archived_at": utc_now()}
@@ -878,14 +889,6 @@ async def archive_project(
     await _update(_store(stores), apply)
     if archived is None:
         raise NotFound("Project not found")
-    # A worker the coordinator started during the first pass.
-    await archive_members()
-    if archived.own_working_dir:
-        await asyncio.to_thread(
-            safe_rmtree,
-            Path(archived.own_working_dir),
-            f"workspace of archived project {project_id}",
-        )
     return archived
 
 
@@ -1124,18 +1127,25 @@ async def read_project_conversation(
     catch up on a conversation without reading every event.
     """
     _find(await _load(_store(stores)), project_id)
-    event_service = await service.get_event_service(conversation_id)
+    archived = False
+    try:
+        event_service = await service.get_event_service(conversation_id)
+    except ConversationArchived:
+        # An archived member's history stays readable without its runtime.
+        archived = True
+        event_service = await service.get_persisted_event_service(conversation_id)
     if (
         event_service is None
         or event_service.stored.tags.get(PROJECT_TAG) != project_id.hex
     ):
         raise NotFound("Conversation not in project")
-    conversation = event_service.get_conversation()
+    if archived:
+        state = await asyncio.to_thread(service.archived_state, conversation_id)
+    else:
+        state = event_service.get_conversation().state
     # Event log reads are safe without the state lock: events are append-only.
     # The walk reads back from the end only until it has ``limit`` messages.
-    messages = await asyncio.to_thread(
-        lambda: _transcript(conversation.state.walk_back(), limit)
-    )
+    messages = await asyncio.to_thread(lambda: _transcript(state.walk_back(), limit))
     return ProjectTranscriptResponse(conversation_id=conversation_id, messages=messages)
 
 

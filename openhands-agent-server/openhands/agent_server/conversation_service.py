@@ -2299,14 +2299,20 @@ class ConversationService:
     async def get_event_service(self, conversation_id: UUID) -> EventService | None:
         return await self._get_or_load_event_service(conversation_id)
 
-    def archived_final_response(self, conversation_id: UUID) -> str:
-        """Read the selected branch without opening the archived runtime."""
+    def archived_state(self, conversation_id: UUID) -> ConversationState:
+        """The persisted state and its history, without opening the runtime."""
         state = self._load_persisted_state_sync(conversation_id)
         if state is None:
             raise NotFound()
         store = LocalFileStore(str(self.conversations_dir / conversation_id.hex))
         state._events = EventLog(store, dir_path=EVENTS_DIR)
-        return get_agent_final_response(state.active_branch())
+        return state
+
+    def archived_final_response(self, conversation_id: UUID) -> str:
+        """Read the selected branch without opening the archived runtime."""
+        return get_agent_final_response(
+            self.archived_state(conversation_id).active_branch()
+        )
 
     async def get_persisted_event_service(
         self, conversation_id: UUID

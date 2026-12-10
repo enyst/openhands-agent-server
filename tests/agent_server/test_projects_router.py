@@ -2302,3 +2302,103 @@ async def test_delete_without_confirming_the_conversations_changes_nothing(
     assert "with_conversations=true" in response.json()["detail"]
     assert (await client.get(f"/api/projects/{pid}")).status_code == 200
     assert await service.get_conversation(member) is not None
+
+
+@pytest.mark.asyncio
+async def test_a_failed_delete_keeps_the_project_to_retry(
+    client, service, tmp_path, monkeypatch
+):
+    pid = (await client.post("/api/projects", json={"name": "P"})).json()["id"]
+    member = await _start(service, tmp_path)
+    await _join(service, pid, member)
+    delete = service.delete_conversation
+
+    async def busy(conversation_id):
+        raise Conflict("Another server owns the conversation")
+
+    monkeypatch.setattr(service, "delete_conversation", busy)
+    failed = await client.delete(
+        f"/api/projects/{pid}", params={"with_conversations": True}
+    )
+    assert failed.status_code == 409
+    assert (await client.get(f"/api/projects/{pid}")).status_code == 200
+
+    monkeypatch.setattr(service, "delete_conversation", delete)
+    retried = await client.delete(
+        f"/api/projects/{pid}", params={"with_conversations": True}
+    )
+    assert retried.status_code == 200
+    assert (await client.get(f"/api/projects/{pid}")).status_code == 404
+    assert await service.get_conversation(member) is None
+
+
+@pytest.mark.asyncio
+async def test_delete_removes_the_folder_the_server_made(
+    client, service, tmp_path, monkeypatch
+):
+    async def start_coordinator(project_hex, working_dir, **kwargs):
+        coordinator = await _start(service, tmp_path, tags={"project": project_hex})
+        return SimpleNamespace(id=coordinator)
+
+    monkeypatch.setattr(service.projects, "start_coordinator", start_coordinator)
+    made = (
+        await client.post("/api/projects", json={"name": "P", "coordinator": {}})
+    ).json()
+    own = tmp_path / "server-workspace" / "projects" / made["id"]
+    assert own.is_dir()
+
+    await client.delete(
+        f"/api/projects/{made['id']}", params={"with_conversations": True}
+    )
+
+    assert not own.exists()
+
+
+@pytest.mark.asyncio
+async def test_an_archive_that_cannot_remove_the_folder_stays_open(
+    client, service, tmp_path, monkeypatch
+):
+    import openhands.agent_server.projects_router as router
+
+    async def start_coordinator(project_hex, working_dir, **kwargs):
+        coordinator = await _start(service, tmp_path, tags={"project": project_hex})
+        return SimpleNamespace(id=coordinator)
+
+    monkeypatch.setattr(service.projects, "start_coordinator", start_coordinator)
+    pid = (
+        await client.post("/api/projects", json={"name": "P", "coordinator": {}})
+    ).json()["id"]
+    remove = router.safe_rmtree
+    monkeypatch.setattr(router, "safe_rmtree", lambda path, description: False)
+
+    failed = await client.post(f"/api/projects/{pid}/archive")
+    assert failed.status_code == 500
+    assert (await client.get(f"/api/projects/{pid}")).json()["archived_at"] is None
+
+    monkeypatch.setattr(router, "safe_rmtree", remove)
+    retried = await client.post(f"/api/projects/{pid}/archive")
+    assert retried.status_code == 200
+    assert retried.json()["archived_at"] is not None
+
+
+@pytest.mark.asyncio
+async def test_an_archived_members_transcript_stays_readable(
+    client, stores, service, tmp_path, monkeypatch
+):
+    cat = await _start(service, tmp_path)
+    worker = await _start(service, tmp_path)
+    project = await _project_led_by(client, stores, service, cat)
+    await _join(service, project["id"], worker)
+    _save_without_running(monkeypatch)
+    await client.post(
+        f"/api/conversations/{worker.hex}/events", json=_send("Fix the bug")
+    )
+    url = f"/api/projects/{project['id']}/conversations/{worker.hex}/messages"
+    before = (await client.get(url)).json()
+
+    assert (await client.post(f"/api/projects/{project['id']}/archive")).is_success
+    after = await client.get(url)
+
+    assert after.status_code == 200
+    assert after.json() == before
+    assert [m["text"] for m in after.json()["messages"]] == ["Fix the bug"]
