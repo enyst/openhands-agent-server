@@ -20,12 +20,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
 
-from openhands.agent_server.auth import Principal, Role
 from openhands.agent_server.conversation_service import ConversationService
-from openhands.agent_server.dependencies import (
-    check_workspace_session,
-    get_conversation_service,
-)
+from openhands.agent_server.dependencies import get_conversation_service
 from openhands.agent_server.errors import error_responses
 from openhands.agent_server.file_access import (
     CONVERSATION_OUTSIDE_WORKSPACE,
@@ -58,19 +54,12 @@ def conversation_workspace_url_path(conversation_id: UUID | str) -> str:
 async def _resolve_workspace_dir(
     conversation_id: UUID,
     conversation_service: ConversationService,
-    principal: Principal,
 ) -> Path:
-    if principal.role is Role.READ:
-        # A reader never wakes an idle conversation; the saved record
-        # already names its workspace.
-        event_service = await conversation_service.get_readable_event_service(
-            conversation_id
-        )
-    else:
-        event_service = await conversation_service.get_event_service(conversation_id)
-    if event_service is None:
+    # The saved record names the folder: serving a file never wakes anything.
+    conversation = await conversation_service.get_conversation(conversation_id)
+    if conversation is None:
         raise NotFound(f"Conversation not found: {conversation_id}")
-    workspace = event_service.stored.workspace
+    workspace = conversation.workspace
     if not isinstance(workspace, LocalWorkspace):
         raise NotFound("Conversation workspace is not local; cannot be served")
     workspace_dir = await asyncio.to_thread(Path(workspace.working_dir).resolve)
@@ -132,12 +121,9 @@ async def serve_workspace_root(
     conversation_id: UUID,
     conversation_service: ConversationService = Depends(get_conversation_service),
     context: ServerContext = Depends(get_server_context),
-    principal: Principal = Depends(check_workspace_session),
 ) -> FileResponse:
     """Serve ``index.html`` from the conversation's workspace root."""
-    workspace_dir = await _resolve_workspace_dir(
-        conversation_id, conversation_service, principal
-    )
+    workspace_dir = await _resolve_workspace_dir(conversation_id, conversation_service)
     policy = await asyncio.to_thread(file_access_policy, context)
     return await asyncio.to_thread(_serve_path, workspace_dir, "", policy)
 
@@ -156,11 +142,8 @@ async def serve_workspace_file(
     file_path: str,
     conversation_service: ConversationService = Depends(get_conversation_service),
     context: ServerContext = Depends(get_server_context),
-    principal: Principal = Depends(check_workspace_session),
 ) -> FileResponse:
     """Serve a file (or directory ``index.html``) from the workspace."""
-    workspace_dir = await _resolve_workspace_dir(
-        conversation_id, conversation_service, principal
-    )
+    workspace_dir = await _resolve_workspace_dir(conversation_id, conversation_service)
     policy = await asyncio.to_thread(file_access_policy, context)
     return await asyncio.to_thread(_serve_path, workspace_dir, file_path, policy)

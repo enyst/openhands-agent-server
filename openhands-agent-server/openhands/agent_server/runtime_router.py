@@ -17,14 +17,10 @@ from fastapi.routing import APIRoute
 
 from openhands.agent_server.auth import Principal, Role
 from openhands.agent_server.bash_router import bash_router
-from openhands.agent_server.conversation_registry import ConversationRegistry
 from openhands.agent_server.conversation_service import ConversationService
 from openhands.agent_server.dependencies import (
     check_api_credential,
-    get_conversation_registry,
     get_conversation_service,
-    get_event_service,
-    get_running_event_service,
     get_vscode_service,
 )
 from openhands.agent_server.file_router import file_router
@@ -42,18 +38,11 @@ async def bind_local_conversation_runtime(
     runtime_conversation_id: UUID,
     request: Request,
     conversation_service: ConversationService = Depends(get_conversation_service),
-    registry: ConversationRegistry = Depends(get_conversation_registry),
     principal: Principal = Depends(check_api_credential),
 ) -> None:
-    if principal.role is Role.READ:
-        # Runtime routes act on the live workspace; a reader never wakes it.
-        event_service = await get_running_event_service(
-            runtime_conversation_id, conversation_service, principal
-        )
-    else:
-        event_service = await get_event_service(
-            runtime_conversation_id, conversation_service, registry, principal
-        )
+    event_service = await conversation_service.get_event_service(
+        runtime_conversation_id, wake=principal.role is Role.WRITE
+    )
     if event_service is None:
         raise NotFound("Conversation not found")
     request.state.runtime_event_service = event_service

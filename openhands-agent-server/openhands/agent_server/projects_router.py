@@ -43,12 +43,11 @@ from fastapi import (
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 
-from openhands.agent_server.auth import Principal
+from openhands.agent_server.auth import Principal, Role
 from openhands.agent_server.conversation_service import ConversationService
 from openhands.agent_server.dependencies import (
     check_api_credential,
     get_conversation_service,
-    get_running_event_service,
     get_settings_store,
     get_stores,
 )
@@ -293,6 +292,29 @@ class ProjectsListResponse(BaseModel):
     projects: list[ProjectItem] = Field(default_factory=list)
 
 
+class ProjectSummary(BaseModel):
+    """What a project needs from the user, counted over its conversations."""
+
+    project_id: OpenHandsUUID
+    needs_you: int = Field(
+        description=(
+            "Conversations, the coordinator included, whose attention is "
+            "`needs_you` or `asking`."
+        ),
+    )
+    working: int = Field(description="Conversations whose attention is `working`.")
+    last_active_at: datetime = Field(
+        description=(
+            "The latest of the project's own `updated_at` and its "
+            "conversations' `updated_at`."
+        ),
+    )
+
+
+class ProjectSummariesResponse(BaseModel):
+    summaries: list[ProjectSummary] = Field(default_factory=list)
+
+
 class ProjectPullRequest(BaseModel):
     """A GitHub pull request a project conversation's agent opened."""
 
@@ -535,6 +557,45 @@ def _conversation(
 async def list_projects(stores: _Stores) -> ProjectsListResponse:
     """List all projects, oldest first."""
     return ProjectsListResponse(projects=list((await _load(_store(stores))).projects))
+
+
+@projects_router.get("/summaries", response_model=ProjectSummariesResponse)
+async def list_project_summaries(
+    stores: _Stores,
+    service: ConversationService = Depends(get_conversation_service),
+) -> ProjectSummariesResponse:
+    """Every project's counts in one request, for a list of projects.
+
+    One pass over the conversation catalog, as each board's listing does; no
+    event log is read. Projects come oldest first, as in the project list.
+    """
+    projects = (await _load(_store(stores))).projects
+    members: dict[str, list[ProjectConversation]] = {}
+    for stored, execution_status in await service.list_tagged_conversations(
+        PROJECT_TAG
+    ):
+        members.setdefault(stored.tags[PROJECT_TAG], []).append(
+            _conversation(stored, execution_status)
+        )
+    summaries = []
+    for project in projects:
+        conversations = members.get(project.id.hex, [])
+        summaries.append(
+            ProjectSummary(
+                project_id=project.id,
+                needs_you=sum(
+                    c.attention in (ProjectAttention.NEEDS_YOU, ProjectAttention.ASKING)
+                    for c in conversations
+                ),
+                working=sum(
+                    c.attention == ProjectAttention.WORKING for c in conversations
+                ),
+                last_active_at=max(
+                    [project.updated_at, *(c.updated_at for c in conversations)]
+                ),
+            )
+        )
+    return ProjectSummariesResponse(summaries=summaries)
 
 
 @projects_router.post(
@@ -962,7 +1023,9 @@ async def read_project_conversation(
     catch up on a conversation without reading every event.
     """
     _find(await _load(_store(stores)), project_id)
-    event_service = await get_running_event_service(conversation_id, service, principal)
+    event_service = await service.get_event_service(
+        conversation_id, wake=principal.role is Role.WRITE
+    )
     if (
         event_service is None
         or event_service.stored.tags.get(PROJECT_TAG) != project_id.hex

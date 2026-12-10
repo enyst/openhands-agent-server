@@ -11,9 +11,9 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from openhands.agent_server.api import add_domain_error_handler
+from openhands.agent_server.auth import ANONYMOUS
 from openhands.agent_server.conversation_router import conversation_router
 from openhands.agent_server.conversation_service import ConversationService
-from openhands.agent_server.auth import ANONYMOUS
 from openhands.agent_server.dependencies import (
     check_api_credential,
     get_conversation_service,
@@ -72,7 +72,7 @@ def test_get_response_with_finish_action(
         data = response.json()
         assert data["response"] == "Task completed successfully!"
         mock_conversation_service.get_event_service.assert_called_once_with(
-            sample_conversation_id
+            sample_conversation_id, wake=True
         )
         mock_event_service.get_agent_final_response.assert_called_once()
     finally:

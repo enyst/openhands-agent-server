@@ -114,6 +114,7 @@ from openhands.sdk.credential import (
     CredentialBindingError,
     VersionedCredentialBinding,
 )
+from openhands.sdk.errors import Conflict
 from openhands.sdk.event import MessageEvent
 from openhands.sdk.event.conversation_state import ConversationStateUpdateEvent
 from openhands.sdk.git.exceptions import GitCommandError, GitRepositoryError
@@ -2193,9 +2194,10 @@ class ConversationService:
         return True
 
     async def list_tagged_conversations(
-        self, key: str, value: str
+        self, key: str, value: str | None = None
     ) -> list[tuple[StoredConversation, ConversationExecutionStatus]]:
-        """Return conversations whose tag ``key`` equals ``value``.
+        """Return conversations whose tag ``key`` equals ``value``, or that
+        carry ``key`` with any value when ``value`` is ``None``.
 
         Reads the in-memory catalog with refreshed execution statuses, as the
         status-filtered search does, so no full ``ConversationState`` is
@@ -2209,13 +2211,30 @@ class ConversationService:
         matches = [
             (record.stored, record.execution_status)
             for record in self._conversation_records.values()
-            if record.stored.tags.get(key) == value
+            if (
+                key in record.stored.tags
+                if value is None
+                else record.stored.tags.get(key) == value
+            )
             and record.execution_status != ConversationExecutionStatus.DELETING
         ]
         matches.sort(key=lambda item: item[0].updated_at, reverse=True)
         return matches
 
-    async def get_event_service(self, conversation_id: UUID) -> EventService | None:
+    async def get_event_service(
+        self, conversation_id: UUID, *, wake: bool = True
+    ) -> EventService | None:
+        """The conversation's running service. With ``wake=False`` (a reader)
+        an idle conversation is not loaded: it raises ``Conflict``."""
+        if not wake and self._event_services is not None:
+            event_service = self._event_services.get(conversation_id)
+            if event_service is not None and event_service.is_open():
+                return event_service
+            if conversation_id in self._conversation_records:
+                raise Conflict(
+                    "This conversation is not running. Its history can still be read."
+                )
+            return None
         return await self._get_or_load_event_service(conversation_id)
 
     async def get_persisted_event_service(
@@ -2231,32 +2250,6 @@ class ConversationService:
         return await asyncio.to_thread(
             EventService.for_persisted_events, record.stored, self.conversations_dir
         )
-
-    async def get_readable_event_service(
-        self, conversation_id: UUID
-    ) -> EventService | None:
-        """The live service if the conversation is running, else its saved history.
-
-        Never loads or wakes the conversation, and does not count as activity.
-        """
-        event_service = self.get_live_event_service(conversation_id)
-        if event_service is not None:
-            return event_service
-        return await self.get_persisted_event_service(conversation_id)
-
-    def get_live_event_service(self, conversation_id: UUID) -> EventService | None:
-        """The conversation's service if it is loaded and open; never loads one.
-
-        The caller uses the returned service itself rather than looking the
-        conversation up again, so an eviction in between cannot make that
-        second lookup load it back.
-        """
-        if self._event_services is None:
-            raise ServiceInactive()
-        event_service = self._event_services.get(conversation_id)
-        if event_service is not None and event_service.is_open():
-            return event_service
-        return None
 
     async def generate_conversation_title(
         self, conversation_id: UUID, max_length: int = 50, llm: LLM | None = None

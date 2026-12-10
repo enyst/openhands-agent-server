@@ -43,7 +43,6 @@ from openhands.agent_server.dependencies import (
     get_server_bash_event_service,
 )
 from openhands.agent_server.event_router import normalize_datetime_to_server_timezone
-from openhands.agent_server.event_service import EventService
 from openhands.agent_server.exceptions import CredentialBindingActivationRequired
 from openhands.agent_server.models import (
     BashError,
@@ -54,6 +53,7 @@ from openhands.agent_server.models import (
 )
 from openhands.agent_server.pub_sub import MaxSubscribersError, Subscriber
 from openhands.sdk import Event, Message
+from openhands.sdk.errors import Conflict
 from openhands.sdk.event import StreamingDeltaEvent
 from openhands.sdk.event.conversation_state import (
     FULL_STATE_KEY,
@@ -277,10 +277,22 @@ async def events_socket(
         return
 
     logger.info(f"Event Websocket Connected: {conversation_id}")
-    event_service = await _event_service_for_socket(
-        websocket, conv_service, conversation_id, principal
-    )
+    try:
+        event_service = await conv_service.get_event_service(
+            conversation_id, wake=principal.role is Role.WRITE
+        )
+    except CredentialBindingActivationRequired:
+        await websocket.close(
+            code=1013,
+            reason="credential_binding_activation_required",
+        )
+        return
+    except Conflict:  # a reader never wakes an idle conversation
+        await websocket.close(code=1013, reason="conversation_not_running")
+        return
     if event_service is None:
+        logger.warning(f"Converation not found: {conversation_id}")
+        await websocket.close(code=4004, reason="Conversation not found")
         return
 
     subscriber = _WebSocketSubscriber(
@@ -474,43 +486,6 @@ async def bash_events_socket(
                     return
     finally:
         await bash_service.unsubscribe_from_events(subscriber_id)
-
-
-async def _event_service_for_socket(
-    websocket: WebSocket,
-    conv_service: ConversationService,
-    conversation_id: UUID,
-    principal: Principal,
-) -> EventService | None:
-    """The conversation's event service, or None after closing the socket.
-
-    A writer's socket loads the conversation. A reader never wakes one: it
-    reads the saved history over REST instead, and its socket on a
-    conversation that is not running closes with 1013 ("try again later"),
-    so a page that retries attaches once a writer has woken it.
-    """
-    if principal.role is Role.READ:
-        event_service = conv_service.get_live_event_service(conversation_id)
-        if event_service is not None:
-            return event_service
-        if await conv_service.get_conversation(conversation_id) is not None:
-            await _safe_close_websocket(
-                websocket, code=1013, reason="conversation_not_running"
-            )
-            return None
-    else:
-        try:
-            event_service = await conv_service.get_event_service(conversation_id)
-        except CredentialBindingActivationRequired:
-            await _safe_close_websocket(
-                websocket, code=1013, reason="credential_binding_activation_required"
-            )
-            return None
-        if event_service is not None:
-            return event_service
-    logger.warning("socket_conversation_not_found: %s", conversation_id)
-    await _safe_close_websocket(websocket, code=4004, reason="Conversation not found")
-    return None
 
 
 async def _send_event(event: Event, websocket: WebSocket):
