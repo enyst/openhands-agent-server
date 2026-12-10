@@ -2402,3 +2402,11 @@ async def test_an_archived_members_transcript_stays_readable(
     assert after.status_code == 200
     assert after.json() == before
     assert [m["text"] for m in after.json()["messages"]] == ["Fix the bug"]
+
+
+def test_server_info_says_projects_can_be_archived():
+    from openhands.agent_server.server_details_router import build_server_info
+
+    info = build_server_info(browser_available=False)
+
+    assert "projects_archive_v1" in info.capabilities
