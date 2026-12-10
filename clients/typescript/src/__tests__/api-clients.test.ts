@@ -2778,6 +2778,8 @@ describe('Auxiliary API clients', () => {
       () => json({ deleted: true }),
       () => json({ summaries: [summary] }),
       () => json({ ...project, archived_at: '2026-11-11T00:00:00Z' }),
+      () => json({ success: true }),
+      () => json({ detail: 'confirm' }, 422),
     ];
     global.fetch = vi.fn().mockImplementation(() => {
       const next = responses.shift();
@@ -2808,6 +2810,10 @@ describe('Auxiliary API clients', () => {
     await expect(client.archiveProject('p-1')).resolves.toMatchObject({
       archived_at: '2026-11-11T00:00:00Z',
     });
+    await client.deleteProject('p-1', { withConversations: true });
+    // Without consent the request asks to keep the conversations; the server
+    // refuses it rather than delete them.
+    await expect(client.deleteProject('p-1', { withConversations: false })).rejects.toThrow();
 
     const calls = (global.fetch as Mock).mock.calls.map(([url, init]) => [
       init.method,
@@ -2831,6 +2837,8 @@ describe('Auxiliary API clients', () => {
       'DELETE http://example.com/api/projects/p-1/memory/topic.md?base_revision=r2',
       'GET http://example.com/api/projects/summaries',
       'POST http://example.com/api/projects/p-1/archive',
+      'DELETE http://example.com/api/projects/p-1?with_conversations=true',
+      'DELETE http://example.com/api/projects/p-1',
     ]);
     expect(JSON.parse(calls[1][2])).toEqual({ name: 'Launch', coordinator: { working_dir: '/w' } });
     expect(calls[9][2]).toBeInstanceOf(FormData);

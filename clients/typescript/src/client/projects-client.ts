@@ -249,11 +249,20 @@ export class ProjectsClient {
     return response.data;
   }
 
-  /** Delete a project with its conversations, artifacts and memory. */
-  async deleteProject(projectId: string): Promise<ProjectDeleteResponse> {
-    const response = await this.client.delete<ProjectDeleteResponse>(projectPath(projectId), {
-      params: { with_conversations: true },
-    });
+  /**
+   * Delete a project with its artifacts and memory. `withConversations` is
+   * the user's consent to delete its conversations too: pass `true` only
+   * when the user was told they go. Without it the server refuses (422) and
+   * nothing is deleted.
+   */
+  async deleteProject(
+    projectId: string,
+    { withConversations }: { withConversations: boolean }
+  ): Promise<ProjectDeleteResponse> {
+    const response = await this.client.delete<ProjectDeleteResponse>(
+      projectPath(projectId),
+      withConversations ? { params: { with_conversations: true } } : undefined
+    );
     return response.data;
   }
 

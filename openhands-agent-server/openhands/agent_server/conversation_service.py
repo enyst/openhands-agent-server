@@ -2268,6 +2268,18 @@ class ConversationService:
         )
         return True
 
+    def conversations_working_in(self, path: Path) -> list[StoredConversation]:
+        """Conversations whose working dir is ``path`` or a folder inside it."""
+        if self._event_services is None:
+            raise ServiceInactive()
+        root = path.resolve()
+        return [
+            record.stored
+            for record in self._conversation_records.values()
+            if record.execution_status != ConversationExecutionStatus.DELETING
+            and Path(record.stored.workspace.working_dir).resolve().is_relative_to(root)
+        ]
+
     async def list_tagged_conversations(
         self, key: str, value: str | None = None
     ) -> list[tuple[StoredConversation, ConversationExecutionStatus]]:

@@ -109,8 +109,9 @@ async def _start(
     title: str | None = None,
     tags: dict[str, str] | None = None,
     parent: UUID | None = None,
+    working_dir: str | None = None,
 ) -> UUID:
-    workspace = tmp_path / "workspace"
+    workspace = Path(working_dir) if working_dir else tmp_path / "workspace"
     workspace.mkdir(exist_ok=True)
     info, _ = await service.start_conversation(
         StartConversationRequest(
@@ -2410,3 +2411,76 @@ def test_server_info_says_projects_can_be_archived():
     info = build_server_info(browser_available=False)
 
     assert "projects_archive_v1" in info.capabilities
+
+
+async def _project_with_own_folder(client, service, tmp_path, monkeypatch):
+    async def start_coordinator(project_hex, working_dir, **kwargs):
+        coordinator = await _start(service, tmp_path, tags={"project": project_hex})
+        return SimpleNamespace(id=coordinator)
+
+    monkeypatch.setattr(service.projects, "start_coordinator", start_coordinator)
+    made = (
+        await client.post("/api/projects", json={"name": "P", "coordinator": {}})
+    ).json()
+    return made, Path(made["own_working_dir"])
+
+
+@pytest.mark.asyncio
+async def test_archive_keeps_a_server_made_folder_another_conversation_uses(
+    client, service, tmp_path, monkeypatch
+):
+    made, own = await _project_with_own_folder(client, service, tmp_path, monkeypatch)
+    # Another project's coordinator picked that folder.
+    await _start(service, tmp_path, working_dir=str(own))
+
+    archived = await client.post(f"/api/projects/{made['id']}/archive")
+
+    assert archived.status_code == 200
+    assert own.is_dir()
+    # The project gave up its claim, so a later Delete leaves the folder too.
+    assert archived.json()["own_working_dir"] is None
+    await client.delete(
+        f"/api/projects/{made['id']}", params={"with_conversations": True}
+    )
+    assert own.is_dir()
+
+
+@pytest.mark.asyncio
+async def test_a_delete_that_cannot_remove_the_files_keeps_the_project(
+    client, monkeypatch
+):
+    import shutil
+
+    pid = (await client.post("/api/projects", json={"name": "P"})).json()["id"]
+    await client.put(f"/api/projects/{pid}/memory/MEMORY.md", json={"content": "- a\n"})
+
+    def refuse(path, *args, **kwargs):
+        raise PermissionError(path)
+
+    with monkeypatch.context() as patch_rmtree:
+        patch_rmtree.setattr(shutil, "rmtree", refuse)
+        failed = await client.delete(
+            f"/api/projects/{pid}", params={"with_conversations": True}
+        )
+    assert failed.status_code == 500
+    assert (await client.get(f"/api/projects/{pid}")).status_code == 200
+
+    retried = await client.delete(
+        f"/api/projects/{pid}", params={"with_conversations": True}
+    )
+    assert retried.status_code == 200
+    assert (await client.get(f"/api/projects/{pid}/memory")).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_a_failed_folder_allocation_leaves_no_project(
+    client, tmp_path, monkeypatch
+):
+    # The server's workspace path is a file, so no folder can be made in it.
+    (tmp_path / "server-workspace").write_text("")
+
+    response = await client.post("/api/projects", json={"name": "P", "coordinator": {}})
+
+    assert response.status_code >= 400
+
+    assert (await client.get("/api/projects")).json()["projects"] == []

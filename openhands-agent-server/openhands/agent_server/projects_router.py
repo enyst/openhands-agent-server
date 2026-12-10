@@ -684,13 +684,13 @@ async def _start_new_coordinator(
     """Start the coordinator after the record exists; drop the record if it fails."""
     own_working_dir: Path | None = None
     working_dir = new.working_dir
-    if working_dir is None:
-        own_working_dir = (
-            config.workspace_path / "projects" / project.id.hex
-        ).resolve()
-        await asyncio.to_thread(own_working_dir.mkdir, parents=True, exist_ok=True)
-        working_dir = str(own_working_dir)
     try:
+        if working_dir is None:
+            own_working_dir = (
+                config.workspace_path / "projects" / project.id.hex
+            ).resolve()
+            await asyncio.to_thread(own_working_dir.mkdir, parents=True, exist_ok=True)
+            working_dir = str(own_working_dir)
         info = await service.projects.start_coordinator(
             project.id.hex,
             working_dir,
@@ -707,6 +707,8 @@ async def _start_new_coordinator(
             )
         if isinstance(exc, ValueError):
             raise Unprocessable(str(exc)) from exc
+        if isinstance(exc, OSError):
+            raise OperationFailed("Failed to make the project's workspace") from exc
         raise
     updated = project.model_copy(
         update={
@@ -791,12 +793,29 @@ async def update_project(
     return updated
 
 
-async def _remove_own_working_dir(project: ProjectItem) -> None:
-    """Remove the coordinator folder the server made for the project."""
-    if project.own_working_dir and not await asyncio.to_thread(
-        safe_rmtree,
-        Path(project.own_working_dir),
-        f"workspace of project {project.id}",
+async def _remove_own_working_dir(
+    service: ConversationService, project: ProjectItem
+) -> None:
+    """Remove the coordinator folder the server made for the project, unless
+    a conversation outside the project works in it: then the folder stays,
+    and the project gives up its claim on it all the same."""
+    if not project.own_working_dir:
+        return
+    folder = Path(project.own_working_dir)
+    others = [
+        stored
+        for stored in service.conversations_working_in(folder)
+        if stored.tags.get(PROJECT_TAG) != project.id.hex
+    ]
+    if others:
+        logger.info(
+            "Keeping the workspace of project %s: %d other conversations use it",
+            project.id,
+            len(others),
+        )
+        return
+    if not await asyncio.to_thread(
+        safe_rmtree, folder, f"workspace of project {project.id}"
     ):
         raise OperationFailed("Failed to remove the project's workspace")
 
@@ -833,8 +852,11 @@ async def delete_project(
         PROJECT_TAG_KEY, project_id.hex
     ):
         await service.delete_conversation(stored.id)
-    await asyncio.to_thread(_artifacts(stores).delete_project, project_id)
-    await _remove_own_working_dir(project)
+    try:
+        await asyncio.to_thread(_artifacts(stores).delete_project, project_id)
+    except OSError as exc:
+        raise OperationFailed("Failed to delete the project's files") from exc
+    await _remove_own_working_dir(service, project)
     await _update(_store(stores), lambda current: _without(current, project_id))
     return DeleteResponse()
 
@@ -870,7 +892,7 @@ async def archive_project(
     # A worker the coordinator started during the first pass. After it the
     # coordinator is archived and can start no more.
     await archive_members()
-    await _remove_own_working_dir(project)
+    await _remove_own_working_dir(service, project)
     # Marked last, so an archive that fails partway leaves the project open
     # and can be retried.
     archived: ProjectItem | None = None
@@ -881,8 +903,9 @@ async def archive_project(
         if stored_project.archived_at is not None:
             archived = stored_project
             return current
+        # The folder is gone, or kept for others: either way no longer ours.
         changed, archived = _replace_project(
-            current, project_id, {"archived_at": utc_now()}
+            current, project_id, {"archived_at": utc_now(), "own_working_dir": None}
         )
         return changed
 
