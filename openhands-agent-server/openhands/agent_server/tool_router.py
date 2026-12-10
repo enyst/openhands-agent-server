@@ -5,6 +5,10 @@ import asyncio
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
+# Conversations started while the Second opinion role existed carry
+# ask_oracle with a profile_name; registered so they still resume.
+import openhands.tools.ask_oracle  # noqa: E402, F401
+
 # Same for ask_user, which the ask_user feature gives to new conversations.
 import openhands.tools.ask_user  # noqa: E402, F401
 
