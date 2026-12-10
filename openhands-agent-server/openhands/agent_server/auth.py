@@ -39,8 +39,7 @@ class Principal:
     # Keys, the internal credential and ``api`` tokens write; only a token
     # carrying ``api:read`` alone is a reader.
     role: Role = Role.WRITE
-    # A token's display name for its subject, for the write log only. Last,
-    # so positional callers keep ``role`` in its place.
+    # A token's display name for its subject, for the write log only.
     name: str | None = None
 
 

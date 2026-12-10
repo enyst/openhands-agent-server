@@ -174,21 +174,6 @@ def test_write_is_logged_without_its_body(make_client, writer, tmp_path):
     assert '"x"' not in lines[0]
 
 
-def test_write_log_names_a_token_without_a_name_as_null(
-    make_client, es384, tmp_path
-):
-    log = tmp_path / "writes.jsonl"
-    nameless = bearer(es384.token(scope="api", sub="member:42", name="  "))
-
-    make_client(write_log_path=log).request(
-        "DELETE", "/api/settings/secrets/GITHUB_TOKEN", headers=nameless
-    )
-
-    entry = json.loads(log.read_text())
-    assert entry["subject"] == "member:42"
-    assert entry["name"] is None
-
-
 def test_write_that_cannot_be_logged_is_refused(make_client, reader, writer, tmp_path):
     # A directory cannot be opened for appending.
     client = make_client(write_log_path=tmp_path)

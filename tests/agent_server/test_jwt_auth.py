@@ -379,11 +379,3 @@ def test_member_tokens_need_a_write_log_to_start(es384, tmp_path):
     assert not member_tokens_without_write_log(
         Config(session_api_keys=["key"], write_log_path=None)
     )
-
-
-def test_principal_keeps_role_as_its_fourth_argument():
-    from openhands.agent_server.auth import Principal, Role
-
-    reader = Principal(CredentialKind.JWT, "member:1", 1.0, Role.READ)
-    assert reader.role is Role.READ
-    assert reader.name is None
