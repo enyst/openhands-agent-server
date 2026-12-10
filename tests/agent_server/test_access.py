@@ -55,7 +55,7 @@ def reader(es384: Issuer) -> dict[str, str]:
 
 @pytest.fixture
 def writer(es384: Issuer) -> dict[str, str]:
-    return bearer(es384.token(scope="api", sub="member:6080905"))
+    return bearer(es384.token(scope="api", sub="member:6080905", name="Engel"))
 
 
 def _reader_routes() -> list[str]:
@@ -170,6 +170,7 @@ def test_write_is_logged_without_its_body(make_client, writer, tmp_path):
     entry = json.loads(lines[0])
     assert entry["credential"] == "jwt"
     assert entry["subject"] == "member:6080905"
+    assert entry["name"] == "Engel"
     assert entry["method"] == "DELETE"
     assert entry["route"] == "/api/settings/secrets/{name}"
     assert entry["params"] == {"name": "GITHUB_TOKEN"}

@@ -347,7 +347,9 @@ class Config(BaseModel):
             "File that gets one JSON line for every request or WebSocket frame "
             "that writes: when, who, the route and its path parameters, never "
             "bodies or secrets. While it is set, a write whose line cannot be "
-            "saved is refused. Set with OH_WRITE_LOG_PATH."
+            "saved is refused. With trusted issuer keys (auth_public_keys), the "
+            "server must be able to open this file for append at startup. "
+            "Set with OH_WRITE_LOG_PATH."
         ),
     )
     bash_events_retention_seconds: int | None = Field(

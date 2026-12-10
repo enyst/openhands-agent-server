@@ -18,14 +18,19 @@ so does every route into a Docker runtime: those are not classified, because
 a deployment with member sign-in does not use Docker runtimes.
 Every inbound WebSocket frame other than an auth frame writes.
 
-Each write that passes is appended as one JSON line to ``write_log_path``. A
-write whose line cannot be saved is refused, so the log never misses one.
+Each write that passes is appended as one JSON line to ``write_log_path``,
+with the credential kind, the token's subject and display name (its ``name``
+claim, so a member's writes read by name), the method, route and path
+parameters. A write whose line cannot be saved is refused, so the log never
+misses one.
 """
 
 import json
 import logging
 import os
-from collections.abc import Mapping
+import stat
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
@@ -154,6 +159,21 @@ def authorize(config: Config, principal: Principal, connection: HTTPConnection) 
         raise Unavailable("The write could not be logged, so it was refused")
 
 
+@contextmanager
+def open_write_log(path: Path) -> Iterator[int]:
+    """Open the regular audit file for append, creating it privately if needed."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # A FIFO with no reader must not hang the server before fstat can check it.
+    flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags, 0o600)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError("The write log must be a regular file")
+        yield fd
+    finally:
+        os.close(fd)
+
+
 def append_write(
     path: Path,
     principal: Principal,
@@ -167,19 +187,16 @@ def append_write(
             "time": datetime.now(UTC).isoformat(timespec="milliseconds"),
             "credential": principal.kind.value,
             "subject": principal.subject,
+            "name": principal.name,
             "method": method,
             "route": route,
             "params": {name: str(value) for name, value in params.items()},
         },
         separators=(",", ":"),
     )
-    path.parent.mkdir(parents=True, exist_ok=True)
     data = (line + "\n").encode()
     # O_APPEND: concurrent writers never interleave within a line. A short
     # write (disk full) is retried, and the next attempt raises.
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-    try:
+    with open_write_log(path) as fd:
         while data:
             data = data[os.write(fd, data) :]
-    finally:
-        os.close(fd)
