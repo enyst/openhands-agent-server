@@ -120,6 +120,10 @@ class AuthPublicKey(BaseModel):
         return _load_public_key(self.public_key)
 
 
+# A display name longer than this is cut; it is a label, not an identity.
+MAX_NAME_LENGTH = 200
+
+
 @dataclass(frozen=True, slots=True)
 class VerifiedToken:
     kid: str
@@ -127,6 +131,9 @@ class VerifiedToken:
     subject: str | None
     scopes: frozenset[str]
     expires_at: float
+    # The issuer's display name for the subject (``name`` claim), if any. For
+    # attribution in the write log only; nothing decides access with it.
+    name: str | None = None
 
 
 def verify_token(
@@ -178,10 +185,13 @@ def verify_token(
         return None
 
     subject = claims.get("sub")
+    name = claims.get("name")
+    name = name.strip()[:MAX_NAME_LENGTH] if isinstance(name, str) else ""
     return VerifiedToken(
         kid=configured.kid,
         issuer=configured.issuer,
         subject=subject if isinstance(subject, str) else None,
         scopes=scopes,
         expires_at=float(claims["exp"]),
+        name=name or None,
     )

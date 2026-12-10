@@ -18,8 +18,11 @@ so does every route into a Docker runtime: those are not classified, because
 a deployment with member sign-in does not use Docker runtimes.
 Every inbound WebSocket frame other than an auth frame writes.
 
-Each write that passes is appended as one JSON line to ``write_log_path``. A
-write whose line cannot be saved is refused, so the log never misses one.
+Each write that passes is appended as one JSON line to ``write_log_path``,
+with the credential kind, the token's subject and display name (its ``name``
+claim, so a member's writes read by name), the method, route and path
+parameters. A write whose line cannot be saved is refused, so the log never
+misses one.
 """
 
 import json
@@ -167,6 +170,7 @@ def append_write(
             "time": datetime.now(UTC).isoformat(timespec="milliseconds"),
             "credential": principal.kind.value,
             "subject": principal.subject,
+            "name": principal.name,
             "method": method,
             "route": route,
             "params": {name: str(value) for name, value in params.items()},

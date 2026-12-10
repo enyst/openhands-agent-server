@@ -414,6 +414,7 @@ def mint_jwt(
         "iss": JWT_ISSUER,
         "aud": JWT_AUDIENCE,
         "sub": subject,
+        "name": "QA Member",
         "scope": "api",
         "iat": now,
         "nbf": now - 5,
