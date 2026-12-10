@@ -43,8 +43,10 @@ from fastapi import (
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 
+from openhands.agent_server.config import Config
 from openhands.agent_server.conversation_service import ConversationService
 from openhands.agent_server.dependencies import (
+    get_config,
     get_conversation_service,
     get_settings_store,
     get_stores,
@@ -178,15 +180,14 @@ _ATTENTION_ORDER = {
 class NewProjectCoordinator(BaseModel):
     """A coordinator conversation the server starts with the project."""
 
-    working_dir: str = Field(
-        ..., min_length=1, description="Workspace directory of the coordinator."
-    )
-    new_working_dir: bool = Field(
-        default=False,
+    working_dir: str | None = Field(
+        default=None,
+        min_length=1,
         description=(
-            "Whether `working_dir` is a new folder made for this project, "
-            "which archiving the project removes. Leave it unset for a folder "
-            "the user picked."
+            "Workspace directory the user picked for the coordinator. Unset, "
+            "the server makes a folder for the project under its workspace "
+            "path; archiving the project removes that folder, never one the "
+            "user picked."
         ),
     )
     agent_profile_id: UUID | None = Field(
@@ -622,6 +623,7 @@ async def create_project(
     stores: _Stores,
     payload: CreateProjectRequest,
     service: ConversationService = Depends(get_conversation_service),
+    config: Config = Depends(get_config),
 ) -> ProjectItem:
     """Create a project, and start its coordinator conversation when asked."""
     if (
@@ -651,7 +653,7 @@ async def create_project(
     )
     if payload.coordinator is not None:
         project = await _start_new_coordinator(
-            service, store, project, payload.coordinator, source_note
+            service, store, project, payload.coordinator, config, source_note
         )
     return project
 
@@ -675,28 +677,40 @@ async def _start_new_coordinator(
     store: FileProjectsStore,
     project: ProjectItem,
     new: NewProjectCoordinator,
+    config: Config,
     first_note: str | None = None,
 ) -> ProjectItem:
     """Start the coordinator after the record exists; drop the record if it fails."""
+    own_working_dir: Path | None = None
+    working_dir = new.working_dir
+    if working_dir is None:
+        own_working_dir = (
+            config.workspace_path / "projects" / project.id.hex
+        ).resolve()
+        await asyncio.to_thread(own_working_dir.mkdir, parents=True, exist_ok=True)
+        working_dir = str(own_working_dir)
     try:
         info = await service.projects.start_coordinator(
             project.id.hex,
-            new.working_dir,
+            working_dir,
             agent_profile_id=new.agent_profile_id,
             title=new.title,
             options=new.start_options(),
             first_note=first_note,
         )
-    except ValueError as exc:
+    except BaseException as exc:
         await _update(store, lambda current: _without(current, project.id))
-        raise Unprocessable(str(exc)) from exc
-    except BaseException:
-        await _update(store, lambda current: _without(current, project.id))
+        if own_working_dir is not None:
+            await asyncio.to_thread(
+                safe_rmtree, own_working_dir, f"workspace of project {project.id}"
+            )
+        if isinstance(exc, ValueError):
+            raise Unprocessable(str(exc)) from exc
         raise
     updated = project.model_copy(
         update={
             "coordinator_conversation_id": info.id,
-            "own_working_dir": new.working_dir if new.new_working_dir else None,
+            "own_working_dir": str(own_working_dir) if own_working_dir else None,
             "updated_at": utc_now(),
         }
     )
@@ -745,9 +759,12 @@ async def get_project(project_id: UUID, stores: _Stores) -> ProjectItem:
 async def update_project(
     project_id: UUID, stores: _Stores, payload: UpdateProjectRequest
 ) -> ProjectItem:
-    """Rename a project, change its description or its worker agent profile."""
+    """Rename a project, change its description or its worker agent profile.
+
+    An archived project is read-only (409).
+    """
     store = _store(stores)
-    _find(await _load(store), project_id)
+    _find_open(await _load(store), project_id)
 
     update: dict = {}
     if payload.name is not None:
@@ -776,17 +793,28 @@ async def update_project(
 @projects_router.delete(
     "/{project_id}",
     response_model=DeleteResponse,
-    responses={404: {"description": "Project not found"}},
+    responses={
+        404: {"description": "Project not found"},
+        422: {"description": "`with_conversations=true` is missing"},
+    },
 )
 async def delete_project(
     project_id: UUID,
     stores: _Stores,
     service: ConversationService = Depends(get_conversation_service),
+    with_conversations: Annotated[bool, Query()] = False,
 ) -> DeleteResponse:
     """Delete a project with its conversations, files and memory.
 
-    To keep them to read, archive the project instead.
+    The caller confirms with ``with_conversations=true`` that its user was
+    told the conversations go too; a client that promised to keep them gets
+    422 instead. To keep them to read, archive the project instead.
     """
+    if not with_conversations:
+        raise Unprocessable(
+            "Deleting a project deletes its conversations; confirm with "
+            "with_conversations=true, or archive the project to keep them"
+        )
     removed = False
 
     def apply(current: PersistedProjects) -> PersistedProjects:
@@ -820,9 +848,20 @@ async def archive_project(
     archived, so their history is read-only and their runtimes are gone.
 
     Its files and memory stay to read. The coordinator's workspace is removed
-    when it was made for the project (`new_working_dir` at creation).
-    Archiving again finishes what an interrupted archive left.
+    when the server made it for the project (no `working_dir` at creation).
+    Archiving again finishes what an interrupted archive left: the project
+    is marked archived only once all its conversations are, so a failed
+    archive leaves it open and can be retried.
     """
+    _find(await _load(_store(stores)), project_id)
+
+    async def archive_members() -> None:
+        for stored, _ in await service.list_tagged_conversations(
+            PROJECT_TAG_KEY, project_id.hex
+        ):
+            await service.archive_conversation(stored.id)
+
+    await archive_members()
     archived: ProjectItem | None = None
 
     def apply(current: PersistedProjects) -> PersistedProjects:
@@ -839,10 +878,8 @@ async def archive_project(
     await _update(_store(stores), apply)
     if archived is None:
         raise NotFound("Project not found")
-    for stored, _ in await service.list_tagged_conversations(
-        PROJECT_TAG_KEY, project_id.hex
-    ):
-        await service.archive_conversation(stored.id)
+    # A worker the coordinator started during the first pass.
+    await archive_members()
     if archived.own_working_dir:
         await asyncio.to_thread(
             safe_rmtree,

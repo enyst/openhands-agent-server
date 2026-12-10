@@ -101,9 +101,11 @@ export interface ProjectConversationsResponse {
 
 /** A coordinator conversation the server starts together with the project. */
 export interface NewProjectCoordinator {
-  working_dir: string;
-  /** Whether `working_dir` is a new folder made for the project; archiving removes it. */
-  new_working_dir?: boolean;
+  /**
+   * A folder the user picked. Unset, the server makes one for the project,
+   * which archiving the project removes.
+   */
+  working_dir?: string;
   /** Unset, the user's active agent profile. */
   agent_profile_id?: string;
   title?: string;
@@ -249,7 +251,9 @@ export class ProjectsClient {
 
   /** Delete a project with its conversations, artifacts and memory. */
   async deleteProject(projectId: string): Promise<ProjectDeleteResponse> {
-    const response = await this.client.delete<ProjectDeleteResponse>(projectPath(projectId));
+    const response = await this.client.delete<ProjectDeleteResponse>(projectPath(projectId), {
+      params: { with_conversations: true },
+    });
     return response.data;
   }
 
