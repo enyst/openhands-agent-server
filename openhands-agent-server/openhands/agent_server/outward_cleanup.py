@@ -1,10 +1,11 @@
 """Repair GLM's answers with the Helper before the user reads them.
 
 GLM models (any version) sometimes return garbled characters in otherwise
-sound answers. When a conversation's agent runs on GLM and the Helper role is
-ready, each terminal message (a plain answer or the ``finish`` message) goes
-through the Helper with the SDK's cleanup prompt before it is stored. It spends
-from the Helper's daily limit like any nicety, and fails open: no Helper,
+sound answers. When a conversation's agent runs on GLM and the intelligent
+interface's helper is ready, each terminal message (a plain answer or the
+``finish`` message) goes through the helper with the SDK's cleanup prompt
+before it is stored. It spends from the helper's daily limit like any nicety,
+and fails open: no helper,
 paused, failing, slow, or an answer that does not look like a repair, and the
 original text is kept.
 """
@@ -17,7 +18,7 @@ from collections.abc import Callable
 from concurrent.futures import TimeoutError as FutureTimeout
 from typing import Final
 
-from openhands.agent_server.model_roles import ask_helper
+from openhands.agent_server.intelligent_ui import ask_helper
 from openhands.agent_server.persistence import ServerStores
 from openhands.sdk.conversation.outward_text import OutwardTextFilter
 from openhands.sdk.llm.cleanup_profile import CLEANUP_SYSTEM_PROMPT, cleanup_request

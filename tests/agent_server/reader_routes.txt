@@ -53,7 +53,6 @@ GET /api/marketplaces
 GET /api/mcp/oauth/redirect
 GET /api/meta-profiles
 GET /api/meta-profiles/{name}
-GET /api/model-roles
 GET /api/plugins/installed
 GET /api/plugins/installed/{plugin_name}
 GET /api/plugins/marketplace
@@ -72,6 +71,7 @@ GET /api/settings
 GET /api/settings/agent-schema
 GET /api/settings/conversation-schema
 GET /api/settings/experimental
+GET /api/settings/intelligent-ui
 GET /api/settings/secrets
 GET /api/skills/catalog
 GET /api/skills/installed

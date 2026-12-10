@@ -1820,7 +1820,7 @@ class ConversationService:
                 extra_suffixes=[worktree.guidance] if worktree else (),
                 client_tools=client_tools,
                 experimental_feature_tools=experimental_feature_tools(
-                    experimental_features, settings.model_roles.oracle
+                    experimental_features
                 ),
                 project_role=project_role,
                 load_memory=load_memory,
