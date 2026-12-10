@@ -22,6 +22,7 @@ from fastapi import FastAPI
 
 from openhands.agent_server.api import add_domain_error_handler
 from openhands.agent_server.config import Config
+from openhands.agent_server.conversation_registry import ConversationRegistry
 from openhands.agent_server.conversation_service import ConversationService
 from openhands.agent_server.dependencies import get_conversation_service
 from openhands.agent_server.event_router import event_router
@@ -81,10 +82,11 @@ async def service(tmp_path, stores) -> AsyncIterator[ConversationService]:
 async def client(service, stores) -> AsyncIterator[httpx.AsyncClient]:
     app = FastAPI()
     add_domain_error_handler(app)
+    config = Config(static_files_path=None, session_api_keys=[], secret_key=None)
+    registry = ConversationRegistry(config, stores)
+    registry.configure_service(service)
     install_test_context(
-        app,
-        Config(static_files_path=None, session_api_keys=[], secret_key=None),
-        conversation_service=service,
+        app, config, conversation_registry=registry, conversation_service=service
     )
     update_test_context(app, stores=stores)
     app.include_router(projects_router, prefix="/api")
@@ -244,22 +246,113 @@ async def test_patch_renames_and_bumps_updated_at(client):
 
 
 @pytest.mark.asyncio
-async def test_delete_removes_project_and_keeps_conversations(
-    client, service, tmp_path
-):
+async def test_delete_removes_project_and_its_conversations(client, service, tmp_path):
     project = (await client.post("/api/projects", json={"name": "P"})).json()
-    conversation_id = await _start(service, tmp_path, tags={"env": "dev"})
-    await _join(service, project["id"], conversation_id)
-    await service.projects.set_conversation_tag(conversation_id, "turn", "asking")
+    member = await _start(service, tmp_path)
+    await _join(service, project["id"], member)
+    outsider = await _start(service, tmp_path)
 
     response = await client.delete(f"/api/projects/{project['id']}")
 
     assert response.status_code == 200
     assert response.json() == {"deleted": True}
     assert (await client.get("/api/projects")).json() == {"projects": []}
-    assert await service.get_conversation(conversation_id) is not None
-    # The project's tags go with it; the conversation's own stay.
-    assert await _tags(service, conversation_id) == {"env": "dev"}
+    assert await service.get_conversation(member) is None
+    assert await service.get_conversation(outsider) is not None
+
+
+# Archive
+
+
+async def _set_own_working_dir(stores: ServerStores, project_id: str, path: Path):
+    def own(current: PersistedProjects) -> PersistedProjects:
+        projects = [
+            p.model_copy(update={"own_working_dir": str(path)})
+            if p.id.hex == project_id
+            else p
+            for p in current.projects
+        ]
+        return current.model_copy(update={"projects": projects})
+
+    stores.projects.update(own)
+
+
+@pytest.mark.asyncio
+async def test_archive_keeps_project_files_and_memory_to_read(
+    client, service, stores, tmp_path
+):
+    project = (await client.post("/api/projects", json={"name": "P"})).json()
+    pid = project["id"]
+    member = await _start(service, tmp_path)
+    await _join(service, pid, member)
+    await client.post(f"/api/projects/{pid}/artifacts", files={"file": ("a.txt", b"x")})
+    await client.put(f"/api/projects/{pid}/memory/MEMORY.md", json={"content": "m"})
+    own = tmp_path / "made-for-project"
+    own.mkdir()
+    await _set_own_working_dir(stores, pid, own)
+
+    response = await client.post(f"/api/projects/{pid}/archive")
+
+    assert response.status_code == 200
+    assert response.json()["archived_at"] is not None
+    assert service.is_archived(member)
+    # Still a member, so the project shows it; its tags stay.
+    assert (await _tags(service, member))["project"] == pid
+    assert not own.exists()
+    # Files and memory stay to read, and take no writes.
+    artifacts = (await client.get(f"/api/projects/{pid}/artifacts")).json()
+    assert [a["name"] for a in artifacts["artifacts"]] == ["a.txt"]
+    memory = await client.get(f"/api/projects/{pid}/memory/MEMORY.md")
+    assert memory.json()["content"] == "m"
+    refused = [
+        await client.post(
+            f"/api/projects/{pid}/artifacts", files={"file": ("b.txt", b"y")}
+        ),
+        await client.delete(f"/api/projects/{pid}/artifacts/a.txt"),
+        await client.put(
+            f"/api/projects/{pid}/memory/MEMORY.md", json={"content": "n"}
+        ),
+        await client.delete(f"/api/projects/{pid}/memory/MEMORY.md"),
+        # Its board is history too: no resolve, reopen or remove.
+        await client.post(f"/api/projects/{pid}/conversations/{member}/resolve"),
+        await client.post(f"/api/projects/{pid}/conversations/{member}/reopen"),
+        await client.delete(f"/api/projects/{pid}/conversations/{member}"),
+    ]
+    assert [r.status_code for r in refused] == [409] * 7
+    # Archiving again is a no-op.
+    again = await client.post(f"/api/projects/{pid}/archive")
+    assert again.json()["archived_at"] == response.json()["archived_at"]
+
+
+@pytest.mark.asyncio
+async def test_archive_keeps_a_folder_the_user_picked(client, service, tmp_path):
+    project = (await client.post("/api/projects", json={"name": "P"})).json()
+    member = await _start(service, tmp_path)
+    await _join(service, project["id"], member)
+
+    await client.post(f"/api/projects/{project['id']}/archive")
+
+    assert service.is_archived(member)
+    assert (tmp_path / "workspace").is_dir()
+
+
+@pytest.mark.asyncio
+async def test_archived_project_can_be_deleted(client, service, tmp_path):
+    project = (await client.post("/api/projects", json={"name": "P"})).json()
+    member = await _start(service, tmp_path)
+    await _join(service, project["id"], member)
+    await client.post(f"/api/projects/{project['id']}/archive")
+
+    assert (await client.delete(f"/api/projects/{project['id']}")).status_code == 200
+
+    assert await service.get_conversation(member) is None
+
+
+@pytest.mark.asyncio
+async def test_archive_unknown_project(client):
+    assert (
+        await client.post(f"/api/projects/{uuid4().hex}/archive")
+    ).status_code == 404
 
 
 @pytest.mark.asyncio

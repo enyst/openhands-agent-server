@@ -698,7 +698,8 @@ async def reconcile_coordinator_updates(service: "ConversationService") -> int:
     delivered = 0
     for project in persisted.projects:
         coordinator_id = project.coordinator_conversation_id
-        if coordinator_id is None:
+        # An archived project's conversations take no new messages.
+        if coordinator_id is None or project.archived_at is not None:
             continue
         project_hex = project.id.hex
         members = await service.list_tagged_conversations(PROJECT_TAG_KEY, project_hex)
