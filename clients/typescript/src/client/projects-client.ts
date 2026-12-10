@@ -26,6 +26,10 @@ export interface Project {
   coordinator_conversation_id: string | null;
   /** Agent profile the project's workers start from. Unset, the active one. */
   worker_agent_profile_id: string | null;
+  /** The coordinator's workspace when it was made for this project; archiving removes it. */
+  own_working_dir: string | null;
+  /** When the project was archived: it takes no new work, and its conversations are read-only. */
+  archived_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -97,7 +101,11 @@ export interface ProjectConversationsResponse {
 
 /** A coordinator conversation the server starts together with the project. */
 export interface NewProjectCoordinator {
-  working_dir: string;
+  /**
+   * A folder the user picked. Unset, the server makes one for the project,
+   * which archiving the project removes.
+   */
+  working_dir?: string;
   /** Unset, the user's active agent profile. */
   agent_profile_id?: string;
   title?: string;
@@ -241,9 +249,29 @@ export class ProjectsClient {
     return response.data;
   }
 
-  /** Delete a project with its artifacts and memory. Its conversations are kept. */
-  async deleteProject(projectId: string): Promise<ProjectDeleteResponse> {
-    const response = await this.client.delete<ProjectDeleteResponse>(projectPath(projectId));
+  /**
+   * Delete a project with its artifacts and memory. `withConversations` is
+   * the user's consent to delete its conversations too: pass `true` only
+   * when the user was told they go. Without it the server refuses (422) and
+   * nothing is deleted.
+   */
+  async deleteProject(
+    projectId: string,
+    { withConversations }: { withConversations: boolean }
+  ): Promise<ProjectDeleteResponse> {
+    const response = await this.client.delete<ProjectDeleteResponse>(
+      projectPath(projectId),
+      withConversations ? { params: { with_conversations: true } } : undefined
+    );
+    return response.data;
+  }
+
+  /**
+   * Archive a project: it takes no new work, and its conversations become
+   * read-only. Its artifacts and memory stay to read.
+   */
+  async archiveProject(projectId: string): Promise<Project> {
+    const response = await this.client.post<Project>(`${projectPath(projectId)}/archive`);
     return response.data;
   }
 

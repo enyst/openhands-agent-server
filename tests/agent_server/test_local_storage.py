@@ -172,7 +172,10 @@ def test_a_conversation_without_a_worktree_leaves_the_repository_alone(
     assert worktrees(repo) == [str(repo.resolve())]
 
 
-def test_a_fork_keeps_the_shared_worktree_until_it_is_deleted(client, tmp_path):
+@pytest.mark.parametrize("archive_source", [False, True])
+def test_a_fork_keeps_the_shared_worktree_until_it_is_deleted(
+    client, tmp_path, archive_source
+):
     repo = make_repo(tmp_path / "repo")
     source, worktree = start(client, repo)
     response = client.post(f"/api/conversations/{source}/fork", json={})
@@ -181,7 +184,10 @@ def test_a_fork_keeps_the_shared_worktree_until_it_is_deleted(client, tmp_path):
     assert Path(response.json()["workspace"]["working_dir"]) == worktree
     (worktree / "wip.py").write_text("in progress")
 
-    delete(client, source)
+    if archive_source:
+        assert client.post(f"/api/conversations/{source}/archive").status_code == 200
+    else:
+        delete(client, source)
 
     # The fork works in its source's worktree, so it survives the source.
     assert (worktree / "wip.py").read_text() == "in progress"
@@ -218,3 +224,23 @@ def test_the_default_layout_keeps_worktrees_inside_the_root():
     assert config.conversation_worktree_root.resolve().is_relative_to(
         config.workspace_root.resolve()
     )
+
+
+def test_an_archive_that_cannot_remove_the_worktree_fails_and_retries(
+    client, tmp_path, monkeypatch
+):
+    import openhands.agent_server.local_storage as local_storage
+
+    repo = make_repo(tmp_path / "repo")
+    conversation_id, worktree = start(client, repo)
+
+    with monkeypatch.context() as failing:
+        failing.setattr(local_storage, "safe_rmtree", lambda path, description: False)
+        failed = client.post(f"/api/conversations/{conversation_id}/archive")
+    assert failed.status_code == 500
+    assert worktree.exists()
+
+    retried = client.post(f"/api/conversations/{conversation_id}/archive")
+    assert retried.status_code == 200
+    assert not worktree.exists()
+    assert worktrees(repo) == [str(repo.resolve())]

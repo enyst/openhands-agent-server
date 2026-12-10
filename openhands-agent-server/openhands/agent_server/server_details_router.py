@@ -151,6 +151,9 @@ async def ready(response: Response) -> dict[str, str]:
         return {"status": "initializing", "message": "Server is still initializing"}
 
 
+PROJECTS_ARCHIVE_CAPABILITY = "projects_archive_v1"
+
+
 def _usable_tools(browser_available: bool | None) -> list[str]:
     """Usable tools, with the browser fixed by config as the tool catalog does."""
     tools = list_usable_tools()
@@ -183,6 +186,9 @@ def build_server_info(
     )
     info.capabilities.append("canvas_app_backend_secret_grants_v1")
     info.capabilities.append("canvas_app_backend_enable_lifecycle_v1")
+    # Projects can be archived, and a project created without a working_dir
+    # gets a folder the server makes and removes with it.
+    info.capabilities.append(PROJECTS_ARCHIVE_CAPABILITY)
     if app_backend_ingress_url:
         info.capabilities.append("canvas_app_backend_bridge_v1")
     return info

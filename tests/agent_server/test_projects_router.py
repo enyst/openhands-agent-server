@@ -22,6 +22,7 @@ from fastapi import FastAPI
 
 from openhands.agent_server.api import add_domain_error_handler
 from openhands.agent_server.config import Config
+from openhands.agent_server.conversation_registry import ConversationRegistry
 from openhands.agent_server.conversation_service import ConversationService
 from openhands.agent_server.dependencies import get_conversation_service
 from openhands.agent_server.event_router import event_router
@@ -47,7 +48,7 @@ from openhands.agent_server.project_wake import (
 from openhands.agent_server.projects_router import projects_router
 from openhands.sdk import LLM, Agent, Message, TextContent
 from openhands.sdk.conversation.state import ConversationExecutionStatus
-from openhands.sdk.errors import Unprocessable
+from openhands.sdk.errors import Conflict, Unprocessable
 from openhands.sdk.event import MessageEvent
 from openhands.sdk.profiles import ACPAgentProfile, OpenHandsAgentProfile
 from openhands.sdk.workspace import LocalWorkspace
@@ -78,13 +79,19 @@ async def service(tmp_path, stores) -> AsyncIterator[ConversationService]:
 
 
 @pytest.fixture
-async def client(service, stores) -> AsyncIterator[httpx.AsyncClient]:
+async def client(service, stores, tmp_path) -> AsyncIterator[httpx.AsyncClient]:
     app = FastAPI()
     add_domain_error_handler(app)
+    config = Config(
+        static_files_path=None,
+        session_api_keys=[],
+        secret_key=None,
+        workspace_path=tmp_path / "server-workspace",
+    )
+    registry = ConversationRegistry(config, stores)
+    registry.configure_service(service)
     install_test_context(
-        app,
-        Config(static_files_path=None, session_api_keys=[], secret_key=None),
-        conversation_service=service,
+        app, config, conversation_registry=registry, conversation_service=service
     )
     update_test_context(app, stores=stores)
     app.include_router(projects_router, prefix="/api")
@@ -102,8 +109,9 @@ async def _start(
     title: str | None = None,
     tags: dict[str, str] | None = None,
     parent: UUID | None = None,
+    working_dir: str | None = None,
 ) -> UUID:
-    workspace = tmp_path / "workspace"
+    workspace = Path(working_dir) if working_dir else tmp_path / "workspace"
     workspace.mkdir(exist_ok=True)
     info, _ = await service.start_conversation(
         StartConversationRequest(
@@ -221,7 +229,9 @@ async def test_unknown_project_is_404_everywhere(client):
     assert (
         await client.patch(f"/api/projects/{missing}", json={"name": "x"})
     ).status_code == 404
-    assert (await client.delete(f"/api/projects/{missing}")).status_code == 404
+    assert (
+        await client.delete(f"/api/projects/{missing}?with_conversations=true")
+    ).status_code == 404
     assert (
         await client.get(f"/api/projects/{missing}/conversations")
     ).status_code == 404
@@ -244,22 +254,117 @@ async def test_patch_renames_and_bumps_updated_at(client):
 
 
 @pytest.mark.asyncio
-async def test_delete_removes_project_and_keeps_conversations(
-    client, service, tmp_path
-):
+async def test_delete_removes_project_and_its_conversations(client, service, tmp_path):
     project = (await client.post("/api/projects", json={"name": "P"})).json()
-    conversation_id = await _start(service, tmp_path, tags={"env": "dev"})
-    await _join(service, project["id"], conversation_id)
-    await service.projects.set_conversation_tag(conversation_id, "turn", "asking")
+    member = await _start(service, tmp_path)
+    await _join(service, project["id"], member)
+    outsider = await _start(service, tmp_path)
 
-    response = await client.delete(f"/api/projects/{project['id']}")
+    response = await client.delete(
+        f"/api/projects/{project['id']}?with_conversations=true"
+    )
 
     assert response.status_code == 200
     assert response.json() == {"deleted": True}
     assert (await client.get("/api/projects")).json() == {"projects": []}
-    assert await service.get_conversation(conversation_id) is not None
-    # The project's tags go with it; the conversation's own stay.
-    assert await _tags(service, conversation_id) == {"env": "dev"}
+    assert await service.get_conversation(member) is None
+    assert await service.get_conversation(outsider) is not None
+
+
+# Archive
+
+
+async def _set_own_working_dir(stores: ServerStores, project_id: str, path: Path):
+    def own(current: PersistedProjects) -> PersistedProjects:
+        projects = [
+            p.model_copy(update={"own_working_dir": str(path)})
+            if p.id.hex == project_id
+            else p
+            for p in current.projects
+        ]
+        return current.model_copy(update={"projects": projects})
+
+    stores.projects.update(own)
+
+
+@pytest.mark.asyncio
+async def test_archive_keeps_project_files_and_memory_to_read(
+    client, service, stores, tmp_path
+):
+    project = (await client.post("/api/projects", json={"name": "P"})).json()
+    pid = project["id"]
+    member = await _start(service, tmp_path)
+    await _join(service, pid, member)
+    await client.post(f"/api/projects/{pid}/artifacts", files={"file": ("a.txt", b"x")})
+    await client.put(f"/api/projects/{pid}/memory/MEMORY.md", json={"content": "m"})
+    own = tmp_path / "made-for-project"
+    own.mkdir()
+    await _set_own_working_dir(stores, pid, own)
+
+    response = await client.post(f"/api/projects/{pid}/archive")
+
+    assert response.status_code == 200
+    assert response.json()["archived_at"] is not None
+    assert service.is_archived(member)
+    # Still a member, so the project shows it; its tags stay.
+    assert (await _tags(service, member))["project"] == pid
+    assert not own.exists()
+    # Files and memory stay to read, and take no writes.
+    artifacts = (await client.get(f"/api/projects/{pid}/artifacts")).json()
+    assert [a["name"] for a in artifacts["artifacts"]] == ["a.txt"]
+    memory = await client.get(f"/api/projects/{pid}/memory/MEMORY.md")
+    assert memory.json()["content"] == "m"
+    refused = [
+        await client.post(
+            f"/api/projects/{pid}/artifacts", files={"file": ("b.txt", b"y")}
+        ),
+        await client.delete(f"/api/projects/{pid}/artifacts/a.txt"),
+        await client.put(
+            f"/api/projects/{pid}/memory/MEMORY.md", json={"content": "n"}
+        ),
+        await client.delete(f"/api/projects/{pid}/memory/MEMORY.md"),
+        # Its board is history too: no resolve, reopen or remove.
+        await client.post(f"/api/projects/{pid}/conversations/{member}/resolve"),
+        await client.post(f"/api/projects/{pid}/conversations/{member}/reopen"),
+        await client.delete(f"/api/projects/{pid}/conversations/{member}"),
+    ]
+    assert [r.status_code for r in refused] == [409] * 7
+    # Archiving again is a no-op.
+    again = await client.post(f"/api/projects/{pid}/archive")
+    assert again.json()["archived_at"] == response.json()["archived_at"]
+
+
+@pytest.mark.asyncio
+async def test_archive_keeps_a_folder_the_user_picked(client, service, tmp_path):
+    project = (await client.post("/api/projects", json={"name": "P"})).json()
+    member = await _start(service, tmp_path)
+    await _join(service, project["id"], member)
+
+    await client.post(f"/api/projects/{project['id']}/archive")
+
+    assert service.is_archived(member)
+    assert (tmp_path / "workspace").is_dir()
+
+
+@pytest.mark.asyncio
+async def test_archived_project_can_be_deleted(client, service, tmp_path):
+    project = (await client.post("/api/projects", json={"name": "P"})).json()
+    member = await _start(service, tmp_path)
+    await _join(service, project["id"], member)
+    await client.post(f"/api/projects/{project['id']}/archive")
+
+    assert (
+        await client.delete(f"/api/projects/{project['id']}?with_conversations=true")
+    ).status_code == 200
+
+    assert await service.get_conversation(member) is None
+
+
+@pytest.mark.asyncio
+async def test_archive_unknown_project(client):
+    assert (
+        await client.post(f"/api/projects/{uuid4().hex}/archive")
+    ).status_code == 404
 
 
 @pytest.mark.asyncio
@@ -868,7 +973,9 @@ async def test_deleting_a_project_deletes_its_artifacts(client, persistence_dir)
     project_dir = persistence_dir / "projects" / project["id"]
     assert (project_dir / "artifacts" / "a.txt").read_bytes() == b"x"
 
-    assert (await client.delete(f"/api/projects/{project['id']}")).status_code == 200
+    assert (
+        await client.delete(f"/api/projects/{project['id']}?with_conversations=true")
+    ).status_code == 200
 
     assert not project_dir.exists()
     assert (
@@ -1362,7 +1469,7 @@ async def test_deleting_a_project_deletes_its_memory(client, persistence_dir):
         f"/api/projects/{project['id']}/memory/MEMORY.md", json={"content": "x"}
     )
 
-    await client.delete(f"/api/projects/{project['id']}")
+    await client.delete(f"/api/projects/{project['id']}?with_conversations=true")
 
     assert not (persistence_dir / "projects" / project["id"]).exists()
     assert (
@@ -2098,3 +2205,355 @@ def test_a_workspace_file_opens_where_files_cannot_be_nonblocking(
 
     with open_workspace_file(tmp_path, "notes.md") as file:
         assert file.read() == b"hello"
+
+
+@pytest.mark.asyncio
+async def test_the_server_makes_the_coordinator_folder_it_later_removes(
+    client, service, tmp_path, monkeypatch
+):
+    started: list[str] = []
+
+    async def start_coordinator(project_hex, working_dir, **kwargs):
+        started.append(working_dir)
+        coordinator = await _start(service, tmp_path, tags={"project": project_hex})
+        return SimpleNamespace(id=coordinator)
+
+    monkeypatch.setattr(service.projects, "start_coordinator", start_coordinator)
+
+    made = (
+        await client.post("/api/projects", json={"name": "P", "coordinator": {}})
+    ).json()
+    picked = (
+        await client.post(
+            "/api/projects",
+            json={"name": "Q", "coordinator": {"working_dir": str(tmp_path)}},
+        )
+    ).json()
+
+    own = tmp_path / "server-workspace" / "projects" / made["id"]
+    assert started == [str(own.resolve()), str(tmp_path)]
+    assert made["own_working_dir"] == str(own.resolve())
+    assert own.is_dir()
+    assert picked["own_working_dir"] is None
+    await client.post(f"/api/projects/{made['id']}/archive")
+    assert not own.exists()
+
+
+@pytest.mark.asyncio
+async def test_a_failed_coordinator_start_removes_the_folder_made_for_it(
+    client, service, tmp_path, monkeypatch
+):
+    async def start_coordinator(project_hex, working_dir, **kwargs):
+        raise ValueError("no")
+
+    monkeypatch.setattr(service.projects, "start_coordinator", start_coordinator)
+
+    response = await client.post("/api/projects", json={"name": "P", "coordinator": {}})
+
+    assert response.status_code == 422
+    assert list((tmp_path / "server-workspace" / "projects").iterdir()) == []
+
+
+@pytest.mark.asyncio
+async def test_a_failed_archive_leaves_the_project_open_to_retry(
+    client, service, tmp_path, monkeypatch
+):
+    pid = (await client.post("/api/projects", json={"name": "P"})).json()["id"]
+    member = await _start(service, tmp_path)
+    await _join(service, pid, member)
+    archive = service.archive_conversation
+
+    async def busy(conversation_id):
+        raise Conflict("Another server owns the conversation")
+
+    monkeypatch.setattr(service, "archive_conversation", busy)
+    failed = await client.post(f"/api/projects/{pid}/archive")
+    assert failed.status_code == 409
+    assert (await client.get(f"/api/projects/{pid}")).json()["archived_at"] is None
+
+    monkeypatch.setattr(service, "archive_conversation", archive)
+    retried = await client.post(f"/api/projects/{pid}/archive")
+    assert retried.status_code == 200
+    assert retried.json()["archived_at"] is not None
+    assert service.is_archived(member)
+
+
+@pytest.mark.asyncio
+async def test_an_archived_project_cannot_be_renamed(client):
+    pid = (await client.post("/api/projects", json={"name": "P"})).json()["id"]
+    await client.post(f"/api/projects/{pid}/archive")
+
+    response = await client.patch(f"/api/projects/{pid}", json={"name": "Q"})
+
+    assert response.status_code == 409
+    assert (await client.get(f"/api/projects/{pid}")).json()["name"] == "P"
+
+
+@pytest.mark.asyncio
+async def test_delete_without_confirming_the_conversations_changes_nothing(
+    client, service, tmp_path
+):
+    pid = (await client.post("/api/projects", json={"name": "P"})).json()["id"]
+    member = await _start(service, tmp_path)
+    await _join(service, pid, member)
+
+    response = await client.delete(f"/api/projects/{pid}")
+
+    assert response.status_code == 422
+    assert "with_conversations=true" in response.json()["detail"]
+    assert (await client.get(f"/api/projects/{pid}")).status_code == 200
+    assert await service.get_conversation(member) is not None
+
+
+@pytest.mark.asyncio
+async def test_a_failed_delete_keeps_the_project_to_retry(
+    client, service, tmp_path, monkeypatch
+):
+    pid = (await client.post("/api/projects", json={"name": "P"})).json()["id"]
+    member = await _start(service, tmp_path)
+    await _join(service, pid, member)
+    delete = service.delete_conversation
+
+    async def busy(conversation_id, *, project_id):
+        raise Conflict("Another server owns the conversation")
+
+    monkeypatch.setattr(service, "delete_conversation", busy)
+    failed = await client.delete(
+        f"/api/projects/{pid}", params={"with_conversations": True}
+    )
+    assert failed.status_code == 409
+    assert (await client.get(f"/api/projects/{pid}")).status_code == 200
+
+    monkeypatch.setattr(service, "delete_conversation", delete)
+    retried = await client.delete(
+        f"/api/projects/{pid}", params={"with_conversations": True}
+    )
+    assert retried.status_code == 200
+    assert (await client.get(f"/api/projects/{pid}")).status_code == 404
+    assert await service.get_conversation(member) is None
+
+
+@pytest.mark.asyncio
+async def test_delete_removes_the_folder_the_server_made(
+    client, service, tmp_path, monkeypatch
+):
+    async def start_coordinator(project_hex, working_dir, **kwargs):
+        coordinator = await _start(service, tmp_path, tags={"project": project_hex})
+        return SimpleNamespace(id=coordinator)
+
+    monkeypatch.setattr(service.projects, "start_coordinator", start_coordinator)
+    made = (
+        await client.post("/api/projects", json={"name": "P", "coordinator": {}})
+    ).json()
+    own = tmp_path / "server-workspace" / "projects" / made["id"]
+    assert own.is_dir()
+
+    await client.delete(
+        f"/api/projects/{made['id']}", params={"with_conversations": True}
+    )
+
+    assert not own.exists()
+
+
+@pytest.mark.asyncio
+async def test_an_archive_that_cannot_remove_the_folder_stays_open(
+    client, service, tmp_path, monkeypatch
+):
+    import openhands.agent_server.projects_router as router
+
+    async def start_coordinator(project_hex, working_dir, **kwargs):
+        coordinator = await _start(service, tmp_path, tags={"project": project_hex})
+        return SimpleNamespace(id=coordinator)
+
+    monkeypatch.setattr(service.projects, "start_coordinator", start_coordinator)
+    pid = (
+        await client.post("/api/projects", json={"name": "P", "coordinator": {}})
+    ).json()["id"]
+    remove = router.safe_rmtree
+    monkeypatch.setattr(router, "safe_rmtree", lambda path, description: False)
+
+    failed = await client.post(f"/api/projects/{pid}/archive")
+    assert failed.status_code == 500
+    assert (await client.get(f"/api/projects/{pid}")).json()["archived_at"] is None
+
+    monkeypatch.setattr(router, "safe_rmtree", remove)
+    retried = await client.post(f"/api/projects/{pid}/archive")
+    assert retried.status_code == 200
+    assert retried.json()["archived_at"] is not None
+
+
+@pytest.mark.asyncio
+async def test_an_archived_members_transcript_stays_readable(
+    client, stores, service, tmp_path, monkeypatch
+):
+    cat = await _start(service, tmp_path)
+    worker = await _start(service, tmp_path)
+    project = await _project_led_by(client, stores, service, cat)
+    await _join(service, project["id"], worker)
+    _save_without_running(monkeypatch)
+    await client.post(
+        f"/api/conversations/{worker.hex}/events", json=_send("Fix the bug")
+    )
+    url = f"/api/projects/{project['id']}/conversations/{worker.hex}/messages"
+    before = (await client.get(url)).json()
+
+    assert (await client.post(f"/api/projects/{project['id']}/archive")).is_success
+    after = await client.get(url)
+
+    assert after.status_code == 200
+    assert after.json() == before
+    assert [m["text"] for m in after.json()["messages"]] == ["Fix the bug"]
+
+
+def test_server_info_says_projects_can_be_archived():
+    from openhands.agent_server.server_details_router import build_server_info
+
+    info = build_server_info(browser_available=False)
+
+    assert "projects_archive_v1" in info.capabilities
+
+
+async def _project_with_own_folder(client, service, tmp_path, monkeypatch):
+    async def start_coordinator(project_hex, working_dir, **kwargs):
+        coordinator = await _start(service, tmp_path, tags={"project": project_hex})
+        return SimpleNamespace(id=coordinator)
+
+    monkeypatch.setattr(service.projects, "start_coordinator", start_coordinator)
+    made = (
+        await client.post("/api/projects", json={"name": "P", "coordinator": {}})
+    ).json()
+    return made, Path(made["own_working_dir"])
+
+
+@pytest.mark.asyncio
+async def test_archive_keeps_a_server_made_folder_another_conversation_uses(
+    client, service, tmp_path, monkeypatch
+):
+    made, own = await _project_with_own_folder(client, service, tmp_path, monkeypatch)
+    # Another project's coordinator picked that folder.
+    await _start(service, tmp_path, working_dir=str(own))
+
+    archived = await client.post(f"/api/projects/{made['id']}/archive")
+
+    assert archived.status_code == 200
+    assert own.is_dir()
+    # The project gave up its claim, so a later Delete leaves the folder too.
+    assert archived.json()["own_working_dir"] is None
+    await client.delete(
+        f"/api/projects/{made['id']}", params={"with_conversations": True}
+    )
+    assert own.is_dir()
+
+
+@pytest.mark.asyncio
+async def test_a_delete_that_cannot_remove_the_files_keeps_the_project(
+    client, monkeypatch
+):
+    import shutil
+
+    pid = (await client.post("/api/projects", json={"name": "P"})).json()["id"]
+    await client.put(f"/api/projects/{pid}/memory/MEMORY.md", json={"content": "- a\n"})
+
+    def refuse(path, *args, **kwargs):
+        raise PermissionError(path)
+
+    with monkeypatch.context() as patch_rmtree:
+        patch_rmtree.setattr(shutil, "rmtree", refuse)
+        failed = await client.delete(
+            f"/api/projects/{pid}", params={"with_conversations": True}
+        )
+    assert failed.status_code == 500
+    assert (await client.get(f"/api/projects/{pid}")).status_code == 200
+
+    retried = await client.delete(
+        f"/api/projects/{pid}", params={"with_conversations": True}
+    )
+    assert retried.status_code == 200
+    assert (await client.get(f"/api/projects/{pid}/memory")).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_a_failed_folder_allocation_leaves_no_project(
+    client, tmp_path, monkeypatch
+):
+    # The server's workspace path is a file, so no folder can be made in it.
+    (tmp_path / "server-workspace").write_text("")
+
+    response = await client.post("/api/projects", json={"name": "P", "coordinator": {}})
+
+    assert response.status_code >= 400
+
+    assert (await client.get("/api/projects")).json()["projects"] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("archived", [False, True])
+async def test_partial_member_history_deletion_can_be_retried_after_restart(
+    client, service, stores, tmp_path, monkeypatch, archived
+):
+    import shutil
+
+    pid = (await client.post("/api/projects", json={"name": "P"})).json()["id"]
+    cid = await _start(service, tmp_path, tags={"project": pid})
+    url = f"/api/projects/{pid}"
+    if archived:
+        assert (await client.post(f"{url}/archive")).status_code == 200
+    marker = "pending-history.txt"
+    (service.conversations_dir / cid.hex / marker).write_text("member history")
+    remove = shutil.rmtree
+
+    def fail_partway(path, *args, **kwargs):
+        if next(Path(path).rglob(marker), None) is not None:
+            next(Path(path).rglob("meta.json")).unlink()
+            raise OSError("fixture interrupted during removal")
+        return remove(path, *args, **kwargs)
+
+    with monkeypatch.context() as failure:
+        failure.setattr(shutil, "rmtree", fail_partway)
+        failed = await client.delete(url, params={"with_conversations": True})
+    assert failed.status_code == 500
+    assert (await client.get(url)).status_code == 200
+    assert list(service.conversations_dir.rglob(marker))
+
+    async with ConversationService(
+        conversations_dir=service.conversations_dir, stores=stores
+    ) as restarted:
+        from openhands.agent_server.projects_router import delete_project
+
+        await delete_project(UUID(pid), stores, restarted, with_conversations=True)
+    assert (await client.get(url)).status_code == 404
+    assert not list(service.conversations_dir.rglob(marker))
+
+
+@pytest.mark.asyncio
+async def test_archive_retries_failed_member_worktree_removal(
+    client, service, tmp_path, monkeypatch
+):
+    from openhands.agent_server import local_storage
+    from tests.agent_server.test_local_storage import make_repo
+
+    repo = make_repo(tmp_path / "source")
+    service.conversation_worktree_root = tmp_path / "worktrees"
+    pid = (await client.post("/api/projects", json={"name": "P"})).json()["id"]
+    member, _ = await service.start_conversation(
+        StartConversationRequest(
+            agent=Agent(llm=LLM(model="test"), tools=[]),
+            workspace=LocalWorkspace(working_dir=str(repo)),
+            worktree=True,
+            tags={"project": pid},
+        )
+    )
+    worktree = Path(member.workspace.working_dir)
+    assert worktree.is_dir() and worktree != repo
+    url = f"/api/projects/{pid}"
+    with monkeypatch.context() as failure:
+        failure.setattr(local_storage, "safe_rmtree", lambda *args: False)
+        failed = await client.post(f"{url}/archive")
+    assert failed.status_code == 500
+    assert (await client.get(url)).json()["archived_at"] is None
+    assert worktree.is_dir()
+    retried = await client.post(f"{url}/archive")
+    assert retried.status_code == 200 and retried.json()["archived_at"]
+    assert not worktree.exists()
+    assert (repo / "README.md").read_text() == "hi"
+    assert await service.get_persisted_event_service(member.id) is not None

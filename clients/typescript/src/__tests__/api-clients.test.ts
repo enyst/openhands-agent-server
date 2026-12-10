@@ -2726,6 +2726,8 @@ describe('Auxiliary API clients', () => {
       description: '',
       coordinator_conversation_id: 'c-1',
       worker_agent_profile_id: null,
+      own_working_dir: null,
+      archived_at: null,
       created_at: '2026-11-10T00:00:00Z',
       updated_at: '2026-11-10T00:00:00Z',
     };
@@ -2775,6 +2777,9 @@ describe('Auxiliary API clients', () => {
       () => json(memory),
       () => json({ deleted: true }),
       () => json({ summaries: [summary] }),
+      () => json({ ...project, archived_at: '2026-11-11T00:00:00Z' }),
+      () => json({ success: true }),
+      () => json({ detail: 'confirm' }, 422),
     ];
     global.fetch = vi.fn().mockImplementation(() => {
       const next = responses.shift();
@@ -2802,6 +2807,13 @@ describe('Auxiliary API clients', () => {
     await client.writeMemory('p-1', 'MEMORY.md', '- a\n', { baseRevision: 'r1' });
     await client.deleteMemory('p-1', 'topic.md', { baseRevision: 'r2' });
     await expect(client.listSummaries()).resolves.toEqual([summary]);
+    await expect(client.archiveProject('p-1')).resolves.toMatchObject({
+      archived_at: '2026-11-11T00:00:00Z',
+    });
+    await client.deleteProject('p-1', { withConversations: true });
+    // Without consent the request asks to keep the conversations; the server
+    // refuses it rather than delete them.
+    await expect(client.deleteProject('p-1', { withConversations: false })).rejects.toThrow();
 
     const calls = (global.fetch as Mock).mock.calls.map(([url, init]) => [
       init.method,
@@ -2824,6 +2836,9 @@ describe('Auxiliary API clients', () => {
       'PUT http://example.com/api/projects/p-1/memory/MEMORY.md',
       'DELETE http://example.com/api/projects/p-1/memory/topic.md?base_revision=r2',
       'GET http://example.com/api/projects/summaries',
+      'POST http://example.com/api/projects/p-1/archive',
+      'DELETE http://example.com/api/projects/p-1?with_conversations=true',
+      'DELETE http://example.com/api/projects/p-1',
     ]);
     expect(JSON.parse(calls[1][2])).toEqual({ name: 'Launch', coordinator: { working_dir: '/w' } });
     expect(calls[9][2]).toBeInstanceOf(FormData);

@@ -773,6 +773,22 @@ class ProjectItem(BaseModel):
             "Unset, they start from the user's active agent profile."
         ),
     )
+    own_working_dir: str | None = Field(
+        default=None,
+        description=(
+            "The coordinator's workspace when it was made for this project. "
+            "Archiving the project removes it; a folder the user picked is "
+            "never removed."
+        ),
+    )
+    archived_at: datetime | None = Field(
+        default=None,
+        description=(
+            "When the project was archived. An archived project keeps its "
+            "files, memory and conversations to read, but takes no new work: "
+            "its conversations are archived and read-only."
+        ),
+    )
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
 

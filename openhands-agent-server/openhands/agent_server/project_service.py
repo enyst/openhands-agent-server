@@ -440,15 +440,6 @@ class ProjectService:
                 await self.watch(event_service)
             return dict(event_service.stored.tags)
 
-    async def release_members(self, project_hex: str) -> None:
-        """Remove a deleted project's tags from its conversations: the
-        ``project`` tag and the board's state. Their other tags stay."""
-        members = await self.conversations.list_tagged_conversations(
-            PROJECT_TAG_KEY, project_hex
-        )
-        for stored, _ in members:
-            await self.release_member(stored.id, project_hex)
-
     async def release_member(self, conversation_id: UUID, project_hex: str) -> bool:
         """Take a conversation out of project ``project_hex``: remove the
         ``project`` tag and the board's state, so no stale chip stays. Its

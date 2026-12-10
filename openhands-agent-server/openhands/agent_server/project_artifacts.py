@@ -197,10 +197,9 @@ class ProjectArtifactStore:
     def delete_project(self, project_id: UUID) -> None:
         """Delete the project's whole folder: its artifacts and other files."""
         with project_files_lock(self.persistence_dir, project_id):
-            shutil.rmtree(
-                project_files_dir(self.persistence_dir, project_id),
-                ignore_errors=True,
-            )
+            folder = project_files_dir(self.persistence_dir, project_id)
+            if folder.exists():
+                shutil.rmtree(folder)
 
     @staticmethod
     def _read_meta(meta: Path) -> ProjectArtifact | None:

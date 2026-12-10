@@ -143,7 +143,6 @@ class DockerConversationRegistry(ConversationRegistry):
         self._leases: dict[UUID, int] = {}
         self._lease_generations: dict[UUID, int] = {}
         self._lock = asyncio.Lock()
-        self._service: ConversationService | None = None
         self._last_access: dict[UUID, float] = {}
         self._sessions: dict[UUID, int] = {}
         self._eviction_task: asyncio.Task[None] | None = None
@@ -198,7 +197,7 @@ class DockerConversationRegistry(ConversationRegistry):
             can_resume=True,
         )
 
-    def serves_persisted_event_reads(self, _conversation_id: UUID) -> bool:
+    def serves_persisted_event_reads(self, conversation_id: UUID) -> bool:  # noqa: ARG002
         return True
 
     async def start(self) -> None:

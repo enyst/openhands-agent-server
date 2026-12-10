@@ -22,9 +22,15 @@ from openhands.agent_server import sockets
 from openhands.agent_server.access import authorize
 from openhands.agent_server.auth import Principal, Role
 from openhands.agent_server.config import Config
-from openhands.agent_server.conversation_service import ConversationService
+from openhands.agent_server.conversation_service import (
+    CONVERSATION_ARCHIVED_WS_CLOSE,
+    ConversationService,
+)
 from openhands.agent_server.dependencies import get_config, get_conversation_service
-from openhands.agent_server.exceptions import CredentialBindingActivationRequired
+from openhands.agent_server.exceptions import (
+    ConversationArchived,
+    CredentialBindingActivationRequired,
+)
 from openhands.agent_server.pub_sub import MaxSubscribersError, Subscriber
 from openhands.agent_server.session_protocol import (
     MAX_FRAME_BYTES,
@@ -409,6 +415,9 @@ async def session_socket(
         event_service = await conv_service.get_event_service(
             conversation_id, wake=principal.role is Role.WRITE
         )
+    except ConversationArchived:
+        await _safe_close_websocket(websocket, *CONVERSATION_ARCHIVED_WS_CLOSE)
+        return
     except CredentialBindingActivationRequired:
         await _safe_close_websocket(
             websocket, code=1013, reason="credential_binding_activation_required"
