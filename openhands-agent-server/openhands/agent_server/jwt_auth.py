@@ -127,6 +127,9 @@ class VerifiedToken:
     subject: str | None
     scopes: frozenset[str]
     expires_at: float
+    # The issuer's display name for the subject (``name`` claim), if any. For
+    # attribution in the write log only; nothing decides access with it.
+    name: str | None = None
 
 
 def verify_token(
@@ -178,10 +181,12 @@ def verify_token(
         return None
 
     subject = claims.get("sub")
+    name = claims.get("name")
     return VerifiedToken(
         kid=configured.kid,
         issuer=configured.issuer,
         subject=subject if isinstance(subject, str) else None,
         scopes=scopes,
         expires_at=float(claims["exp"]),
+        name=name if isinstance(name, str) else None,
     )

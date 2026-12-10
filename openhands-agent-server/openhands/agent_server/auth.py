@@ -39,6 +39,8 @@ class Principal:
     # Keys, the internal credential and ``api`` tokens write; only a token
     # carrying ``api:read`` alone is a reader.
     role: Role = Role.WRITE
+    # A token's display name for its subject, for the write log only.
+    name: str | None = None
 
 
 ANONYMOUS = Principal(CredentialKind.ANONYMOUS)
@@ -91,6 +93,7 @@ def authenticate(
                 CredentialKind.JWT,
                 subject=verified.subject,
                 expires_at=verified.expires_at,
+                name=verified.name,
             )
         if (
             verified is not None
@@ -102,6 +105,7 @@ def authenticate(
                 CredentialKind.JWT,
                 subject=verified.subject,
                 expires_at=verified.expires_at,
+                name=verified.name,
                 role=Role.READ,
             )
     for candidate in presented:
