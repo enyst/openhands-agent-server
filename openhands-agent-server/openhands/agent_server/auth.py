@@ -36,11 +36,12 @@ class Principal:
     subject: str | None = None
     # When the credential itself lapses (a token's ``exp``); ``None`` for keys.
     expires_at: float | None = None
-    # A token's display name for its subject, for the write log only.
-    name: str | None = None
     # Keys, the internal credential and ``api`` tokens write; only a token
     # carrying ``api:read`` alone is a reader.
     role: Role = Role.WRITE
+    # A token's display name for its subject, for the write log only. Last,
+    # so positional callers keep ``role`` in its place.
+    name: str | None = None
 
 
 ANONYMOUS = Principal(CredentialKind.ANONYMOUS)
