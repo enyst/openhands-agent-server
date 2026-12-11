@@ -18,7 +18,9 @@ so does every route into a Docker runtime: those are not classified, because
 a deployment with member sign-in does not use Docker runtimes.
 Every inbound WebSocket frame other than an auth frame writes.
 
-Each write that passes is appended as one JSON line to ``write_log_path``,
+Once member tokens are trusted (``auth_public_keys``), each write that passes
+is appended as one JSON line to ``auth_log.jsonl`` in the state folder
+(``OH_PERSISTENCE_DIR``, by default ``~/.openhands``),
 with the credential kind, the token's subject and display name (its ``name``
 claim, so a member's writes read by name), the method, route and path
 parameters. A write whose line cannot be saved is refused, so the log never
@@ -41,6 +43,7 @@ from starlette.requests import HTTPConnection
 from openhands.agent_server.auth import Principal, Role
 from openhands.agent_server.config import Config
 from openhands.sdk.errors import Forbidden, Unavailable
+from openhands.sdk.utils.path import get_user_persistence_dir
 
 
 logger = logging.getLogger(__name__)
@@ -139,7 +142,7 @@ def authorize(config: Config, principal: Principal, connection: HTTPConnection) 
         return
     if principal.role is not Role.WRITE:
         raise Forbidden("This needs write access")
-    if config.write_log_path is None:
+    if not config.auth_public_keys:
         return
     method = (
         WEBSOCKET_METHOD
@@ -148,7 +151,7 @@ def authorize(config: Config, principal: Principal, connection: HTTPConnection) 
     )
     try:
         append_write(
-            config.write_log_path,
+            auth_log_path(),
             principal,
             method,
             route_path(connection),
@@ -157,6 +160,10 @@ def authorize(config: Config, principal: Principal, connection: HTTPConnection) 
     except OSError as exc:
         logger.error("write_log_failed: %s", exc)
         raise Unavailable("The write could not be logged, so it was refused")
+
+
+def auth_log_path() -> Path:
+    return get_user_persistence_dir() / "auth_log.jsonl"
 
 
 @contextmanager

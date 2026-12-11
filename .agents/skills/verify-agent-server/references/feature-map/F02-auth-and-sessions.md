@@ -27,8 +27,9 @@ secret or a credential, read any host file or act with a stored third-party
 login, and the `POST`s that only query (`access.py` lists both). Its sockets
 receive, and every frame it sends is answered with a `Forbidden` error.
 Docker runtimes are not used with member sign-in: every route into one
-needs write. Every write that passes is appended as one JSON line to `OH_WRITE_LOG_PATH`
-when set, and a write whose line cannot be saved is refused.
+needs write. Once issuer keys are trusted, every write that passes is appended
+as one JSON line to `auth_log.jsonl` in the state folder (`OH_PERSISTENCE_DIR`,
+by default `~/.openhands`), and a write whose line cannot be saved is refused.
 
 Source: `openhands-agent-server/openhands/agent_server/access.py`, `openhands-agent-server/openhands/agent_server/auth.py`, `openhands-agent-server/openhands/agent_server/jwt_auth.py`, `openhands-agent-server/openhands/agent_server/session_socket.py`, `openhands-agent-server/openhands/agent_server/auth_router.py`, `openhands-agent-server/openhands/agent_server/dependencies.py`, `openhands-agent-server/openhands/agent_server/middleware.py`, `openhands-agent-server/openhands/agent_server/sockets.py`, `openhands-agent-server/openhands/agent_server/config.py`, `openhands-agent-server/openhands/agent_server/env_parser.py`, `openhands-agent-server/openhands/agent_server/__main__.py`, `openhands-sdk/openhands/sdk/utils/command.py`
 
@@ -65,7 +66,7 @@ Routes: `POST /api/auth/workspace-session`, `DELETE /api/auth/workspace-session`
 - `F02.role-write-refused`: an `api:read` token gets 403 `{"detail": "This needs write access"}` on every write, including the `GET`s that write (a secret value, `file/download` of any host path, Git search with the stored token), the skill, plugin, sub-agent and hook `POST`s (they load caller-chosen project dirs, org repos and marketplaces) and any request with `X-Expose-Secrets`, before the handler runs; the `/v1/*` gateway does not take read tokens at all (401). Docker runtimes are not used with member sign-in, so every route into one (and its sockets) needs write access, GETs included; there is no read path into a container.
 - `F02.role-sockets`: an `api:read` token opens `/sockets/events/{id}`, `/sockets/session/{id}` and `/sockets/bash-events` and receives, but each frame it sends is answered with an error frame (`ServerErrorEvent`, `error`, `BashError`) with code `Forbidden`, the socket stays open, and no message is sent and no command runs. A token's socket is closed with 4001 `Token expired` when the token lapses, idle or not, so a removed or demoted member must reconnect with a fresh token.
 - `F02.role-idle`: a reader never wakes a conversation that is not running. Its event reads (`events/search`, `count`, `{event_id}`, `batch`) come from the saved history, and its workspace files from the saved record. Runtime routes (Git, bash history, trajectory), `agent_final_response`, `model_router` and a project transcript get 409 `This conversation is not running. Its history can still be read.`. `/sockets/events/{id}` and `/sockets/session/{id}` close with 1013 `conversation_not_running` (4004 when the conversation doesn't exist). Once a writer wakes the conversation, the reader's next socket attaches.
-- `F02.write-log`: with `OH_WRITE_LOG_PATH` set (a `--jwt-issuer` run sets it to `<run>/write_log.jsonl`), each write that passes the role check (HTTP, or a socket frame as method `WS`) appends one line: time, credential kind, token subject, the token's display name (its `name` claim, so a member's writes read by name; `null` without one), method, route template and path parameters, never bodies, queries or secret values; reads add nothing. When the line cannot be saved the write is refused with 503 and reads still work. The log is required once issuer keys are trusted: `agent-server` started with `OH_AUTH_PUBLIC_KEYS_*` and a missing or unusable `OH_WRITE_LOG_PATH` exits with "Refusing to start: member tokens are trusted".
+- `F02.write-log`: once issuer keys are trusted (`OH_AUTH_PUBLIC_KEYS_*`; a `--jwt-issuer` run's log is `<run>/home/.openhands/auth_log.jsonl`), each write that passes the role check (HTTP, or a socket frame as method `WS`) appends one line: time, credential kind, token subject, the token's display name (its `name` claim, so a member's writes read by name; `null` without one), method, route template and path parameters, never bodies, queries or secret values; reads add nothing. When the line cannot be saved the write is refused with 503 and reads still work. There is no setting for its location, and a server without issuer keys keeps no such log.
 - `F02.workspace-session-ipv6-loopback`: a mint reached through the IPv6 loopback (`Host: [::1]:PORT`) gets `Secure; Partitioned`, like `localhost` and `127.0.0.1`.
 
 ## How to get to it (agent POV)
@@ -517,14 +518,14 @@ Preconditions:
 - **Read and write roles (`F02.role-read-routes`, `F02.role-write-refused`, `F02.role-sockets`, `F02.role-idle`, `F02.write-log`).**
   A second `--jwt-issuer` server, whose key may also sign `api:read` tokens
   (`--auth jwt-read`, the token a read member or Guest gets) and which logs
-  writes to `<run>/write_log.jsonl`. The session key is used only to start a
+  writes to `<run>/home/.openhands/auth_log.jsonl`. The session key is used only to start a
   conversation that never runs.
 
   Needs: `tmux`
   ```sh
   ROLES=$(control-agent-server launch --new --jwt-issuer --name f02-roles --print-run)
   trap 'control-agent-server stop --run "$ROLES" >/dev/null' EXIT
-  LOG="$ROLES/write_log.jsonl"
+  LOG="$ROLES/home/.openhands/auth_log.jsonl"
   control-agent-server api GET /api/conversations/count --run "$ROLES" --auth jwt-read --expect 200 --save F02.role-read-routes/get
   control-agent-server api GET /api/settings/secrets --run "$ROLES" --auth jwt-read --expect 200 --save F02.role-read-routes/secret-names
   control-agent-server api PUT /api/settings/secrets --run "$ROLES" --auth jwt --json '{"name":"QA_F02_ROLE","value":"qa-f02-role-value"}' --expect 2xx
@@ -574,8 +575,6 @@ Preconditions:
   mkdir "$LOG"
   control-agent-server api DELETE /api/settings/secrets/QA_F02_ROLE --run "$ROLES" --auth jwt --expect 503 --save F02.write-log/unwritable
   control-agent-server api GET /api/settings/secrets --run "$ROLES" --auth jwt --expect 200 --check secrets.0.name eq QA_F02_ROLE
-  if control-agent-server restart --run "$ROLES"; then false; fi
-  control-agent-server logs --run "$ROLES" --grep "Refusing to start: member tokens are trusted" | jq -e '.total_matching > 0'
   control-agent-server stop --run "$ROLES"
   ```
   The reader sees everything a page shows (counts, secret names, skills,
