@@ -156,9 +156,9 @@ def test_openai_routes_stay_write_only(make_client, reader):
     assert make_client().get("/v1/models", headers=reader).status_code == 401
 
 
-def test_write_is_logged_without_its_body(make_client, writer, tmp_path):
-    log = tmp_path / "logs" / "writes.jsonl"
-    client = make_client(write_log_path=log)
+def test_write_is_logged_without_its_body(make_client, writer):
+    log = access.auth_log_path()
+    client = make_client()
 
     client.request(
         "DELETE", "/api/settings/secrets/GITHUB_TOKEN", headers=writer, json={"x": 1}
@@ -177,9 +177,10 @@ def test_write_is_logged_without_its_body(make_client, writer, tmp_path):
     assert '"x"' not in lines[0]
 
 
-def test_write_that_cannot_be_logged_is_refused(make_client, reader, writer, tmp_path):
+def test_write_that_cannot_be_logged_is_refused(make_client, reader, writer):
     # A directory cannot be opened for appending.
-    client = make_client(write_log_path=tmp_path)
+    access.auth_log_path().mkdir(parents=True)
+    client = make_client()
 
     refused = client.request(
         "DELETE", "/api/settings/secrets/GITHUB_TOKEN", headers=writer
@@ -210,9 +211,9 @@ def test_reader_socket_receives_but_cannot_send(es384, reader):
     bash_service.start_bash_command.assert_not_awaited()
 
 
-def test_writer_socket_frame_is_logged(es384, writer, tmp_path):
-    log = tmp_path / "writes.jsonl"
-    client, bash_service = _bash_client(es384, write_log_path=log)
+def test_writer_socket_frame_is_logged(es384, writer):
+    log = access.auth_log_path()
+    client, bash_service = _bash_client(es384)
 
     with client.websocket_connect("/sockets/bash-events", headers=writer) as ws:
         ws.send_json({"command": "id"})
@@ -239,12 +240,12 @@ def test_docker_runtime_routes_need_write(es384, reader):
     assert response.status_code == 403, response.text
 
 
-def test_short_write_still_logs_whole_line(make_client, writer, tmp_path, monkeypatch):
+def test_short_write_still_logs_whole_line(make_client, writer, monkeypatch):
     real_write = access.os.write
     monkeypatch.setattr(access.os, "write", lambda fd, data: real_write(fd, data[:7]))
-    log = tmp_path / "writes.jsonl"
+    log = access.auth_log_path()
 
-    make_client(write_log_path=log).request(
+    make_client().request(
         "DELETE", "/api/settings/secrets/GITHUB_TOKEN", headers=writer
     )
 

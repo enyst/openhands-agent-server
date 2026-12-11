@@ -390,13 +390,7 @@ def jwt_issuer_env(run: Run) -> dict[str, str]:
         "OH_AUTH_PUBLIC_KEYS_0_SCOPES_0": "api",
         "OH_AUTH_PUBLIC_KEYS_0_SCOPES_1": "init",
         "OH_AUTH_PUBLIC_KEYS_0_SCOPES_2": "api:read",
-        # A member-sign-in server logs every write, as a deployment does.
-        "OH_WRITE_LOG_PATH": str(write_log_path(run)),
     }
-
-
-def write_log_path(run: Run) -> Path:
-    return run.dir / "write_log.jsonl"
 
 
 def mint_jwt(
