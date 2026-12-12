@@ -302,7 +302,7 @@ def test_parse_replies_keeps_three_short_distinct_lines(text, expected):
 
 
 async def test_summary_is_plain_text(monkeypatch):
-    from openhands.agent_server.project_turns import TurnEnded
+    from openhands.agent_server.conversation_turns import TurnEnded
 
     async def helper(*_args, **_kwargs):
         return "  `count.py` **done** and tested.\n"

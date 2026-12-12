@@ -20,6 +20,7 @@ export { LLMMetadataClient } from './client/llm-client';
 export { MCPClient } from './client/mcp-client';
 export { ProfilesClient } from './client/profiles-client';
 export { PROJECT_ATTENTION_ORDER, ProjectsClient, projectIdKey } from './client/projects-client';
+export { CONVERSATION_ATTENTION_ORDER, INBOX_GROUPS, InboxClient } from './client/inbox-client';
 export { MetaProfilesClient } from './client/meta-profiles-client';
 export { IntelligentUIClient } from './client/intelligent-ui-client';
 export type {
@@ -117,6 +118,15 @@ export type {
   SaveConversationArtifactRequest,
   UpdateProjectRequest,
 } from './client/projects-client';
+export type {
+  ConversationAttention,
+  InboxClientOptions,
+  InboxConversation,
+  InboxCounts,
+  InboxGroup,
+  InboxPage,
+  InboxQuery,
+} from './client/inbox-client';
 export type {
   ExperimentalFeature,
   SettingsClientOptions,
