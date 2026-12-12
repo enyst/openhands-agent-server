@@ -27,6 +27,7 @@ from typing import Final, Literal
 import litellm
 from pydantic import BaseModel, Field
 
+from openhands.agent_server.conversation_turns import TurnEnded
 from openhands.agent_server.experimental_features import (
     INTELLIGENT_UI,
     feature_enabled_now,
@@ -37,7 +38,6 @@ from openhands.agent_server.persistence import (
     ServerStores,
     run_store,
 )
-from openhands.agent_server.project_turns import TurnEnded
 from openhands.sdk import LLM, Message, TextContent
 from openhands.sdk.logger import get_logger
 

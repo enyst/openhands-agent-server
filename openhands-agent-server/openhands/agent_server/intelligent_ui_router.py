@@ -14,6 +14,7 @@ from typing import Annotated, Final
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
+from openhands.agent_server.conversation_turns import starts_turn
 from openhands.agent_server.dependencies import (
     get_event_service,
     get_settings_store,
@@ -39,7 +40,6 @@ from openhands.agent_server.persistence import (
     ServerStores,
     run_store,
 )
-from openhands.agent_server.project_turns import starts_turn
 from openhands.sdk.conversation.title_utils import extract_message_text
 from openhands.sdk.errors import Conflict, NotFound, Unprocessable
 from openhands.sdk.event import ActionEvent, Event, MessageEvent
