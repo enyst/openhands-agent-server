@@ -70,6 +70,16 @@ def _repo_path(path: str) -> Path:
     return Path(path)
 
 
+async def _check_reader_path(
+    principal: Principal, context: ServerContext, path: str
+) -> None:
+    """A reader gets Git data only for a path the workspace file routes would
+    serve (inside the serving root, not protected); otherwise 403."""
+    if principal.role is Role.READ:
+        policy = await asyncio.to_thread(file_access_policy, context)
+        await asyncio.to_thread(policy.check, _repo_path(path))
+
+
 async def _get_git_changes(path: str, ref: str | None) -> list[GitChange]:
     """Internal helper to get git changes for a given path."""
     update_last_execution_time()
@@ -220,8 +230,11 @@ async def git_pull_request_status(
 async def git_changes_query(
     path: str = Query(..., description="The git repository path"),
     ref: str | None = Query(None, description=_REF_QUERY_DESCRIPTION),
+    principal: Principal = Depends(check_api_credential),
+    context: ServerContext = Depends(get_server_context),
 ) -> list[GitChange]:
     """Get git changes using query parameter (preferred method)."""
+    await _check_reader_path(principal, context, path)
     try:
         return await _get_git_changes(path, ref)
     except GitError as e:
@@ -251,9 +264,7 @@ async def git_diff_query(
     """
     if ref is not None and commit is not None:
         raise Invalid("'ref' and 'commit' are mutually exclusive")
-    if principal.role is Role.READ:
-        policy = await asyncio.to_thread(file_access_policy, context)
-        await asyncio.to_thread(policy.check, _repo_path(path))
+    await _check_reader_path(principal, context, path)
     try:
         if commit is not None:
             return await _get_commit_file_diff(path, commit)
@@ -271,8 +282,11 @@ async def git_diff_query(
 async def git_commits_query(
     path: str = Query(..., description="The git repository path"),
     limit: int = Query(50, ge=1, le=200, description="Maximum commits to return"),
+    principal: Principal = Depends(check_api_credential),
+    context: ServerContext = Depends(get_server_context),
 ) -> GitCommitsPage:
     """List the repository's most recent commits, newest first."""
+    await _check_reader_path(principal, context, path)
     try:
         return await _get_git_commits(path, limit)
     except GitError as e:
@@ -286,8 +300,11 @@ async def git_commits_query(
 async def git_commit_changes_query(
     sha: str = PathParam(..., pattern=_SHA_PATTERN, description="Commit SHA"),
     path: str = Query(..., description="The git repository path"),
+    principal: Principal = Depends(check_api_credential),
+    context: ServerContext = Depends(get_server_context),
 ) -> list[GitChange]:
     """Get the files changed by a single commit (vs its first parent)."""
+    await _check_reader_path(principal, context, path)
     try:
         return await _get_commit_changes(path, sha)
     except GitError as e:
