@@ -290,6 +290,90 @@ def test_reader_gets_diffs_only_inside_the_serving_root(
     assert by_writer.status_code == 200, by_writer.text
 
 
+@pytest.mark.parametrize(
+    "route",
+    ["/api/git/changes", "/api/git/commits", f"/api/git/commits/{'a' * 40}/changes"],
+)
+def test_reader_gets_git_metadata_only_inside_the_serving_root(
+    make_client, reader, writer, tmp_path, route
+):
+    root = tmp_path / "root"
+    (root / "repo").mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    client = make_client(workspace_root=root, workspace_path=root / "repo")
+
+    inside = client.get(route, params={"path": str(root / "repo")}, headers=reader)
+    refused = client.get(route, params={"path": str(outside)}, headers=reader)
+    by_writer = client.get(route, params={"path": str(outside)}, headers=writer)
+
+    assert inside.status_code != 403, inside.text
+    assert refused.status_code == 403, refused.text
+    assert by_writer.status_code != 403, by_writer.text
+
+
+def test_reader_lists_folders_only_inside_the_serving_root(
+    make_client, reader, writer, tmp_path
+):
+    root = tmp_path / "root"
+    (root / "repo").mkdir(parents=True)
+    (tmp_path / "outside" / "secret-name").mkdir(parents=True)
+    client = make_client(workspace_root=root, workspace_path=root / "repo")
+    route = "/api/file/search_subdirs"
+
+    inside = client.get(route, params={"path": str(root)}, headers=reader)
+    refused = client.get(route, params={"path": str(tmp_path)}, headers=reader)
+    by_writer = client.get(route, params={"path": str(tmp_path)}, headers=writer)
+
+    assert [e["name"] for e in inside.json()["items"]] == ["repo"]
+    assert refused.status_code == 403, refused.text
+    assert by_writer.status_code == 200, by_writer.text
+
+
+def test_reader_does_not_see_protected_folders_in_a_listing(
+    make_client, reader, writer, tmp_path
+):
+    root = tmp_path / "root"
+    for name in ("repo", "conversations", "bash_events"):
+        (root / name).mkdir(parents=True)
+    client = make_client(
+        workspace_root=root,
+        workspace_path=root / "repo",
+        conversations_path=root / "conversations",
+        bash_events_dir=root / "bash_events",
+    )
+    route = "/api/file/search_subdirs"
+
+    as_reader = client.get(route, params={"path": str(root)}, headers=reader)
+    as_writer = client.get(route, params={"path": str(root)}, headers=writer)
+
+    assert [e["name"] for e in as_reader.json()["items"]] == ["repo"]
+    assert [e["name"] for e in as_writer.json()["items"]] == [
+        "bash_events",
+        "conversations",
+        "repo",
+    ]
+
+
+def test_reader_listing_agent_profiles_changes_nothing(make_client, reader, writer):
+    client = make_client()
+
+    as_reader = client.get("/api/agent-profiles", headers=reader).json()
+    as_reader_again = client.get("/api/agent-profiles", headers=reader).json()
+    as_writer = client.get("/api/agent-profiles", headers=writer).json()
+
+    assert (
+        as_reader
+        == as_reader_again
+        == {
+            "profiles": [],
+            "active_agent_profile_id": None,
+        }
+    )
+    assert [p["name"] for p in as_writer["profiles"]] == ["default"]
+    assert as_writer["active_agent_profile_id"] is not None
+
+
 def test_token_socket_closes_when_the_token_expires(es384):
     client, _ = _bash_client(es384)
     token = es384.token(scope="api:read", exp=int(time.time()) + 2)

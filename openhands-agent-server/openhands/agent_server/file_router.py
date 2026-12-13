@@ -33,8 +33,9 @@ from openhands.agent_server._secret_redaction import (
     redacted_json_bytes,
     should_redact,
 )
+from openhands.agent_server.auth import Principal, Role
 from openhands.agent_server.config import Config
-from openhands.agent_server.dependencies import get_config
+from openhands.agent_server.dependencies import check_api_credential, get_config
 from openhands.agent_server.file_access import (
     FileAccessPolicy,
     OpenFileResponse,
@@ -916,6 +917,8 @@ def search_subdirs(
         bool,
         Query(title="Include hidden subdirectories (names starting with '.')"),
     ] = False,
+    principal: Principal = Depends(check_api_credential),
+    context: ServerContext = Depends(get_server_context),
 ) -> SubdirectoryPage:
     """Search / List immediate subdirectories of `path`.
 
@@ -927,11 +930,22 @@ def search_subdirs(
     Results are sorted case-insensitively by name (ties broken by the exact
     name) and paginated. ``page_id`` is the ``next_page_id`` returned by the
     previous page (the name of the first item to include on the next page).
+
+    A reader lists only folders the workspace file routes would serve (inside
+    the serving root, not protected); otherwise 403.
     """
 
     target = Path(path)
     if not target.is_absolute():
         raise Invalid("Path must be absolute")
+    # A reader sees neither the folders the file routes protect (server state,
+    # credentials) nor anything outside the serving root.
+    resolved: Path = target
+    hidden_from_reader: tuple[Path, ...] = ()
+    if principal.role is Role.READ:
+        policy = file_access_policy(context)
+        resolved = policy.check(target)
+        hidden_from_reader = policy.protected
     if not target.exists():
         raise NotFound("Directory not found")
     if not target.is_dir():
@@ -942,6 +956,8 @@ def search_subdirs(
         with os.scandir(target) as scanner:
             for entry in scanner:
                 if not include_hidden and entry.name.startswith("."):
+                    continue
+                if any(resolved / entry.name == p for p in hidden_from_reader):
                     continue
                 try:
                     if not entry.is_dir(follow_symlinks=False):

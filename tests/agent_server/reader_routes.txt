@@ -37,7 +37,6 @@ GET /api/conversations/{runtime_conversation_id}/git/commits/{sha}/changes
 GET /api/conversations/{runtime_conversation_id}/git/diff
 GET /api/conversations/{runtime_conversation_id}/vscode/status
 GET /api/file/download-trajectory/{conversation_id}
-GET /api/file/home
 GET /api/file/search_subdirs
 GET /api/git/changes
 GET /api/git/commits
