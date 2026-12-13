@@ -71,6 +71,9 @@ WRITE_ROUTES: Final[frozenset[tuple[str, str]]] = frozenset(
         ("GET", "/api/file/archive"),
         ("GET", f"{_RUNTIME}/file/download"),
         ("GET", f"{_RUNTIME}/file/archive"),
+        # Host folder names outside the workspace root; only the new
+        # conversation and upload flows use it.
+        ("GET", "/api/file/home"),
         ("GET", "/api/vscode/url"),
         ("GET", f"{_RUNTIME}/vscode/url"),
         ("GET", "/api/settings/secrets/{name}"),
