@@ -938,8 +938,14 @@ def search_subdirs(
     target = Path(path)
     if not target.is_absolute():
         raise Invalid("Path must be absolute")
+    # A reader sees neither the folders the file routes protect (server state,
+    # credentials) nor anything outside the serving root.
+    resolved: Path = target
+    hidden_from_reader: tuple[Path, ...] = ()
     if principal.role is Role.READ:
-        file_access_policy(context).check(target)
+        policy = file_access_policy(context)
+        resolved = policy.check(target)
+        hidden_from_reader = policy.protected
     if not target.exists():
         raise NotFound("Directory not found")
     if not target.is_dir():
@@ -950,6 +956,8 @@ def search_subdirs(
         with os.scandir(target) as scanner:
             for entry in scanner:
                 if not include_hidden and entry.name.startswith("."):
+                    continue
+                if any(resolved / entry.name == p for p in hidden_from_reader):
                     continue
                 try:
                     if not entry.is_dir(follow_symlinks=False):

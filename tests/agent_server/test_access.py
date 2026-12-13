@@ -330,6 +330,31 @@ def test_reader_lists_folders_only_inside_the_serving_root(
     assert by_writer.status_code == 200, by_writer.text
 
 
+def test_reader_does_not_see_protected_folders_in_a_listing(
+    make_client, reader, writer, tmp_path
+):
+    root = tmp_path / "root"
+    for name in ("repo", "conversations", "bash_events"):
+        (root / name).mkdir(parents=True)
+    client = make_client(
+        workspace_root=root,
+        workspace_path=root / "repo",
+        conversations_path=root / "conversations",
+        bash_events_dir=root / "bash_events",
+    )
+    route = "/api/file/search_subdirs"
+
+    as_reader = client.get(route, params={"path": str(root)}, headers=reader)
+    as_writer = client.get(route, params={"path": str(root)}, headers=writer)
+
+    assert [e["name"] for e in as_reader.json()["items"]] == ["repo"]
+    assert [e["name"] for e in as_writer.json()["items"]] == [
+        "bash_events",
+        "conversations",
+        "repo",
+    ]
+
+
 def test_reader_listing_agent_profiles_changes_nothing(make_client, reader, writer):
     client = make_client()
 
