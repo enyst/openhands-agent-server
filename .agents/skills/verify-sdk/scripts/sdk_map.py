@@ -66,7 +66,8 @@ EXAMPLE_RE = re.compile(r"(?:^|[\s'\"=])(?:tests/)?examples/")
 MODEL_KEY_ENVS = ("DEEPSEEK_API_KEY", "LLM_API_KEY")
 BLOCKED_EXIT = 3
 BASELINE_LINE_RE = re.compile(
-    r"^Maintenance baseline: main@([0-9a-f]{7,40}) \((\d{4}-\d{2}-\d{2})\)(.*)$",
+    r"^Maintenance baseline: main@([0-9a-f]{7,40}|[0-9a-f]{64}) "
+    r"\((\d{4}-\d{2}-\d{2})\)(.*)$",
     re.M,
 )
 
@@ -425,6 +426,33 @@ def cmd_ids(args: argparse.Namespace) -> dict[str, Any]:
 # --------------------------------------------------------------------------
 
 
+def resolve_baseline_commit(ref: str) -> str | None:
+    """Resolve one commit in this checkout, rejecting Git's ambiguous-ref fallback."""
+    result = subprocess.run(
+        [
+            "git",
+            "-c",
+            "core.warnAmbiguousRefs=true",
+            "rev-parse",
+            "--verify",
+            "--end-of-options",
+            f"{ref}^{{commit}}",
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode or result.stderr:
+        return None
+    sha = result.stdout.strip()
+    if re.fullmatch(r"[0-9a-fA-F]+", ref):
+        if not re.fullmatch(r"[0-9a-f]{7,40}|[0-9a-f]{64}", ref):
+            return None
+        if git("rev-parse", f"--disambiguate={ref}") != sha:
+            return None
+    return sha
+
+
 def read_baseline() -> dict[str, str] | None:
     path = index_path()
     match = BASELINE_LINE_RE.search(path.read_text()) if path.exists() else None
@@ -440,7 +468,15 @@ def cmd_owners(args: argparse.Namespace) -> dict[str, Any]:
                 "no paths, no --changed and no baseline line in the map index",
                 f"{CLI} owners --changed $BASE..$TARGET",
             )
-        diff_range = f"{baseline['sha']}..{args.target or 'HEAD'}"
+        base = resolve_baseline_commit(baseline["sha"])
+        if not base:
+            usage_error(
+                "recorded baseline is missing or ambiguous (shallow clone? fetch more)"
+            )
+        target = args.target or "HEAD"
+        if git("merge-base", "--is-ancestor", base, target) is None:
+            usage_error(f"cannot verify that {base} is an ancestor of {target}")
+        diff_range = f"{base}..{target}"
     if diff_range:
         diff = git("diff", "--name-only", diff_range)
         if diff is None:
@@ -491,10 +527,13 @@ def cmd_baseline(args: argparse.Namespace) -> dict[str, Any]:
         lines = re.findall(r"^Maintenance baseline:.*$", text, re.M)
         if len(lines) != 1:
             usage_error(problems[0])
-        sha = git("rev-parse", "--verify", f"{args.set}^{{commit}}")
+        sha = resolve_baseline_commit(args.set)
         if sha is None:
             usage_error(f"{args.set} is not a commit here (fetch it first)")
-        if git("merge-base", "--is-ancestor", sha, args.main) is None:
+        main = resolve_baseline_commit(args.main)
+        if main is None:
+            usage_error(f"{args.main} does not uniquely identify the main commit")
+        if git("merge-base", "--is-ancestor", sha, main) is None:
             usage_error(f"{sha} is not on {args.main}; a baseline must be on main")
         date = args.date or datetime.now(UTC).strftime("%Y-%m-%d")
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
@@ -512,10 +551,12 @@ def cmd_baseline(args: argparse.Namespace) -> dict[str, Any]:
         return {"ok": False, "problems": problems}
     baseline = read_baseline()
     assert baseline
-    behind = git("rev-list", "--count", f"{baseline['sha']}..HEAD")
+    sha = resolve_baseline_commit(baseline["sha"])
+    behind = git("rev-list", "--count", f"{sha}..HEAD") if sha else None
     return {
         "ok": True,
         **baseline,
+        "resolved_sha": sha,
         "commits_since": None if behind is None else int(behind),
         "hint": None
         if behind is not None

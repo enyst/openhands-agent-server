@@ -5434,7 +5434,15 @@ def cmd_map_owners(args: argparse.Namespace) -> dict[str, Any]:
                 "no paths, no --changed and no baseline line in the map index",
                 example=f"{CLI} map owners --changed $BASE..$TARGET",
             )
-        diff_range = f"{baseline['sha']}..{args.target or 'HEAD'}"
+        base = resolve_baseline_commit(baseline["sha"])
+        if not base:
+            usage_error(
+                "recorded baseline is missing or ambiguous (shallow clone? fetch more)"
+            )
+        target = args.target or "HEAD"
+        if git("merge-base", "--is-ancestor", base, target) == "unknown":
+            usage_error(f"cannot verify that {base} is an ancestor of {target}")
+        diff_range = f"{base}..{target}"
     if diff_range:
         diff = git("diff", "--name-only", diff_range)
         if diff == "unknown":
@@ -5474,13 +5482,41 @@ def cmd_map_owners(args: argparse.Namespace) -> dict[str, Any]:
 # A pass reads it as BASE; a pass that finished its changed families moves it
 # to its TARGET in its PR, and merging the PR accepts the new baseline.
 BASELINE_LINE_RE = re.compile(
-    r"^Maintenance baseline: main@([0-9a-f]{7,40}) \((\d{4}-\d{2}-\d{2})\)(.*)$",
+    r"^Maintenance baseline: main@([0-9a-f]{7,40}|[0-9a-f]{64}) "
+    r"\((\d{4}-\d{2}-\d{2})\)(.*)$",
     re.M,
 )
 
 
 def baseline_lines(text: str) -> list[str]:
     return re.findall(r"^Maintenance baseline:.*$", text, re.M)
+
+
+def resolve_baseline_commit(ref: str) -> str | None:
+    """Resolve one commit in this checkout, rejecting Git's ambiguous-ref fallback."""
+    result = subprocess.run(
+        [
+            "git",
+            "-c",
+            "core.warnAmbiguousRefs=true",
+            "rev-parse",
+            "--verify",
+            "--end-of-options",
+            f"{ref}^{{commit}}",
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode or result.stderr:
+        return None
+    sha = result.stdout.strip()
+    if re.fullmatch(r"[0-9a-fA-F]+", ref):
+        if not re.fullmatch(r"[0-9a-f]{7,40}|[0-9a-f]{64}", ref):
+            return None
+        if git("rev-parse", f"--disambiguate={ref}") != sha:
+            return None
+    return sha
 
 
 def read_baseline() -> dict[str, str] | None:
@@ -5509,10 +5545,13 @@ def cmd_map_baseline(args: argparse.Namespace) -> dict[str, Any]:
             usage_error(problems[0])
         if len(baseline_lines(text)) > 1:
             usage_error(problems[0])
-        sha = git("rev-parse", "--verify", f"{args.set}^{{commit}}")
-        if sha == "unknown":
+        sha = resolve_baseline_commit(args.set)
+        if sha is None:
             usage_error(f"{args.set} is not a commit here (fetch it first)")
-        if git("merge-base", "--is-ancestor", sha, args.main) == "unknown":
+        main = resolve_baseline_commit(args.main)
+        if main is None:
+            usage_error(f"{args.main} does not uniquely identify the main commit")
+        if git("merge-base", "--is-ancestor", sha, main) == "unknown":
             usage_error(
                 f"{sha} is not on {args.main}; a baseline must be a commit on main",
                 example=f"{CLI} map baseline --set $(git rev-parse origin/main)",
@@ -5535,10 +5574,12 @@ def cmd_map_baseline(args: argparse.Namespace) -> dict[str, Any]:
         return {"ok": False, "problems": problems}
     baseline = read_baseline()
     assert baseline
-    behind = git("rev-list", "--count", f"{baseline['sha']}..HEAD")
+    sha = resolve_baseline_commit(baseline["sha"])
+    behind = git("rev-list", "--count", f"{sha}..HEAD") if sha else "unknown"
     return {
         "ok": True,
         **baseline,
+        "resolved_sha": sha,
         "commits_since": None if behind == "unknown" else int(behind),
         "hint": None
         if behind != "unknown"
