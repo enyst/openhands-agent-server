@@ -43,6 +43,7 @@ GET /api/git/changes
 GET /api/git/commits
 GET /api/git/commits/{sha}/changes
 GET /api/git/diff
+GET /api/inbox
 GET /api/init
 GET /api/llm/models
 GET /api/llm/models/verified
