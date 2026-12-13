@@ -20,7 +20,7 @@ call the API with credentials.
 
 Two roles, and no owners. A token with the `api:read` scope is a reader (a
 read member, or Guest), accepted only from an issuer key whose `scopes` list
-`api:read` (`OH_AUTH_PUBLIC_KEYS_0_SCOPES_*`; the default is `api` alone): it reaches every route that reads, and gets 403 on
+`api:read` (`OH_AUTH_PUBLIC_KEYS_0_SCOPES_*`; the default is `api` and `api:read`, so only a key that lists its scopes without `api:read` refuses readers): it reaches every route that reads, and gets 403 on
 everything that writes, while keys, the internal credential and `api` tokens
 write. A route reads when it is a `GET`, except the `GET`s that hand out a
 secret or a credential, read any host file or act with a stored third-party

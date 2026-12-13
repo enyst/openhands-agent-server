@@ -110,11 +110,21 @@ def test_reader_may_post_a_query(make_client, reader):
     assert response.status_code not in (401, 403)
 
 
-def test_default_issuer_key_admits_no_readers(es384):
-    legacy = Config(session_api_keys=[], auth_public_keys=[es384.public_key_config()])
+def test_default_issuer_key_admits_readers(es384):
+    default = Config(session_api_keys=[], auth_public_keys=[es384.public_key_config()])
     token = es384.token(scope="api:read")
 
-    assert authenticate(legacy, bearer_token=token, allow_read=True) is None
+    assert authenticate(default, bearer_token=token, allow_read=True) is not None
+
+
+def test_issuer_key_listing_only_api_admits_no_readers(es384):
+    writers_only = Config(
+        session_api_keys=[],
+        auth_public_keys=[es384.public_key_config(scopes=["api"])],
+    )
+    token = es384.token(scope="api:read")
+
+    assert authenticate(writers_only, bearer_token=token, allow_read=True) is None
 
 
 @pytest.mark.parametrize(
