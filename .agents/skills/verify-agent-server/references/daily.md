@@ -27,6 +27,8 @@ open PR:
   `main` and freeze its full SHA as `TARGET`; deepen a shallow clone until
   `BASE` is present (`map baseline` returns `commits_since: null` until it
   is).
+- Compare the baseline reader’s `resolved_sha` with the full `TARGET` SHA.
+  An older map may record a unique prefix of that same commit.
 - **Stop early when `BASE` equals `TARGET`**: nothing merged, so there is
   nothing to drive. The one exception is an earlier pass's PR that is still
   open with something pending on it (failing CI, an unanswered review); handle
