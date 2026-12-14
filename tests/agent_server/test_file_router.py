@@ -1280,6 +1280,20 @@ def test_get_home_returns_user_home(client):
     assert response.json()["home"] == str(Path.home())
 
 
+def test_get_home_names_the_workspace_root(client, tmp_path):
+    response = client.get("/api/file/home")
+
+    assert response.json()["workspace_root"] == str(tmp_path.resolve())
+    assert response.json()["worktree_root"].endswith("worktrees")
+
+
+def test_get_home_leaves_out_a_missing_workspace_root(tmp_path):
+    config = Config(session_api_keys=[], workspace_root=tmp_path / "missing")
+    client = TestClient(create_app(config), raise_server_exceptions=False)
+
+    assert client.get("/api/file/home").json()["workspace_root"] is None
+
+
 def test_get_home_returns_dynamic_favorites_and_locations(
     client, tmp_path, monkeypatch
 ):
