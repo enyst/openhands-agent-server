@@ -331,7 +331,7 @@ def test_reader_lists_folders_only_inside_the_serving_root(
     assert by_writer.status_code == 200, by_writer.text
 
 
-def test_reader_does_not_see_protected_folders_in_a_listing(
+def test_nobody_sees_protected_folders_in_a_listing(
     make_client, reader, writer, tmp_path
 ):
     root = tmp_path / "root"
@@ -349,11 +349,7 @@ def test_reader_does_not_see_protected_folders_in_a_listing(
     as_writer = client.get(route, params={"path": str(root)}, headers=writer)
 
     assert [e["name"] for e in as_reader.json()["items"]] == ["repo"]
-    assert [e["name"] for e in as_writer.json()["items"]] == [
-        "bash_events",
-        "conversations",
-        "repo",
-    ]
+    assert [e["name"] for e in as_writer.json()["items"]] == ["repo"]
 
 
 def test_reader_listing_agent_profiles_changes_nothing(make_client, reader, writer):
