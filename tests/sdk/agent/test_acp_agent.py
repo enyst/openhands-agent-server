@@ -3826,6 +3826,7 @@ class TestACPAgentTelemetry:
                 mock_update = MagicMock()
                 mock_update.cost = MagicMock()
                 mock_update.cost.amount = cost[0]
+                mock_update.cost.currency = cost[2] if len(cost) > 2 else "USD"
                 mock_update.size = cost[1]
                 mock_client._turn_usage_updates["test-session"] = mock_update
                 mock_client._context_window_by_session["test-session"] = cost[1]
@@ -3908,6 +3909,20 @@ class TestACPAgentTelemetry:
         agent.step(conversation2, on_event=lambda _: None)
         assert agent.llm.metrics.accumulated_cost == pytest.approx(0.12)
         assert len(agent.llm.metrics.costs) == 2
+
+    def test_step_keeps_the_currency_the_agent_reports(self, tmp_path):
+        """A cost in euros stays in euros instead of reading as dollars."""
+        agent, conversation = self._make_step_fixtures(
+            tmp_path,
+            usage={"input": 100, "output": 50},
+            cost=(2.0, 128000, "EUR"),
+        )
+
+        agent.step(conversation, on_event=lambda _: None)
+
+        snapshot = agent.llm.metrics.get_snapshot()
+        assert snapshot.accumulated_cost == pytest.approx(2.0)
+        assert snapshot.currency == "EUR"
 
     def test_step_no_cost_when_usage_update_missing(self, tmp_path):
         """No cost is recorded when PromptResponse arrives without UsageUpdate."""

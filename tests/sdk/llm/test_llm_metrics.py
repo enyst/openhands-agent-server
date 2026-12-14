@@ -692,3 +692,42 @@ def test_metrics_roll_up_target_is_wiring_not_data():
 
     with pytest.raises(ValueError, match="roll up into itself"):
         ledger.roll_up_into(ledger)
+
+
+def test_costs_are_in_dollars_unless_said_otherwise():
+    metrics = Metrics(model_name="m")
+    metrics.add_cost(0.5)
+
+    assert metrics.get_snapshot().currency == "USD"
+
+
+def test_merge_keeps_one_currency_and_marks_a_mix():
+    euros = Metrics(model_name="acp")
+    euros.add_cost(2.0, currency="EUR")
+    more_euros = Metrics(model_name="acp")
+    more_euros.add_cost(1.0, currency="EUR")
+    dollars = Metrics(model_name="llm")
+    dollars.add_cost(1.0)
+    unused = Metrics(model_name="idle")
+
+    total = Metrics()
+    for metrics in (euros, unused, more_euros):
+        total.merge(metrics)
+    assert (total.accumulated_cost, total.currency) == (3.0, "EUR")
+
+    total.merge(dollars)
+    assert total.currency is None
+
+
+def test_adding_a_cost_in_another_currency_leaves_no_unit():
+    metrics = Metrics(model_name="acp")
+    metrics.add_cost(2.0, currency="EUR")
+    metrics.add_cost(1.0)
+
+    assert metrics.currency is None
+
+
+def test_metrics_saved_before_currency_read_as_dollars():
+    restored = Metrics.model_validate({"model_name": "m", "accumulated_cost": 1.0})
+
+    assert restored.currency == "USD"

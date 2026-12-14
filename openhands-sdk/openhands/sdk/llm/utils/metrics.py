@@ -73,6 +73,21 @@ class TokenUsage(BaseModel):
         )
 
 
+USD = "USD"
+
+
+def _sum_currency(
+    currency: str | None, cost: float, other: str | None, other_cost: float
+) -> str | None:
+    """The unit of ``cost + other_cost``: the one that has an amount, else
+    ``None`` when both do and they differ."""
+    if other_cost == 0:
+        return currency
+    if cost == 0:
+        return other
+    return currency if currency == other else None
+
+
 class MetricsSnapshot(BaseModel):
     """A snapshot of metrics at a point in time.
 
@@ -88,6 +103,14 @@ class MetricsSnapshot(BaseModel):
     )
     accumulated_token_usage: TokenUsage | None = Field(
         default=None, description="Accumulated token usage across all calls"
+    )
+    currency: str | None = Field(
+        default=USD,
+        description=(
+            "ISO 4217 code of `accumulated_cost`. Costs priced by the SDK are "
+            "US dollars; an ACP agent reports its own currency. `null` when the "
+            "costs were in different currencies, so the sum has no unit."
+        ),
     )
 
     @property
@@ -167,6 +190,7 @@ class Metrics(MetricsSnapshot):
             accumulated_token_usage=copy.deepcopy(self.accumulated_token_usage)
             if self.accumulated_token_usage
             else None,
+            currency=self.currency,
         )
 
     def roll_up_into(self, target: "Metrics | None") -> None:
@@ -186,14 +210,23 @@ class Metrics(MetricsSnapshot):
         except AttributeError:  # never attached: the slot is still empty
             return None
 
-    def add_cost(self, value: float, *, model_name: str | None = None) -> None:
+    def add_cost(
+        self,
+        value: float,
+        *,
+        model_name: str | None = None,
+        currency: str = USD,
+    ) -> None:
         if value < 0:
             raise ValueError("Added cost cannot be negative.")
+        self.currency = _sum_currency(
+            self.currency, self.accumulated_cost, currency, value
+        )
         self.accumulated_cost += value
         self.costs.append(Cost(cost=value, model=model_name or self.model_name))
         target = self.rolls_up_into
         if target is not None:
-            target.add_cost(value, model_name=model_name)
+            target.add_cost(value, model_name=model_name, currency=currency)
 
     def add_response_latency(
         self, value: float, response_id: str, *, model_name: str | None = None
@@ -274,6 +307,12 @@ class Metrics(MetricsSnapshot):
         if target is not None:
             target.merge(other)
 
+        self.currency = _sum_currency(
+            self.currency,
+            self.accumulated_cost,
+            other.currency,
+            other.accumulated_cost,
+        )
         self.accumulated_cost += other.accumulated_cost
 
         # Keep the max_budget_per_task from other if it's set and this one isn't
@@ -330,7 +369,7 @@ class Metrics(MetricsSnapshot):
         Returns:
             A new Metrics object containing only the differences since the baseline
         """
-        result = Metrics(model_name=self.model_name)
+        result = Metrics(model_name=self.model_name, currency=self.currency)
 
         # Calculate cost difference
         result.accumulated_cost = self.accumulated_cost - baseline.accumulated_cost
