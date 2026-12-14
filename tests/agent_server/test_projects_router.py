@@ -2639,6 +2639,7 @@ async def test_usage_sums_every_member_with_the_coordinator_first(
     body = (await client.get(f"/api/projects/{pid}/usage")).json()
 
     assert body["total"]["accumulated_cost"] == pytest.approx(0.63)
+    assert body["complete"] is True
     assert body["total"]["accumulated_token_usage"]["prompt_tokens"] == 6300
     assert body["total"]["model_name"] == "default"
     assert [(m["model_name"], m["accumulated_cost"]) for m in body["models"]] == [
@@ -2694,3 +2695,24 @@ async def test_a_removed_conversation_stops_counting(client, service, stores, tm
 async def test_usage_of_an_unknown_project_is_404(client):
     response = await client.get("/api/projects/00000000000000000000000000000000/usage")
     assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_a_member_whose_state_cannot_be_read_marks_the_total_incomplete(
+    client, service, stores, tmp_path
+):
+    coordinator = await _start(service, tmp_path)
+    project = await _project_led_by(client, stores, service, coordinator)
+    pid = project["id"]
+    worker = await _start(service, tmp_path)
+    await _join(service, pid, worker)
+    await _spend(service, coordinator, agent=_metrics("deepseek", 0.25, 10, 1))
+    base_state = tmp_path / "conversations" / worker.hex / "base_state.json"
+    base_state.write_text("{not json")
+
+    body = (await client.get(f"/api/projects/{pid}/usage")).json()
+
+    assert body["complete"] is False
+    assert body["total"]["accumulated_cost"] == pytest.approx(0.25)
+    rows = {r["conversation_id"]: r for r in body["conversations"]}
+    assert rows[worker.hex]["usage"] is None

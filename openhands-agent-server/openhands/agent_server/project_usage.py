@@ -42,6 +42,12 @@ class ProjectUsage(BaseModel):
     total: MetricsSnapshot = Field(
         description="Every member conversation's usage, summed."
     )
+    complete: bool = Field(
+        description=(
+            "Whether every member's usage could be read. When `false`, `total` "
+            "leaves out the conversations whose `usage` is `null`."
+        )
+    )
     models: list[MetricsSnapshot] = Field(
         default_factory=list,
         description="The total by model, costliest first; unused models left out.",
@@ -103,6 +109,7 @@ def sum_project_usage(
     return ProjectUsage(
         project_id=project_id,
         total=total.get_snapshot(),
+        complete=all(row.usage is not None for row in rows),
         models=[m.get_snapshot() for m in models],
         conversations=rows,
     )
@@ -111,12 +118,18 @@ def sum_project_usage(
 async def project_usage(
     service: ConversationService, project_id: UUID, coordinator_id: UUID | None
 ) -> ProjectUsage:
-    members = await service.list_tagged_conversations(PROJECT_TAG_KEY, project_id.hex)
+    members = [
+        stored
+        for stored, _ in await service.list_tagged_conversations(
+            PROJECT_TAG_KEY, project_id.hex
+        )
+    ]
+    infos = await service.batch_get_conversations([stored.id for stored in members])
     return sum_project_usage(
         project_id,
         coordinator_id,
         [
-            (stored.id, stored.title, await service.get_conversation(stored.id))
-            for stored, _ in members
+            (stored.id, stored.title, info)
+            for stored, info in zip(members, infos, strict=True)
         ],
     )

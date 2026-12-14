@@ -110,6 +110,8 @@ export interface ProjectUsage {
   project_id: string;
   /** Every member conversation's usage, summed. */
   total: MetricsSnapshot;
+  /** `false` when some member's usage couldn't be read; `total` leaves those out. */
+  complete: boolean;
   /** The total by model, costliest first. */
   models: MetricsSnapshot[];
   /** The coordinator first, then the others, costliest first. */
