@@ -2,6 +2,7 @@
 that writes, and every write that passes is logged."""
 
 import json
+import re
 import time
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
@@ -411,3 +412,33 @@ async def test_reader_lookup_of_a_running_conversation_serves_it(conversations):
     conversations._event_services[cid] = running
 
     assert await conversations.get_event_service(cid, wake=False) is running
+
+
+def _concrete(path: str) -> str:
+    """``path`` with every ``{param}`` filled in."""
+    return re.sub(r"\{[^}]+\}", "x", path)
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    sorted(
+        (method, path)
+        for method, path in access.WRITE_ROUTES
+        # Docker runtimes and app backends are refused before the role check.
+        if path.startswith("/api/") and not path.startswith(access._RUNTIME)
+    ),
+)
+def test_listed_write_routes_refuse_a_reader(make_client, reader, method, path):
+    """Each listed exception matches the route that really serves it, whatever
+    the FastAPI version (newer ones drop included routers' prefixes)."""
+    response = make_client().request(method, _concrete(path), headers=reader)
+
+    assert response.status_code == 403, response.text
+    assert response.json()["detail"] == "This needs write access"
+
+
+@pytest.mark.parametrize(("method", "path"), sorted(access.READ_ROUTES))
+def test_listed_read_routes_admit_a_reader(make_client, reader, method, path):
+    response = make_client().request(method, _concrete(path), headers=reader)
+
+    assert "This needs write access" not in response.text

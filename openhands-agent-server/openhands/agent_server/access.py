@@ -129,11 +129,21 @@ def _is_docker_runtime_route(connection: HTTPConnection) -> bool:
 
 
 def route_path(connection: HTTPConnection) -> str:
-    """The template of the route serving this request, or its raw path."""
+    """The full template of the route serving this request, or its raw path.
+
+    Newer FastAPI versions give an included router's route without the
+    prefixes it was included under (``/settings/secrets/{name}`` for
+    ``/api/settings/secrets/{name}``), so the prefix is taken back from the
+    request path, whichever version runs.
+    """
     route = connection.scope.get("route")
-    if isinstance(route, APIRoute | APIWebSocketRoute):
-        return route.path
-    return connection.url.path
+    if not isinstance(route, APIRoute | APIWebSocketRoute):
+        return connection.url.path
+    params = {name: str(value) for name, value in connection.path_params.items()}
+    tail = route.path_format.format(**params)
+    path = connection.scope["path"].removeprefix(connection.scope.get("root_path", ""))
+    prefix = path[: len(path) - len(tail)] if path.endswith(tail) else ""
+    return prefix + route.path
 
 
 def authorize(config: Config, principal: Principal, connection: HTTPConnection) -> None:
