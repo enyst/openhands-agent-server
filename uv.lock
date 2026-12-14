@@ -2812,7 +2812,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.20.1" },
     { name = "certifi", specifier = ">=2026.10.19" },
     { name = "docker", specifier = ">=7.2.0,<8" },
-    { name = "fastapi", specifier = ">=0.104" },
+    { name = "fastapi", specifier = ">=0.104,<0.137" },
     { name = "openai", specifier = ">=2.33.0,<3" },
     { name = "openhands-sdk", editable = "openhands-sdk" },
     { name = "openhands-tools", editable = "openhands-tools" },
