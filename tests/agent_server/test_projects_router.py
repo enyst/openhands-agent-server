@@ -2638,11 +2638,11 @@ async def test_usage_sums_every_member_with_the_coordinator_first(
 
     body = (await client.get(f"/api/projects/{pid}/usage")).json()
 
-    assert body["total"]["accumulated_cost"] == pytest.approx(0.63)
+    assert body["total"]["cost"] == pytest.approx(0.63)
     assert body["complete"] is True
     assert body["total"]["accumulated_token_usage"]["prompt_tokens"] == 6300
-    assert body["total"]["model_name"] == "default"
-    assert [(m["model_name"], m["accumulated_cost"]) for m in body["models"]] == [
+    assert body["total"]["model_name"] is None
+    assert [(m["model_name"], m["cost"]) for m in body["models"]] == [
         ("deepseek", pytest.approx(0.53)),
         ("gpt-mini", pytest.approx(0.1)),
     ]
@@ -2653,8 +2653,8 @@ async def test_usage_sums_every_member_with_the_coordinator_first(
         ("Cheap worker", False),
         ("No spend yet", False),
     ]
-    assert rows[1]["usage"]["accumulated_cost"] == pytest.approx(0.6)
-    assert rows[3]["usage"]["accumulated_cost"] == 0
+    assert rows[1]["usage"]["cost"] == pytest.approx(0.6)
+    assert rows[3]["usage"]["cost"] == 0
 
 
 @pytest.mark.asyncio
@@ -2670,7 +2670,7 @@ async def test_archived_members_keep_counting(client, service, stores, tmp_path)
     body = (await client.get(f"/api/projects/{pid}/usage")).json()
 
     assert service.is_archived(worker)
-    assert body["total"]["accumulated_cost"] == pytest.approx(0.25)
+    assert body["total"]["cost"] == pytest.approx(0.25)
     assert body["total"]["model_name"] == "deepseek"
 
 
@@ -2686,7 +2686,7 @@ async def test_a_removed_conversation_stops_counting(client, service, stores, tm
     await client.delete(f"/api/projects/{pid}/conversations/{worker}")
     body = (await client.get(f"/api/projects/{pid}/usage")).json()
 
-    assert body["total"]["accumulated_cost"] == 0
+    assert body["total"]["cost"] == 0
     assert body["models"] == []
     assert [r["conversation_id"] for r in body["conversations"]] == [coordinator.hex]
 
@@ -2713,7 +2713,7 @@ async def test_a_member_whose_state_cannot_be_read_marks_the_total_incomplete(
     body = (await client.get(f"/api/projects/{pid}/usage")).json()
 
     assert body["complete"] is False
-    assert body["total"]["accumulated_cost"] == pytest.approx(0.25)
+    assert body["total"]["cost"] == pytest.approx(0.25)
     rows = {r["conversation_id"]: r for r in body["conversations"]}
     assert rows[worker.hex]["usage"] is None
 
@@ -2734,10 +2734,63 @@ async def test_costs_in_different_currencies_are_not_added_up(
 
     body = (await client.get(f"/api/projects/{pid}/usage")).json()
 
-    assert body["total"]["currency"] is None
-    assert [(c["currency"], c["accumulated_cost"]) for c in body["by_currency"]] == [
-        ("EUR", pytest.approx(2.0)),
-        ("USD", pytest.approx(1.0)),
-    ]
+    assert (body["total"]["cost"], body["total"]["currency"]) == (None, None)
+    assert body["total"]["cost_by_currency"] == {
+        "EUR": pytest.approx(2.0),
+        "USD": pytest.approx(1.0),
+    }
     rows = {r["conversation_id"]: r["usage"] for r in body["conversations"]}
-    assert rows[acp_worker.hex]["currency"] == "EUR"
+    assert (rows[acp_worker.hex]["cost"], rows[acp_worker.hex]["currency"]) == (
+        pytest.approx(2.0),
+        "EUR",
+    )
+    models = {m["model_name"]: m for m in body["models"]}
+    assert models["claude-code"]["currency"] == "EUR"
+
+
+@pytest.mark.asyncio
+async def test_one_conversation_charged_in_two_currencies_keeps_both(
+    client, service, stores, tmp_path
+):
+    """Saved and read back from disk, a ledger in euros and credits is
+    neither 5 of anything nor dollars."""
+    coordinator = await _start(service, tmp_path)
+    project = await _project_led_by(client, stores, service, coordinator)
+    pid = project["id"]
+    mixed = Metrics(model_name="claude-code")
+    mixed.add_cost(2.0, currency="EUR")
+    mixed.add_cost(3.0, currency="XCR")
+    await _spend(service, coordinator, agent=mixed)
+
+    body = (await client.get(f"/api/projects/{pid}/usage")).json()
+
+    row = body["conversations"][0]["usage"]
+    for spend in (row, body["total"], body["models"][0]):
+        assert (spend["cost"], spend["currency"]) == (None, None)
+        assert spend["cost_by_currency"] == {
+            "EUR": pytest.approx(2.0),
+            "XCR": pytest.approx(3.0),
+        }
+
+
+@pytest.mark.asyncio
+async def test_tokens_with_no_price_are_flagged_before_grouping(
+    client, service, stores, tmp_path
+):
+    """A priced coordinator and an unpriced worker on the same model: the
+    model's row and the total say the cost leaves tokens out."""
+    coordinator = await _start(service, tmp_path)
+    project = await _project_led_by(client, stores, service, coordinator)
+    pid = project["id"]
+    worker = await _start(service, tmp_path)
+    await _join(service, pid, worker)
+    await _spend(service, coordinator, agent=_metrics("acme", 0.5, 100, 10))
+    await _spend(service, worker, agent=_metrics("acme", 0.0, 5000, 500))
+
+    body = (await client.get(f"/api/projects/{pid}/usage")).json()
+
+    assert body["total"]["priced"] is False
+    assert [(m["model_name"], m["priced"]) for m in body["models"]] == [("acme", False)]
+    rows = {r["conversation_id"]: r["usage"] for r in body["conversations"]}
+    assert rows[coordinator.hex]["priced"] is True
+    assert rows[worker.hex]["priced"] is False

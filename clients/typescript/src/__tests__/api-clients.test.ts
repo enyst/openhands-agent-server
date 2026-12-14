@@ -49,6 +49,7 @@ import {
   ToolClient,
   WorkspacesClient,
 } from '../clients';
+import type { ProjectSpend, ProjectUsage } from '../clients';
 import * as http from 'node:http';
 import { EventEmitter } from 'node:events';
 
@@ -2820,18 +2821,25 @@ describe('Auxiliary API clients', () => {
       working: 1,
       last_active_at: '2026-11-10T00:00:00Z',
     };
-    const usage = {
+    const spend: ProjectSpend = {
+      model_name: 'deepseek',
+      cost: 0.5,
+      currency: 'USD',
+      cost_by_currency: { USD: 0.5 },
+      priced: true,
+      accumulated_token_usage: null,
+    };
+    const usage: ProjectUsage = {
       project_id: 'p-1',
-      total: { model_name: 'deepseek', accumulated_cost: 0.5 },
-      by_currency: [{ currency: 'USD', accumulated_cost: 0.5 }],
+      total: spend,
       complete: true,
-      models: [{ model_name: 'deepseek', accumulated_cost: 0.5 }],
+      models: [spend],
       conversations: [
         {
           conversation_id: 'c-1',
           title: 'Coordinator',
           coordinator: true,
-          usage: { model_name: 'deepseek', accumulated_cost: 0.5 },
+          usage: spend,
         },
       ],
     };

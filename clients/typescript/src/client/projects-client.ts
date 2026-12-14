@@ -95,6 +95,21 @@ export interface ProjectConversationsResponse {
   conversations: ProjectConversation[];
 }
 
+/** Usage summed over some ledgers; amounts in different currencies are never added. */
+export interface ProjectSpend {
+  /** The model, on a per-model entry. */
+  model_name: string | null;
+  /** The cost when it is in one currency (`currency`); `null` when it mixes currencies. */
+  cost: number | null;
+  /** ISO 4217 code of `cost`; `null` with `cost`. */
+  currency: string | null;
+  /** The cost per ISO 4217 currency code. */
+  cost_by_currency: Record<string, number>;
+  /** `false` when some tokens came with no cost (a model without a known price). */
+  priced: boolean;
+  accumulated_token_usage: MetricsSnapshot['accumulated_token_usage'];
+}
+
 /** One member conversation's LLM usage, all its models together. */
 export interface ProjectConversationUsage {
   conversation_id: string;
@@ -102,20 +117,18 @@ export interface ProjectConversationUsage {
   /** Whether this is the project's coordinator. */
   coordinator: boolean;
   /** `null` when the conversation's saved state can't be read. */
-  usage: MetricsSnapshot | null;
+  usage: ProjectSpend | null;
 }
 
 /** What a project has cost. Resolved and archived members count. */
 export interface ProjectUsage {
   project_id: string;
-  /** Every member conversation's usage, summed; `currency` is null when costs mixed currencies. */
-  total: MetricsSnapshot & { currency?: string | null };
-  /** The cost split by currency, one entry each; never added across currencies. */
-  by_currency: (MetricsSnapshot & { currency?: string | null })[];
+  /** Every member conversation's usage. */
+  total: ProjectSpend;
   /** `false` when some member's usage couldn't be read; `total` leaves those out. */
   complete: boolean;
   /** The total by model, costliest first. */
-  models: MetricsSnapshot[];
+  models: ProjectSpend[];
   /** The coordinator first, then the others, costliest first. */
   conversations: ProjectConversationUsage[];
 }

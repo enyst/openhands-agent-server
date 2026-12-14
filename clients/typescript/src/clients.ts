@@ -115,6 +115,7 @@ export type {
   ProjectsClientOptions,
   ProjectsListResponse,
   ProjectUsage,
+  ProjectSpend,
   ProjectTranscriptMessage,
   ProjectTranscriptResponse,
   SaveConversationArtifactRequest,
