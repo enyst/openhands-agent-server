@@ -698,10 +698,11 @@ def test_costs_are_in_dollars_unless_said_otherwise():
     metrics = Metrics(model_name="m")
     metrics.add_cost(0.5)
 
+    assert metrics.cost_by_currency == {"USD": 0.5}
     assert metrics.get_snapshot().currency == "USD"
 
 
-def test_merge_keeps_one_currency_and_marks_a_mix():
+def test_merge_adds_up_each_currency_on_its_own():
     euros = Metrics(model_name="acp")
     euros.add_cost(2.0, currency="EUR")
     more_euros = Metrics(model_name="acp")
@@ -713,21 +714,51 @@ def test_merge_keeps_one_currency_and_marks_a_mix():
     total = Metrics()
     for metrics in (euros, unused, more_euros):
         total.merge(metrics)
-    assert (total.accumulated_cost, total.currency) == (3.0, "EUR")
+    assert total.cost_by_currency == {"EUR": 3.0}
+    assert total.currency == "EUR"
 
     total.merge(dollars)
+    assert total.cost_by_currency == {"EUR": 3.0, "USD": 1.0}
     assert total.currency is None
 
 
-def test_adding_a_cost_in_another_currency_leaves_no_unit():
+def test_one_ledger_keeps_every_currency_it_was_charged_in():
     metrics = Metrics(model_name="acp")
     metrics.add_cost(2.0, currency="EUR")
-    metrics.add_cost(1.0)
+    metrics.add_cost(3.0, currency="XCR")
 
+    assert metrics.cost_by_currency == {"EUR": 2.0, "XCR": 3.0}
     assert metrics.currency is None
 
 
+def test_currencies_survive_a_save_and_restore():
+    metrics = Metrics(model_name="acp")
+    metrics.add_cost(2.0, currency="EUR")
+    metrics.add_cost(3.0, currency="XCR")
+
+    saved = metrics.model_dump_json(exclude_none=True)
+    restored = Metrics.model_validate_json(saved)
+
+    assert restored.cost_by_currency == {"EUR": 2.0, "XCR": 3.0}
+    assert restored.currency is None
+    snapshot = MetricsSnapshot.model_validate_json(
+        metrics.get_snapshot().model_dump_json(exclude_none=True)
+    )
+    assert snapshot.cost_by_currency == {"EUR": 2.0, "XCR": 3.0}
+
+
+def test_diff_keeps_the_currencies_of_what_was_added():
+    metrics = Metrics(model_name="acp")
+    metrics.add_cost(1.0)
+    baseline = metrics.deep_copy()
+    metrics.add_cost(2.0, currency="EUR")
+
+    assert metrics.diff(baseline).cost_by_currency == {"EUR": 2.0}
+
+
 def test_metrics_saved_before_currency_read_as_dollars():
+    """Before currencies the SDK priced every cost in dollars, and the ACP
+    agents that report a cost report dollars too."""
     restored = Metrics.model_validate({"model_name": "m", "accumulated_cost": 1.0})
 
-    assert restored.currency == "USD"
+    assert restored.cost_by_currency == {"USD": 1.0}
