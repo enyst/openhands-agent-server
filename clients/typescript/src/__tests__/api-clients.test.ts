@@ -2823,6 +2823,7 @@ describe('Auxiliary API clients', () => {
     const usage = {
       project_id: 'p-1',
       total: { model_name: 'deepseek', accumulated_cost: 0.5 },
+      by_currency: [{ currency: 'USD', accumulated_cost: 0.5 }],
       complete: true,
       models: [{ model_name: 'deepseek', accumulated_cost: 0.5 }],
       conversations: [

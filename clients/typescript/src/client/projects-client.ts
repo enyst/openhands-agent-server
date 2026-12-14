@@ -108,8 +108,10 @@ export interface ProjectConversationUsage {
 /** What a project has cost. Resolved and archived members count. */
 export interface ProjectUsage {
   project_id: string;
-  /** Every member conversation's usage, summed. */
-  total: MetricsSnapshot;
+  /** Every member conversation's usage, summed; `currency` is null when costs mixed currencies. */
+  total: MetricsSnapshot & { currency?: string | null };
+  /** The cost split by currency, one entry each; never added across currencies. */
+  by_currency: (MetricsSnapshot & { currency?: string | null })[];
   /** `false` when some member's usage couldn't be read; `total` leaves those out. */
   complete: boolean;
   /** The total by model, costliest first. */

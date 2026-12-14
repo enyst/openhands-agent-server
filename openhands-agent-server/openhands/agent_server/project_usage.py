@@ -40,7 +40,17 @@ class ProjectConversationUsage(BaseModel):
 class ProjectUsage(BaseModel):
     project_id: OpenHandsUUID
     total: MetricsSnapshot = Field(
-        description="Every member conversation's usage, summed."
+        description=(
+            "Every member conversation's usage, summed. Its `currency` is `null` "
+            "when the costs were in different currencies: see `by_currency`."
+        )
+    )
+    by_currency: list[MetricsSnapshot] = Field(
+        default_factory=list,
+        description=(
+            "The cost split by `currency`, one entry each, by currency code; "
+            "costs are never added across currencies here."
+        ),
     )
     complete: bool = Field(
         description=(
@@ -50,7 +60,9 @@ class ProjectUsage(BaseModel):
     )
     models: list[MetricsSnapshot] = Field(
         default_factory=list,
-        description="The total by model, costliest first; unused models left out.",
+        description=(
+            "The total by model and currency, costliest first; unused models left out."
+        ),
     )
     conversations: list[ProjectConversationUsage] = Field(
         default_factory=list,
@@ -77,7 +89,8 @@ def sum_project_usage(
     """Sum the members' usage: ``(id, title, info)`` each, ``info`` ``None``
     when the conversation's state can't be read."""
     total = Metrics()
-    by_model: dict[str, Metrics] = {}
+    by_model: dict[tuple[str, str | None], Metrics] = {}
+    by_currency: dict[str | None, Metrics] = {}
     rows: list[ProjectConversationUsage] = []
     for conversation_id, title, info in members:
         usage: MetricsSnapshot | None = None
@@ -85,9 +98,12 @@ def sum_project_usage(
             for metrics in info.stats.usage_to_metrics.values():
                 total.merge(metrics)
                 model = by_model.setdefault(
-                    metrics.model_name, Metrics(model_name=metrics.model_name)
+                    (metrics.model_name, metrics.currency),
+                    Metrics(model_name=metrics.model_name),
                 )
                 model.merge(metrics)
+                if metrics.accumulated_cost > 0:
+                    by_currency.setdefault(metrics.currency, Metrics()).merge(metrics)
             usage = info.stats.get_combined_metrics().get_snapshot()
         rows.append(
             ProjectConversationUsage(
@@ -109,6 +125,10 @@ def sum_project_usage(
     return ProjectUsage(
         project_id=project_id,
         total=total.get_snapshot(),
+        by_currency=[
+            by_currency[currency].get_snapshot()
+            for currency in sorted(by_currency, key=lambda code: code or "")
+        ],
         complete=all(row.usage is not None for row in rows),
         models=[m.get_snapshot() for m in models],
         conversations=rows,

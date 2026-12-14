@@ -2716,3 +2716,28 @@ async def test_a_member_whose_state_cannot_be_read_marks_the_total_incomplete(
     assert body["total"]["accumulated_cost"] == pytest.approx(0.25)
     rows = {r["conversation_id"]: r for r in body["conversations"]}
     assert rows[worker.hex]["usage"] is None
+
+
+@pytest.mark.asyncio
+async def test_costs_in_different_currencies_are_not_added_up(
+    client, service, stores, tmp_path
+):
+    coordinator = await _start(service, tmp_path)
+    project = await _project_led_by(client, stores, service, coordinator)
+    pid = project["id"]
+    acp_worker = await _start(service, tmp_path)
+    await _join(service, pid, acp_worker)
+    euros = Metrics(model_name="claude-code")
+    euros.add_cost(2.0, currency="EUR")
+    await _spend(service, coordinator, agent=_metrics("deepseek", 1.0, 10, 1))
+    await _spend(service, acp_worker, agent=euros)
+
+    body = (await client.get(f"/api/projects/{pid}/usage")).json()
+
+    assert body["total"]["currency"] is None
+    assert [(c["currency"], c["accumulated_cost"]) for c in body["by_currency"]] == [
+        ("EUR", pytest.approx(2.0)),
+        ("USD", pytest.approx(1.0)),
+    ]
+    rows = {r["conversation_id"]: r["usage"] for r in body["conversations"]}
+    assert rows[acp_worker.hex]["currency"] == "EUR"
