@@ -396,13 +396,21 @@ class TestMainBindHostGuard:
         mock_server.assert_not_called()
 
     @pytest.mark.parametrize(
-        ("scopes", "refused"), [(["api", "api:read"], True), (["init"], False)]
+        ("scopes", "env", "refusal"),
+        [
+            (["api", "api:read"], {"SESSION_API_KEY": "shared-key"}, "no shared key"),
+            (["init"], {"SESSION_API_KEY": "shared-key"}, None),
+            (["api"], {}, "without OH_SECRET_KEY"),
+            (["api"], {"OH_SECRET_KEY": "cipher-key"}, None),
+        ],
     )
-    def test_session_key_with_member_tokens_refuses_to_start(
-        self, monkeypatch, tmp_path, es384, scopes, refused
+    def test_member_tokens_need_no_session_key_and_a_secret_key(
+        self, monkeypatch, tmp_path, es384, scopes, env, refusal
     ):
         self._no_key_env(monkeypatch, tmp_path)
-        monkeypatch.setenv("SESSION_API_KEY", "shared-key")
+        monkeypatch.delenv("OH_SECRET_KEY", raising=False)
+        for name, value in env.items():
+            monkeypatch.setenv(name, value)
         (tmp_path / "empty_config.json").write_text(
             json.dumps(
                 {
@@ -426,8 +434,8 @@ class TestMainBindHostGuard:
             with pytest.raises(SystemExit) as exc_info:
                 main()
 
-        if refused:
-            assert "member sign-in has no shared key" in str(exc_info.value.code)
+        if refusal:
+            assert refusal in str(exc_info.value.code)
             mock_server.assert_not_called()
         else:
             assert exc_info.value.code == 0

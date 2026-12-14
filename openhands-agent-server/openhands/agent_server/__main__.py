@@ -66,18 +66,28 @@ def _auth_opted_out() -> bool:
     return bool(config and config.auth_disabled)
 
 
-def _session_key_beside_member_tokens() -> bool:
-    """Whether a session key is configured next to trusted ``api``/``api:read``
-    tokens: a shared way in that member sign-in does not account for."""
+def _member_tokens_refusal() -> str | None:
+    """Why the server must not start with trusted ``api``/``api:read`` tokens
+    (member sign-in), or None. Member sign-in has no shared session key, and
+    without one ``secret_key`` has no fallback, so it must be set."""
     config = _load_server_config()
-    return bool(
-        config
-        and config.session_api_keys
-        and any(
-            {API_SCOPE, API_READ_SCOPE} & set(key.scopes)
-            for key in config.auth_public_keys
+    if not config or not any(
+        {API_SCOPE, API_READ_SCOPE} & set(key.scopes) for key in config.auth_public_keys
+    ):
+        return None
+    if config.session_api_keys:
+        return (
+            "Refusing to start with a session key while member tokens are "
+            "trusted: member sign-in has no shared key (people sign in, agents "
+            "use keys). Remove SESSION_API_KEY and OH_SESSION_API_KEYS_*."
         )
-    )
+    if config.secret_key is None:
+        return (
+            "Refusing to start without OH_SECRET_KEY while member tokens are "
+            "trusted: saved secrets would not be encrypted. Set OH_SECRET_KEY "
+            "(to the old session key's value, if one encrypted them before)."
+        )
+    return None
 
 
 def _is_loopback_host(host: str) -> bool:
@@ -351,12 +361,9 @@ def main() -> None:
                 "run unauthenticated deliberately."
             )
 
-    if _session_key_beside_member_tokens():
-        sys.exit(
-            "Refusing to start with a session key while member tokens are "
-            "trusted: member sign-in has no shared key (people sign in, agents "
-            "use keys). Remove SESSION_API_KEY and OH_SESSION_API_KEYS_*."
-        )
+    refusal = _member_tokens_refusal()
+    if refusal:
+        sys.exit(refusal)
 
     os.environ[_INTERNAL_SERVER_URL_ENV] = _get_internal_server_url(host, args.port)
 

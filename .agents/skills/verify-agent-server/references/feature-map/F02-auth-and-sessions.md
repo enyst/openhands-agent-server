@@ -480,9 +480,12 @@ Preconditions:
   deployment it has no session key: the server refuses to start with a
   session key while it trusts `api`/`api:read` tokens, so the CLI's default
   `--auth header` and `first-frame` use a writer token. Its `doctor` adds
-  an `http-accepts-jwt` check. The refusal itself
-  (`Refusing to start with a session key while member tokens are trusted …`)
-  is covered by `tests/agent_server/test_preload_modules.py`.
+  an `http-accepts-jwt` check. The refusals themselves
+  (`Refusing to start with a session key while member tokens are trusted …`,
+  and `Refusing to start without OH_SECRET_KEY while member tokens are
+  trusted …`, which `launch --jwt-issuer --no-secret-key` shows in
+  `private/server.log`) are covered by
+  `tests/agent_server/test_preload_modules.py`.
 
   Needs: `tmux`
   ```sh
