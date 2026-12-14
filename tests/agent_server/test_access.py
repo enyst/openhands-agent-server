@@ -429,8 +429,9 @@ def _concrete(path: str) -> str:
     ),
 )
 def test_listed_write_routes_refuse_a_reader(make_client, reader, method, path):
-    """Each listed exception matches the route that really serves it, whatever
-    the FastAPI version (newer ones drop included routers' prefixes)."""
+    """Each listed exception matches the route that really serves it. FastAPI
+    0.137+ hands the check routes without their ``/api`` prefix, so this fails
+    there (hence the pin below 0.137)."""
     response = make_client().request(method, _concrete(path), headers=reader)
 
     assert response.status_code == 403, response.text
