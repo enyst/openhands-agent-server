@@ -100,9 +100,10 @@ Routes: none
   `/server_info`, `/health`, `/api/settings`, `/api/profiles/{name}`,
   `/api/settings/secrets` (or the `/api/conversations/{id}/...` scoped copies);
   the conversation calls `/api/conversations` and its sub-routes and keeps
-  `WS /sockets/events/{conversation_id}` open with first-frame auth; the key
-  also rides on the upgrade as `X-Session-API-Key`, so a front that swaps an
-  agent key for a token (member sign-in) can check it there. Those
+  `WS /sockets/events/{conversation_id}` open with first-frame auth. An agent
+  key from Canvas member sign-in (`ohk_…`, not the server's session key) goes
+  as `Authorization: Bearer` instead, on every request and on the socket
+  upgrade, and never in a socket frame: Canvas swaps it for a token there. Those
   routes belong to their own families; this family owns none.
 - Configuration on the client: `OPENHANDS_REMOTE_WS_READY_TIMEOUT` (seconds to
   wait for the events socket, default 30) and

@@ -476,8 +476,13 @@ Preconditions:
 - **Signed tokens (`F02.jwt-http`, `F02.jwt-sockets`, `F02.jwt-workspace`, `F02.jwt-openai-gateway`).**
   A second server launched with `--jwt-issuer`:
   the run holds a P-384 signing key and the server trusts its public half,
-  like a deployment whose Canvas host signs member tokens. Its `doctor` adds
-  an `http-accepts-jwt` check.
+  like a deployment whose Canvas host signs member tokens. Like such a
+  deployment it has no session key: the server refuses to start with a
+  session key while it trusts `api`/`api:read` tokens, so the CLI's default
+  `--auth header` and `first-frame` use a writer token. Its `doctor` adds
+  an `http-accepts-jwt` check. The refusal itself
+  (`Refusing to start with a session key while member tokens are trusted …`)
+  is covered by `tests/agent_server/test_preload_modules.py`.
 
   Needs: `tmux`
   ```sh
@@ -518,8 +523,8 @@ Preconditions:
 - **Read and write roles (`F02.role-read-routes`, `F02.role-write-refused`, `F02.role-sockets`, `F02.role-idle`, `F02.write-log`).**
   A second `--jwt-issuer` server, whose key may also sign `api:read` tokens
   (`--auth jwt-read`, the token a read member or Guest gets) and which logs
-  writes to `<run>/home/.openhands/auth_log.jsonl`. The session key is used only to start a
-  conversation that never runs.
+  writes to `<run>/home/.openhands/auth_log.jsonl`. The run has no session key;
+  the CLI's own calls (conversation start) use a writer token.
 
   Needs: `tmux`
   ```sh
@@ -570,7 +575,7 @@ Preconditions:
   control-agent-server api POST /api/auth/workspace-session --run "$ROLES" --auth jwt-read --jar f02-roles --expect 204
   control-agent-server api GET "/api/conversations/$RCID/workspace/qa-f02.html" --run "$ROLES" --auth none --jar f02-roles --expect 200 --save F02.role-read-routes/workspace-cookie
   control-agent-server ws listen /sockets/bash-events --run "$ROLES" --auth jwt-frame --send '{"command":"echo qa-f02-write"}' --until-kind BashOutput --duration 20
-  jq -s -e '(map(select(.credential == "jwt") | .method + " " + .route) == ["PUT /api/settings/secrets", "WS /sockets/bash-events"]) and all(.credential != "jwt" or .name == "QA Member") and any(.method == "POST" and .route == "/api/conversations") and all(.method != "GET" or .route == "/api/settings") and (tostring | contains("qa-f02") | not)' "$LOG"
+  jq -s -e '(map(.method + " " + .route) | map(select(. != "GET /api/settings"))) == ["PUT /api/settings/secrets", "POST /api/conversations", "WS /sockets/bash-events"] and all(.credential == "jwt" and .name == "QA Member") and (tostring | contains("qa-f02") | not)' "$LOG"
   control-agent-server api POST "/api/conversations/$RCID/events" --run "$ROLES" --auth jwt --json '{"role":"user","content":[{"type":"text","text":"qa-f02-idle-history"}],"run":false}' --expect 2xx
   control-agent-server restart --run "$ROLES"
   LOADS=$(control-agent-server logs --run "$ROLES" --grep 'Confirmation policy set' | jq .total_matching)
@@ -593,9 +598,9 @@ Preconditions:
   The reader sees everything a page shows (counts, secret names, skills,
   workspace files, live events) and is refused at the role check on every
   write, sockets included, without the socket closing. The write log holds
-  exactly the writes that passed: the session key's own `GET /api/settings`
-  with `X-Expose-Secrets` and conversation start, and the writer token's
-  secret and socket frame, with no body or secret value in any line. After a
+  exactly the writes that passed, all the writer token's: the secret,
+  conversation start (with its `GET /api/settings` and `X-Expose-Secrets`,
+  if the CLI makes it) and the socket frame, with no body or secret value in any line. After a
   restart the conversation is idle: the reader still reads its history and
   files but wakes nothing (the "Confirmation policy set" log line, written
   each time a conversation loads, does not appear), until a writer's read

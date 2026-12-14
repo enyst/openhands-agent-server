@@ -12,6 +12,7 @@ import uvicorn
 from uvicorn import Config
 
 from openhands.agent_server.auth import auth_enabled
+from openhands.agent_server.jwt_auth import API_READ_SCOPE, API_SCOPE
 from openhands.agent_server.logging_config import LOGGING_CONFIG
 from openhands.sdk.logger import DEBUG, get_logger
 
@@ -63,6 +64,20 @@ def _auth_enabled() -> bool:
 def _auth_opted_out() -> bool:
     config = _load_server_config()
     return bool(config and config.auth_disabled)
+
+
+def _session_key_beside_member_tokens() -> bool:
+    """Whether a session key is configured next to trusted ``api``/``api:read``
+    tokens: a shared way in that member sign-in does not account for."""
+    config = _load_server_config()
+    return bool(
+        config
+        and config.session_api_keys
+        and any(
+            {API_SCOPE, API_READ_SCOPE} & set(key.scopes)
+            for key in config.auth_public_keys
+        )
+    )
 
 
 def _is_loopback_host(host: str) -> bool:
@@ -335,6 +350,13 @@ def main() -> None:
                 "loopback address with --host, or set OH_AUTH_DISABLED=true to "
                 "run unauthenticated deliberately."
             )
+
+    if _session_key_beside_member_tokens():
+        sys.exit(
+            "Refusing to start with a session key while member tokens are "
+            "trusted: member sign-in has no shared key (people sign in, agents "
+            "use keys). Remove SESSION_API_KEY and OH_SESSION_API_KEYS_*."
+        )
 
     os.environ[_INTERNAL_SERVER_URL_ENV] = _get_internal_server_url(host, args.port)
 

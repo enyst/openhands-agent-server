@@ -18,6 +18,7 @@ from websockets.exceptions import ConnectionClosed
 
 from openhands.sdk.agent.base import AgentBase
 from openhands.sdk.conversation.base import BaseConversation, ConversationStateProtocol
+from openhands.sdk.utils.agent_key import api_key_headers, is_agent_key
 from openhands.sdk.utils.pydantic_secrets import client_context
 
 
@@ -277,16 +278,15 @@ class WebSocketCallbackClient:
         has_connected = False
         while not self._stop.is_set():
             try:
-                # The key also rides on the upgrade, so a front that swaps
-                # it for a token (member sign-in) can check it there.
+                agent_key = is_agent_key(self.api_key)
                 async with websockets.connect(
                     ws_url,
                     max_size=_WEBSOCKET_MAX_MESSAGE_SIZE,
                     additional_headers=(
-                        {"X-Session-API-Key": self.api_key} if self.api_key else None
+                        api_key_headers(self.api_key) if agent_key else None
                     ),
                 ) as ws:
-                    if self.api_key:
+                    if self.api_key and not agent_key:
                         await ws.send(
                             json.dumps(
                                 {
