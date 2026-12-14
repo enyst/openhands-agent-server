@@ -1287,6 +1287,19 @@ def test_get_home_names_the_workspace_root(client, tmp_path):
     assert response.json()["worktree_root"].endswith("worktrees")
 
 
+def test_get_home_leaves_out_a_workspace_root_it_would_not_serve(tmp_path):
+    state = tmp_path / "state"
+    (state / "workspace").mkdir(parents=True)
+    config = Config(
+        session_api_keys=[],
+        workspace_root=state / "workspace",
+        conversations_path=state,
+    )
+    client = TestClient(create_app(config), raise_server_exceptions=False)
+
+    assert client.get("/api/file/home").json()["workspace_root"] is None
+
+
 def test_get_home_leaves_out_a_missing_workspace_root(tmp_path):
     config = Config(session_api_keys=[], workspace_root=tmp_path / "missing")
     client = TestClient(create_app(config), raise_server_exceptions=False)

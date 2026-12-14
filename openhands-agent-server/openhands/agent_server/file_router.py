@@ -897,10 +897,15 @@ async def get_home_directory(
     roots — '/' on POSIX or available drive letters on Windows.
     """
     home = Path.home()
-    root = file_access_policy(context).root
+    policy = file_access_policy(context)
+    root: Path | None = policy.root
+    try:
+        policy.check_resolved(policy.root)
+    except Forbidden:
+        root = None  # Nothing in it would be served (e.g. inside server state).
     return HomeResponse(
         home=str(home),
-        workspace_root=str(root) if root.is_dir() else None,
+        workspace_root=str(root) if root and root.is_dir() else None,
         worktree_root=str(context.config.conversation_worktree_root.resolve()),
         favorites=_list_home_favorites(home, include_hidden=include_hidden),
         locations=_list_root_locations(),
