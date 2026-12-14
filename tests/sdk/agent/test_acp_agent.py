@@ -3924,6 +3924,27 @@ class TestACPAgentTelemetry:
         assert snapshot.accumulated_cost == pytest.approx(2.0)
         assert snapshot.currency == "EUR"
 
+    def test_step_adds_no_estimate_when_the_reported_cost_did_not_move(self, tmp_path):
+        """An unchanged cumulative cost is a zero, not a missing cost: the turn
+        gets no estimated dollars from the model's price on top of the euros."""
+        agent = _make_agent(acp_model="claude-opus-4-6")
+        for _ in range(2):
+            _, conversation = self._make_step_fixtures(
+                tmp_path,
+                agent=agent,
+                usage={"input": 100, "output": 50},
+                cost=(2.0, 128000, "EUR"),
+            )
+            with patch(
+                "openhands.sdk.agent.acp_agent._estimate_cost_from_tokens",
+                return_value=0.5,
+            ) as estimate:
+                agent.step(conversation, on_event=lambda _: None)
+            estimate.assert_not_called()
+
+        assert agent.llm.metrics.cost_by_currency == {"EUR": pytest.approx(2.0)}
+        assert len(agent.llm.metrics.costs) == 1
+
     def test_step_no_cost_when_usage_update_missing(self, tmp_path):
         """No cost is recorded when PromptResponse arrives without UsageUpdate."""
         agent, conversation = self._make_step_fixtures(

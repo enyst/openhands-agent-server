@@ -76,16 +76,15 @@ class TokenUsage(BaseModel):
 USD = "USD"
 
 
-def _sum_currency(
-    currency: str | None, cost: float, other: str | None, other_cost: float
-) -> str | None:
-    """The unit of ``cost + other_cost``: the one that has an amount, else
-    ``None`` when both do and they differ."""
-    if other_cost == 0:
-        return currency
-    if cost == 0:
-        return other
-    return currency if currency == other else None
+def _add_amounts(
+    into: dict[str, float], amounts: dict[str, float], sign: float = 1.0
+) -> None:
+    for currency, amount in amounts.items():
+        total = into.get(currency, 0.0) + sign * amount
+        if total > 1e-12:
+            into[currency] = total
+        else:
+            into.pop(currency, None)
 
 
 class MetricsSnapshot(BaseModel):
@@ -104,14 +103,39 @@ class MetricsSnapshot(BaseModel):
     accumulated_token_usage: TokenUsage | None = Field(
         default=None, description="Accumulated token usage across all calls"
     )
-    currency: str | None = Field(
-        default=USD,
+    cost_by_currency: dict[str, float] = Field(
+        default_factory=dict,
         description=(
-            "ISO 4217 code of `accumulated_cost`. Costs priced by the SDK are "
-            "US dollars; an ACP agent reports its own currency. `null` when the "
-            "costs were in different currencies, so the sum has no unit."
+            "`accumulated_cost` split by ISO 4217 currency code. Costs priced "
+            "by the SDK are US dollars; an ACP agent reports its own currency. "
+            "With more than one entry, `accumulated_cost` adds up amounts in "
+            "different currencies and has no unit: read this instead."
         ),
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _saved_before_currencies(cls, data: object) -> object:
+        # A ledger saved before costs had a currency: the SDK priced every
+        # cost in US dollars, and the ACP agents that report a cost
+        # (claude-agent-acp, codex-acp) report dollars too.
+        if (
+            isinstance(data, dict)
+            and "cost_by_currency" not in data
+            and (data.get("accumulated_cost") or 0) > 0
+        ):
+            return {**data, "cost_by_currency": {USD: data["accumulated_cost"]}}
+        return data
+
+    @property
+    def currency(self) -> str | None:
+        """The one currency of ``accumulated_cost``; ``None`` when it mixes
+        several. US dollars when nothing was spent."""
+        if not self.cost_by_currency:
+            return USD
+        if len(self.cost_by_currency) == 1:
+            return next(iter(self.cost_by_currency))
+        return None
 
     @property
     def cache_hit_rate(self) -> float | None:
@@ -190,7 +214,7 @@ class Metrics(MetricsSnapshot):
             accumulated_token_usage=copy.deepcopy(self.accumulated_token_usage)
             if self.accumulated_token_usage
             else None,
-            currency=self.currency,
+            cost_by_currency=dict(self.cost_by_currency),
         )
 
     def roll_up_into(self, target: "Metrics | None") -> None:
@@ -219,9 +243,7 @@ class Metrics(MetricsSnapshot):
     ) -> None:
         if value < 0:
             raise ValueError("Added cost cannot be negative.")
-        self.currency = _sum_currency(
-            self.currency, self.accumulated_cost, currency, value
-        )
+        _add_amounts(self.cost_by_currency, {currency: value})
         self.accumulated_cost += value
         self.costs.append(Cost(cost=value, model=model_name or self.model_name))
         target = self.rolls_up_into
@@ -307,12 +329,7 @@ class Metrics(MetricsSnapshot):
         if target is not None:
             target.merge(other)
 
-        self.currency = _sum_currency(
-            self.currency,
-            self.accumulated_cost,
-            other.currency,
-            other.accumulated_cost,
-        )
+        _add_amounts(self.cost_by_currency, other.cost_by_currency)
         self.accumulated_cost += other.accumulated_cost
 
         # Keep the max_budget_per_task from other if it's set and this one isn't
@@ -335,6 +352,7 @@ class Metrics(MetricsSnapshot):
         """Return the metrics in a dictionary."""
         return {
             "accumulated_cost": self.accumulated_cost,
+            "cost_by_currency": dict(self.cost_by_currency),
             "max_budget_per_task": self.max_budget_per_task,
             "accumulated_token_usage": self.accumulated_token_usage.model_dump()
             if self.accumulated_token_usage
@@ -369,10 +387,12 @@ class Metrics(MetricsSnapshot):
         Returns:
             A new Metrics object containing only the differences since the baseline
         """
-        result = Metrics(model_name=self.model_name, currency=self.currency)
+        result = Metrics(model_name=self.model_name)
 
         # Calculate cost difference
         result.accumulated_cost = self.accumulated_cost - baseline.accumulated_cost
+        result.cost_by_currency = dict(self.cost_by_currency)
+        _add_amounts(result.cost_by_currency, baseline.cost_by_currency, sign=-1.0)
 
         # Include only the costs appended after the baseline. The baseline is a
         # prefix of this history, so slice by position rather than filtering on
