@@ -67,16 +67,14 @@ the switch is turned on (`PATCH /api/settings/experimental/inbox`, F18).
 
 Preconditions:
 
-- A baseline run is live and exported, and `doctor` is ok. The block below
-  activates the DeepSeek profile (`$DEEPSEEK_API_KEY`); the judge runs on it.
-
-  ```sh
-  control-agent-server llm preset deepseek
-  ```
+- A baseline run is live and exported, and `doctor` is ok. The judge recipes
+  need the DeepSeek model. The flag, manual resolve and paging recipes use
+  conversations that never run.
 
 - **The switch (`F42.flag`).**
   ```sh
   control-agent-server api GET /api/inbox --expect 404 --check detail contains inbox --save F42.flag/off
+  if [[ -n "${DEEPSEEK_API_KEY:-}" ]]; then control-agent-server llm preset deepseek; fi
   LIVE=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
   control-agent-server api PATCH /api/settings/experimental/inbox --json '{"enabled": true}' \
     --expect 200 --check enabled eq true
@@ -85,6 +83,7 @@ Preconditions:
   ```
   `LIVE` was started before the switch, without a run.
 - **A question needs the user (`F42.asking`).**
+  Needs: `llm`
   Requires: `F42.flag`
   ```sh
   ASK=$(control-agent-server conversation start --no-autotitle --tools none --wait --print-id \
@@ -96,6 +95,7 @@ Preconditions:
   The judge runs after the run finishes, so the tags can lag the status by a
   few seconds: `turn=finished` first, then `turn=asking`.
 - **An answer with nothing left resolves (`F42.resolved`).**
+  Needs: `llm`
   Requires: `F42.flag`
   ```sh
   DONE=$(control-agent-server conversation start --no-autotitle --tools none --wait --print-id \
@@ -126,12 +126,14 @@ Preconditions:
 - **Paging (`F42.paging`).**
   Requires: `F42.flag`
   ```sh
-  control-agent-server conversation start --no-autotitle --tools none --print-id
-  control-agent-server conversation start --no-autotitle --tools none --print-id
-  NEXT=$(control-agent-server api GET /api/inbox --query group=idle --query limit=1 --check items len-eq 1 \
-    --check next_page_id exists --field next_page_id)
+  OLDER=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
+  NEWER=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
+  NEXT=$(control-agent-server api GET /api/inbox --query group=idle --query limit=1 \
+    --check items len-eq 1 --check items.0.conversation_id eq "${NEWER//-/}" \
+    --check counts.idle ge 2 --check next_page_id exists --save F42.paging/first --field next_page_id)
   control-agent-server api GET /api/inbox --query group=idle --query limit=1 --query page_id="$NEXT" \
-    --check items len-eq 1 --check items.0.conversation_id eq "$NEXT" --check counts.idle ge 2 --save F42.paging/second
+    --check items len-eq 1 --check items.0.conversation_id eq "${OLDER//-/}" \
+    --check counts.idle ge 2 --save F42.paging/second
   ```
 - **The server's tags (`F42.client-tags`).**
   Requires: `F42.resolved`
@@ -144,6 +146,7 @@ Preconditions:
   grep -q "leave out 'resolved'" "$AGENT_SERVER_VERIFY_RUN/f42-start.json"
   ```
 - **Live conversations are followed once it is on (`F42.live-on`).**
+  Needs: `llm`
   Requires: `F42.flag`
   ```sh
   control-agent-server conversation send "$LIVE" --text 'Say hello in one word.' --wait

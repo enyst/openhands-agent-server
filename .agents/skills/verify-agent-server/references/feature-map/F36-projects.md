@@ -46,6 +46,7 @@ Routes: `GET /api/projects/{project_id}/artifacts`,
 `PUT /api/projects/{project_id}/memory/{name}`,
 `DELETE /api/projects/{project_id}/memory/{name}`,
 `GET /api/projects`, `POST /api/projects`,
+`GET /api/projects/summaries`, `POST /api/projects/{project_id}/archive`,
 `GET /api/projects/{project_id}`, `PATCH /api/projects/{project_id}`,
 `DELETE /api/projects/{project_id}`, `GET /api/projects/{project_id}/conversations`,
 `DELETE /api/projects/{project_id}/conversations/{conversation_id}`,
@@ -102,8 +103,12 @@ workers on `POST .../children` (F04), and the server-owned tags on a start
 - `F36.restore`: after a server restart a coordinator and a worker keep their prompt, `<PROJECT>` block and project tools, and use a project tool on their next turn; restore is main's, from the agent saved with the conversation.
 - `F36.tool-message-refuses-confirmation`: `message_worker` refuses a conversation waiting for confirmation with an error observation; the conversation stays waiting and gets no new message.
 
+- `F36.summaries`: the summaries endpoint returns each project's counts and most recent activity in project order. A fresh idle project has zero needing attention and zero working.
+- `F36.archive-record`: archiving a project keeps its record and memory with an archive timestamp, and a second call keeps that same timestamp.
+
 ## How to get to it (agent POV)
 
+- REST: `GET /api/projects/summaries` reads project counts and `POST /api/projects/{project_id}/archive` archives a project and its conversations.
 - REST: `GET /api/projects` returns `{"projects": [ProjectItem]}`, oldest first.
   `POST /api/projects` with `{"name", "description"?, "worker_agent_profile_id"?,
   "coordinator"?: {"working_dir", "agent_profile_id"?, "title"?, "tags"?,
@@ -207,10 +212,12 @@ Preconditions:
   conversations; `F36.persist-restart` restarts the run.
 
   ```sh
-  control-agent-server llm preset deepseek
-  control-agent-server api POST /api/agent-profiles/qa-f36-agent \
-    --json '{"llm_profile_ref": "deepseek-flash", "tools": [{"name": "terminal"}, {"name": "file_editor"}]}' --expect 201
-  control-agent-server api POST "/api/agent-profiles/$(control-agent-server api GET /api/agent-profiles/qa-f36-agent --field profile.id)/activate" --expect 200
+  if [[ -n "${DEEPSEEK_API_KEY:-}" ]]; then
+    control-agent-server llm preset deepseek
+    control-agent-server api POST /api/agent-profiles/qa-f36-agent \
+      --json '{"llm_profile_ref": "deepseek-flash", "tools": [{"name": "terminal"}, {"name": "file_editor"}]}' --expect 201
+    control-agent-server api POST "/api/agent-profiles/$(control-agent-server api GET /api/agent-profiles/qa-f36-agent --field profile.id)/activate" --expect 200
+  fi
   control-agent-server api PATCH /api/settings/experimental/projects --json '{"enabled": true}' --expect 200
   PJ=home/.openhands/projects.json
   PJ_FILE="$AGENT_SERVER_VERIFY_RUN/$PJ"
@@ -976,6 +983,31 @@ Preconditions:
   control-agent-server api GET /api/projects --expect 200 --check projects len-eq 0
   ```
   Neither file is rewritten; removing it brings back an empty list.
+
+- **Summaries of idle projects (`F36.summaries`).**
+  ```sh
+  FIRST=$(control-agent-server api POST /api/projects --json '{"name":"qa-summary-first"}' --expect 201 --field id)
+  SECOND=$(control-agent-server api POST /api/projects --json '{"name":"qa-summary-second"}' --expect 201 --field id)
+  control-agent-server api GET /api/projects/summaries --expect 200 --save F36.summaries/list \
+    | jq -e --arg first "$FIRST" --arg second "$SECOND" '
+      [.response.body.summaries[] | select(.project_id == $first or .project_id == $second)]
+      | map({project_id, needs_you, working, activity: (.last_active_at != null)})
+      == [{project_id: $first, needs_you: 0, working: 0, activity: true},
+          {project_id: $second, needs_you: 0, working: 0, activity: true}]'
+  ```
+- **Archive a record and keep its memory (`F36.archive-record`).**
+  ```sh
+  PROJECT=$(control-agent-server api POST /api/projects --json '{"name":"qa-archive-record"}' --expect 201 --field id)
+  control-agent-server api PUT "/api/projects/$PROJECT/memory/MEMORY.md" --json '{"content":"Keep this record"}' --expect 200
+  ARCHIVED=$(control-agent-server api POST "/api/projects/$PROJECT/archive" --expect 200 \
+    --check id eq "$PROJECT" --check archived_at ne null --field archived_at)
+  control-agent-server api POST "/api/projects/$PROJECT/archive" --expect 200 --check archived_at eq "$ARCHIVED"
+  control-agent-server api GET "/api/projects/$PROJECT" --expect 200 --check archived_at eq "$ARCHIVED" --save F36.archive-record/record
+  control-agent-server api GET "/api/projects/$PROJECT/memory/MEMORY.md" --expect 200 --check content eq 'Keep this record' \
+    --save F36.archive-record/memory
+  ```
+  This recipe archives a record without a coordinator. Attributing a member's
+  runtime shutdown and workspace cleanup requires a project with conversations.
 
 ## Gotchas
 
