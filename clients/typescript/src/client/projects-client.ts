@@ -1,5 +1,5 @@
 import { HttpClient } from './http-client';
-import type { StartConversationRequest } from '../generated/agent-server-schema';
+import type { MetricsSnapshot, StartConversationRequest } from '../generated/agent-server-schema';
 import { CONVERSATION_ATTENTION_ORDER, type ConversationAttention } from './inbox-client';
 
 /**
@@ -93,6 +93,27 @@ export interface ProjectConversationsResponse {
   project_id: string;
   coordinator: ProjectConversation | null;
   conversations: ProjectConversation[];
+}
+
+/** One member conversation's LLM usage, all its models together. */
+export interface ProjectConversationUsage {
+  conversation_id: string;
+  title: string | null;
+  /** Whether this is the project's coordinator. */
+  coordinator: boolean;
+  /** `null` when the conversation's saved state can't be read. */
+  usage: MetricsSnapshot | null;
+}
+
+/** What a project has cost. Resolved and archived members count. */
+export interface ProjectUsage {
+  project_id: string;
+  /** Every member conversation's usage, summed. */
+  total: MetricsSnapshot;
+  /** The total by model, costliest first. */
+  models: MetricsSnapshot[];
+  /** The coordinator first, then the others, costliest first. */
+  conversations: ProjectConversationUsage[];
 }
 
 /** A coordinator conversation the server starts together with the project. */
@@ -281,6 +302,12 @@ export class ProjectsClient {
       coordinator: response.data.coordinator ?? null,
       conversations: response.data.conversations ?? [],
     };
+  }
+
+  /** What the project has cost: every member's LLM usage, summed, with a row each. */
+  async getUsage(projectId: string): Promise<ProjectUsage> {
+    const response = await this.client.get<ProjectUsage>(projectPath(projectId, '/usage'));
+    return response.data;
   }
 
   /** Take a conversation out of the project. The coordinator cannot leave (409). */
