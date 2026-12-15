@@ -50,8 +50,8 @@ if llm is not None:
         "stream": llm.stream,
         "uses_responses_api": llm.uses_responses_api(),
     }
-_, out["unsupported_model_error"] = attempt(
-    lambda: LLM.subscription_login(vendor="openai", model="gpt-4o")
+_, out["invalid_model_error"] = attempt(
+    lambda: LLM.subscription_login(vendor="openai", model="openai/scope/model")
 )
 # A fresh login needs consent; without a terminal and without a prior consent
 # marker it refuses instead of opening a browser.
@@ -113,6 +113,31 @@ if llm is not None:
         "auth_type": restored.auth_type,
         "token_in_dump": "cached-access-token" in dumped,
     }
+
+custom, err = attempt(
+    lambda: LLM.subscription_login(vendor="openai", model="openai/codex-custom-preview")
+)
+out["custom_model"] = {"login_error": err}
+if custom is not None:
+    with FakeProvider([{"text": "custom codex reply"}]) as server:
+        local = custom.model_copy(update={"base_url": server.url, "num_retries": 0})
+        reply, err = attempt(
+            lambda: local.responses(
+                [Message(role="user", content=[TextContent(text="hi")])],
+                on_token=lambda _e: None,
+            )
+        )
+        request = server.requests[0] if server.requests else {}
+        out["custom_model"] |= {
+            "request_error": err,
+            "model": custom.model,
+            "uses_responses_api": custom.uses_responses_api(),
+            "request_path": request.get("path"),
+            "requested_model": request.get("body", {}).get("model"),
+            "text": "".join(getattr(c, "text", "") for c in reply.message.content)
+            if reply
+            else None,
+        }
 
 os.environ.update(
     {

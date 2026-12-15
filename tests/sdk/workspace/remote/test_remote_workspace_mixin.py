@@ -58,6 +58,15 @@ def test_headers_property_with_api_key():
     assert headers == {"X-Session-API-Key": "test-key"}
 
 
+def test_headers_property_sends_agent_key_as_bearer():
+    """An agent key from Canvas member sign-in is not a session key."""
+    mixin = RemoteWorkspaceMixinHelper(
+        host="http://localhost:8000", api_key="ohk_" + "a" * 43, working_dir="w"
+    )
+
+    assert mixin._headers == {"Authorization": "Bearer ohk_" + "a" * 43}
+
+
 def test_headers_property_without_api_key():
     """Test _headers property is empty when no API key."""
     mixin = RemoteWorkspaceMixinHelper(

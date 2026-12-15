@@ -39,6 +39,7 @@ from openhands.agent_server.config import (
     TelemetrySpec,
     WebhookSpec,
     export_session_api_key,
+    member_mode_refusal,
 )
 from openhands.agent_server.conversation_registry import (
     create_conversation_registry,
@@ -297,6 +298,11 @@ class InitService:
                 not key for key in req.session_api_keys
             ):
                 raise Unprocessable("session_api_keys cannot contain empty keys")
+            refusal = member_mode_refusal(
+                _build_initialized_config(self._base_config, req)
+            )
+            if refusal:
+                raise Unprocessable(refusal)
             self._state = "initializing"
             self._error = None
         try:
