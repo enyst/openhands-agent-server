@@ -49,6 +49,7 @@ import {
   ToolClient,
   WorkspacesClient,
 } from '../clients';
+import type { ProjectSpend, ProjectUsage } from '../clients';
 import * as http from 'node:http';
 import { EventEmitter } from 'node:events';
 
@@ -2820,6 +2821,28 @@ describe('Auxiliary API clients', () => {
       working: 1,
       last_active_at: '2026-11-10T00:00:00Z',
     };
+    const spend: ProjectSpend = {
+      model_name: 'deepseek',
+      cost: 0.5,
+      currency: 'USD',
+      cost_by_currency: { USD: 0.5 },
+      priced: true,
+      accumulated_token_usage: null,
+    };
+    const usage: ProjectUsage = {
+      project_id: 'p-1',
+      total: spend,
+      complete: true,
+      models: [spend],
+      conversations: [
+        {
+          conversation_id: 'c-1',
+          title: 'Coordinator',
+          coordinator: true,
+          usage: spend,
+        },
+      ],
+    };
     const json = (body: unknown, status = 200) =>
       new Response(JSON.stringify(body), {
         status,
@@ -2848,6 +2871,7 @@ describe('Auxiliary API clients', () => {
       () => json({ ...project, archived_at: '2026-11-11T00:00:00Z' }),
       () => json({ success: true }),
       () => json({ detail: 'confirm' }, 422),
+      () => json(usage),
     ];
     global.fetch = vi.fn().mockImplementation(() => {
       const next = responses.shift();
@@ -2882,6 +2906,7 @@ describe('Auxiliary API clients', () => {
     // Without consent the request asks to keep the conversations; the server
     // refuses it rather than delete them.
     await expect(client.deleteProject('p-1', { withConversations: false })).rejects.toThrow();
+    await expect(client.getUsage('p-1')).resolves.toEqual(usage);
 
     const calls = (global.fetch as Mock).mock.calls.map(([url, init]) => [
       init.method,
@@ -2907,6 +2932,7 @@ describe('Auxiliary API clients', () => {
       'POST http://example.com/api/projects/p-1/archive',
       'DELETE http://example.com/api/projects/p-1?with_conversations=true',
       'DELETE http://example.com/api/projects/p-1',
+      'GET http://example.com/api/projects/p-1/usage',
     ]);
     expect(JSON.parse(calls[1][2])).toEqual({ name: 'Launch', coordinator: { working_dir: '/w' } });
     expect(calls[9][2]).toBeInstanceOf(FormData);
