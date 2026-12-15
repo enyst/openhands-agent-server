@@ -10,6 +10,7 @@ from pydantic import BaseModel, BeforeValidator, Field, TypeAdapter
 
 from openhands.sdk.git.models import GitChange, GitDiff
 from openhands.sdk.observability.laminar import observability_headers_from_env
+from openhands.sdk.utils.agent_key import api_key_headers
 from openhands.sdk.utils.path import to_posix_path
 from openhands.sdk.workspace.base import _convert_path_to_str
 from openhands.sdk.workspace.models import CommandResult, FileOperationResult
@@ -80,8 +81,7 @@ class RemoteWorkspaceMixin(BaseModel):
     @property
     def _headers(self):
         headers = observability_headers_from_env()
-        if self.api_key:
-            headers["X-Session-API-Key"] = self.api_key
+        headers.update(api_key_headers(self.api_key))
         return headers
 
     def _start_command_generator(
