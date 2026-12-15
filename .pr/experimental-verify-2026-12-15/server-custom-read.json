@@ -1,0 +1,79 @@
+{
+  "elapsed_ms": 2106,
+  "request": {
+    "method": "GET",
+    "path": "/api/profiles/qa-custom-subscription"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "name": "qa-custom-subscription",
+      "config": {
+        "model": "openai/codex-custom-preview",
+        "api_key": null,
+        "provider_connection_id": null,
+        "auth_type": "subscription",
+        "subscription_vendor": "openai",
+        "base_url": "https://chatgpt.com/backend-api/codex",
+        "api_version": null,
+        "aws_access_key_id": null,
+        "aws_secret_access_key": null,
+        "aws_session_token": null,
+        "aws_region_name": null,
+        "aws_profile_name": null,
+        "aws_role_name": null,
+        "aws_session_name": null,
+        "aws_bedrock_runtime_endpoint": null,
+        "openrouter_site_url": "https://docs.all-hands.dev/",
+        "openrouter_app_name": "OpenHands",
+        "num_retries": 5,
+        "retry_multiplier": 8.0,
+        "retry_min_wait": 8,
+        "retry_max_wait": 64,
+        "timeout": 300,
+        "stream_idle_timeout": 300.0,
+        "max_message_chars": 30000,
+        "temperature": null,
+        "top_p": null,
+        "top_k": null,
+        "max_input_tokens": null,
+        "max_output_tokens": null,
+        "model_canonical_name": null,
+        "api_mode": "responses",
+        "capability_overrides": {},
+        "extra_headers": {
+          "originator": "codex_cli_rs",
+          "OpenAI-Beta": "responses=experimental",
+          "User-Agent": "openhands-sdk (Linux; x86_64)"
+        },
+        "input_cost_per_token": null,
+        "output_cost_per_token": null,
+        "ollama_base_url": null,
+        "stream": true,
+        "drop_params": true,
+        "disable_vision": null,
+        "disable_stop_word": false,
+        "caching_prompt": true,
+        "log_completions_to_file": false,
+        "log_completions": false,
+        "log_completions_folder": "logs/completions",
+        "custom_tokenizer": null,
+        "native_tool_calling": true,
+        "force_string_serializer": null,
+        "inline_image_urls": null,
+        "reasoning_effort": "high",
+        "reasoning_summary": null,
+        "enable_encrypted_reasoning": true,
+        "prompt_cache_retention": "24h",
+        "extended_thinking_budget": 200000,
+        "seed": null,
+        "usage_id": "default",
+        "litellm_extra_body": {
+          "store": false
+        },
+        "is_subscription": true
+      },
+      "api_key_set": false
+    }
+  }
+}

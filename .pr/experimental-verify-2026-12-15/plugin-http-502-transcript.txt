@@ -1,0 +1,89 @@
+$ export SDK_VERIFY_RUN=$(control-sdk new --field run)
+control-sdk program S08/strict \
+  --check bad_gateway_unpinned.code eq source_unavailable --check bad_gateway_unpinned.status eq 502 \
+  --check bad_gateway_pinned.code eq source_unavailable --check bad_gateway_pinned.status eq 502 \
+  --check bad_gateway_pinned_preflight.code eq source_unavailable --check bad_gateway_pinned_preflight.status eq 502
+{
+  "ok": true,
+  "preflight": {
+    "resolved_is_head": true,
+    "manifest_name": "strictplug",
+    "skills": [
+      "strictplug-skill"
+    ],
+    "source": "file://<isolated-sdk-run>/S08-strict/work/S08-plugins-marketplace-18/block1/runs/20261215-225517-8e9130/strict/plug",
+    "checkout_removed": true
+  },
+  "fetch_resolved_is_head": true,
+  "file_not_allowed": {
+    "code": "source_not_allowed",
+    "status": 422,
+    "message": "file:// plugin sources are not allowed for this operation."
+  },
+  "missing_tag": {
+    "code": "ref_not_found",
+    "status": 422,
+    "message": "fatal: couldn't find remote ref v9"
+  },
+  "missing_secret": {
+    "code": "missing_secret",
+    "status": 422,
+    "message": "Missing secret: GIT_TOKEN"
+  },
+  "closed_port_pinned": {
+    "code": "source_unavailable",
+    "status": 502,
+    "message": "fatal: unable to access 'http://127.0.0.1:55417/p.git/': Failed to connect to 127.0.0.1 port 55417 after 0 ms: Could not connect to server"
+  },
+  "bad_gateway_unpinned": {
+    "code": "source_unavailable",
+    "status": 502,
+    "message": "fatal: unable to access 'http://127.0.0.1:46109/p.git/': The requested URL returned error: 502"
+  },
+  "bad_gateway_pinned": {
+    "code": "source_unavailable",
+    "status": 502,
+    "message": "fatal: unable to access 'http://127.0.0.1:46109/p.git/': The requested URL returned error: 502"
+  },
+  "bad_gateway_pinned_preflight": {
+    "code": "source_unavailable",
+    "status": 502,
+    "message": "fatal: unable to access 'http://127.0.0.1:46109/p.git/': The requested URL returned error: 502"
+  },
+  "_exit": 0,
+  "_seconds": 108.6,
+  "checks": [
+    {
+      "check": "bad_gateway_unpinned.code eq source_unavailable",
+      "ok": true,
+      "actual": "source_unavailable"
+    },
+    {
+      "check": "bad_gateway_unpinned.status eq 502",
+      "ok": true,
+      "actual": "502"
+    },
+    {
+      "check": "bad_gateway_pinned.code eq source_unavailable",
+      "ok": true,
+      "actual": "source_unavailable"
+    },
+    {
+      "check": "bad_gateway_pinned.status eq 502",
+      "ok": true,
+      "actual": "502"
+    },
+    {
+      "check": "bad_gateway_pinned_preflight.code eq source_unavailable",
+      "ok": true,
+      "actual": "source_unavailable"
+    },
+    {
+      "check": "bad_gateway_pinned_preflight.status eq 502",
+      "ok": true,
+      "actual": "502"
+    }
+  ]
+}
+
+[exit 0 after 123s]
