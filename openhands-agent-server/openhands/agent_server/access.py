@@ -65,6 +65,8 @@ def reads[EndpointT: Callable[..., object]](endpoint: EndpointT) -> EndpointT:
 
     Mark only endpoints that change nothing, spend nothing, and return no
     secret value or credential. Unmarked endpoints need write access.
+    Marking one opens its routes to readers: add them to
+    ``tests/agent_server/reader_routes.txt``.
     """
     setattr(endpoint, _ROLE_ATTRIBUTE, Role.READ)
     return endpoint
