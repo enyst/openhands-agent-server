@@ -26,8 +26,6 @@ Projects on whatever this switch says (F36).
 
 Source: `openhands-agent-server/openhands/agent_server/inbox_router.py`, `openhands-agent-server/openhands/agent_server/attention_service.py`, `openhands-agent-server/openhands/agent_server/conversation_attention.py`, `openhands-agent-server/openhands/agent_server/conversation_outcome.py`, `openhands-agent-server/openhands/agent_server/conversation_turns.py`, `openhands-agent-server/openhands/agent_server/resolution_judge.py`, `openhands-agent-server/openhands/agent_server/experimental_features_router.py`, `clients/typescript/src/client/inbox-client.ts`
 
-Needs: `llm`
-
 Routes: `GET /api/inbox`, `POST /api/inbox/{conversation_id}/resolve`,
 `POST /api/inbox/{conversation_id}/reopen`
 

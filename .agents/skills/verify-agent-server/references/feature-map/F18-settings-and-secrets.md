@@ -757,7 +757,7 @@ Preconditions:
   jq '.experimental_features.projects = false' "$S" > "$F18/qa-flags.json"
   cat "$F18/qa-flags.json" > "$S"
   control-agent-server api GET /api/projects --expect 404 --check detail eq 'Projects are turned off' --save F18.experimental-file-changes/edited-off
-  control-agent-server api GET /api/settings/experimental --check 5.key eq projects --check 5.enabled eq false
+  control-agent-server api GET /api/settings/experimental --check 4.key eq projects --check 4.enabled eq false
   jq '.experimental_features.projects = true' "$S" > "$F18/qa-flags.json"
   cat "$F18/qa-flags.json" > "$S"
   control-agent-server api GET /api/projects --expect 200 --save F18.experimental-file-changes/edited-on

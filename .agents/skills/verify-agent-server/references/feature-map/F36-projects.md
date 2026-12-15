@@ -17,8 +17,9 @@ Messages go through the generic `POST /api/conversations/{conversation_id}/event
 They run as any message does; `message_worker` refuses a conversation waiting for
 confirmation, because that run would approve the pending action. With
 `sender_conversation_id` the message records
-the sending conversation, which must be in the same project when it is in one. Deleting a project never
-changes or deletes conversations. A file the server cannot parse, or one
+the sending conversation, which must be in the same project when it is in one. Deleting a project deletes
+its conversations too, so the caller confirms with `with_conversations=true`;
+archiving keeps them. A file the server cannot parse, or one
 written by a newer schema, is never overwritten: every route answers 409.
 
 Projects is an experimental feature, `projects`, off by default. Turn it on
@@ -33,8 +34,6 @@ is turned off, and outside a project that the conversation is not part of
 one.
 
 Source: `openhands-agent-server/openhands/agent_server/projects_router.py`, `openhands-agent-server/openhands/agent_server/conversation_outcome.py`, `openhands-agent-server/openhands/agent_server/attention_service.py`, `openhands-agent-server/openhands/agent_server/project_artifacts.py`, `openhands-agent-server/openhands/agent_server/project_profiles.py`, `openhands-agent-server/openhands/agent_server/persistence/models.py`, `openhands-agent-server/openhands/agent_server/persistence/store.py`, `openhands-tools/openhands/tools/project/`
-
-Needs: `llm`
 
 Routes: `GET /api/projects/{project_id}/artifacts`,
 `POST /api/projects/{project_id}/artifacts`,
@@ -93,7 +92,7 @@ workers on `POST .../children` (F04), and the server-owned tags on a start
 - `F36.flag-off`: turning `projects` off makes every `/api/projects` route 404 `Projects are turned off` at once, without a restart, and writes nothing; the projects on disk and the members' `project` tags stay, and turning it on again serves them (200) at once.
 - `F36.runtime-env`: `OH_RUNTIME_EXPERIMENTAL_FEATURES` replaces the stored switch for the routes: `{"projects": false}` makes them 404 while the stored switch (and the list) says on, `{"projects": true}` serves them while it says off, and an unparsable value counts as every switch off.
 - `F36.flag-off-tools`: while `projects` is off a coordinator's project tool answers `Projects is turned off`, its child is an ordinary child that keeps the `project` tag and wakes no coordinator, and after turning it on again that child is on the board.
-- `F36.delete`: `DELETE /api/projects/{id}` removes the record, then the conversations endpoint is 404, and member conversations lose the `project` tag and the board's tags (their other tags stay).
+- `F36.delete`: `DELETE /api/projects/{id}` without `with_conversations=true` is 422 and keeps everything; with it, the record and its conversations are gone and the conversations endpoint is 404.
 - `F36.corrupted-file`: an unparsable or future-schema `projects.json` makes reads and writes 409 and is never rewritten.
 - `F36.tool-start-and-list`: a coordinator with `start_child_conversation` and `list_workers` starts a child that joins the project, and its list call reports that child with its attention group. The child's system prompt names the coordinator, and its first message has `sender: "conversation:<coordinator id hex>"`.
 - `F36.wake`: when a member finishes a run the coordinator started (its task or follow-up message), the coordinator gets one user message with the member's final message, `sender: "conversation:<member id hex>"` and an "Update from" header, and runs on it. The coordinator's own turns get a `turn` tag but are never judged or resolved. Each message the user writes in a member, and the member's final reply to it, reaches the coordinator as a copy for its awareness (`[Message from the user in ...`, `[Reply in ...`, sender the member) without running it (`F36.turn`).
@@ -201,8 +200,9 @@ Preconditions:
   and an active agent profile on it: the `F36.tool-*` bullets and
   `F36.attention` run a model, and workers start from the predefined worker
   profile, which the server builds from the active one (with no agent
-  profile, a worker's start is 422). The other REST bullets use placeholder
-  agents.
+  profile, a worker's start is 422). Without a key the agent profile runs a
+  placeholder model that is never called, so the coordinator and the other
+  REST bullets still run.
 - The `projects` experimental feature is on:
   `control-agent-server api PATCH /api/settings/experimental/projects --json '{"enabled": true}' --expect 200`.
   Off, every `/api/projects` route answers 404.
@@ -214,10 +214,15 @@ Preconditions:
   ```sh
   if [[ -n "${DEEPSEEK_API_KEY:-}" ]]; then
     control-agent-server llm preset deepseek
-    control-agent-server api POST /api/agent-profiles/qa-f36-agent \
-      --json '{"llm_profile_ref": "deepseek-flash", "tools": [{"name": "terminal"}, {"name": "file_editor"}]}' --expect 201
-    control-agent-server api POST "/api/agent-profiles/$(control-agent-server api GET /api/agent-profiles/qa-f36-agent --field profile.id)/activate" --expect 200
+    LLM_REF=deepseek-flash
+  else
+    control-agent-server llm set --profile qa-f36-placeholder --model openai/qa-placeholder \
+      --base-url http://127.0.0.1:9/v1 --no-api-key --no-validate --no-activate
+    LLM_REF=qa-f36-placeholder
   fi
+  control-agent-server api POST /api/agent-profiles/qa-f36-agent \
+    --json "{\"llm_profile_ref\": \"$LLM_REF\", \"tools\": [{\"name\": \"terminal\"}, {\"name\": \"file_editor\"}]}" --expect 201
+  control-agent-server api POST "/api/agent-profiles/$(control-agent-server api GET /api/agent-profiles/qa-f36-agent --field profile.id)/activate" --expect 200
   control-agent-server api PATCH /api/settings/experimental/projects --json '{"enabled": true}' --expect 200
   PJ=home/.openhands/projects.json
   PJ_FILE="$AGENT_SERVER_VERIFY_RUN/$PJ"
@@ -253,7 +258,7 @@ Preconditions:
   W1=$(control-agent-server conversation start --no-run --placeholder-agent --title qa-f36-w1 --tag insiderrole=worker --print-id)
   control-agent-server api GET "/api/projects/$NOPE" --expect 404 --check detail eq 'Project not found' --save F36.unknown-project/get
   control-agent-server api PATCH "/api/projects/$NOPE" --json '{"name": "x"}' --expect 404
-  control-agent-server api DELETE "/api/projects/$NOPE" --expect 404
+  control-agent-server api DELETE "/api/projects/$NOPE" --query with_conversations=true --expect 404
   control-agent-server api GET "/api/projects/$NOPE/conversations" --expect 404
   control-agent-server api DELETE "/api/projects/$NOPE/conversations/$W1" --expect 404
   control-agent-server api GET "/api/conversations/$W1" --check tags.insiderrole eq worker --check tags not-contains project
@@ -767,11 +772,11 @@ Preconditions:
   Requires: `F36.flag-off`
   ```sh
   control-agent-server restart --env 'OH_RUNTIME_EXPERIMENTAL_FEATURES={"projects": false}'
-  control-agent-server api GET /api/settings/experimental --check 5.key eq projects --check 5.enabled eq true
+  control-agent-server api GET /api/settings/experimental --check 4.key eq projects --check 4.enabled eq true
   control-agent-server api GET /api/projects --expect 404 --check detail eq 'Projects are turned off' --save F36.runtime-env/host-off
   control-agent-server api PATCH /api/settings/experimental/projects --json '{"enabled": false}' --expect 200
   control-agent-server restart --reset-config --env 'OH_RUNTIME_EXPERIMENTAL_FEATURES={"projects": true}'
-  control-agent-server api GET /api/settings/experimental --check 5.key eq projects --check 5.enabled eq false
+  control-agent-server api GET /api/settings/experimental --check 4.key eq projects --check 4.enabled eq false
   control-agent-server api GET /api/projects --expect 200 --check projects len-eq 2 --save F36.runtime-env/host-on
   control-agent-server restart --reset-config --env 'OH_RUNTIME_EXPERIMENTAL_FEATURES=qa-not-json'
   control-agent-server api PATCH /api/settings/experimental/projects --json '{"enabled": true}' --expect 200
@@ -790,13 +795,17 @@ Preconditions:
     --json "{\"name\": \"qa-f36-gone\", \"coordinator\": {\"working_dir\": \"$AGENT_SERVER_VERIFY_RUN/fixtures/qa-f36-cat\", \"title\": \"qa-f36-gone-cat\", \"tags\": {\"qa\": \"f36\"}}}" \
     --expect 201 --field id)
   GONE=$(control-agent-server api GET "/api/projects/$P3" --field coordinator_conversation_id)
-  control-agent-server api DELETE "/api/projects/$P3" --expect 200 --check deleted eq true --save F36.delete/delete
+  control-agent-server api DELETE "/api/projects/$P3" --expect 422 --check detail contains with_conversations=true
+  control-agent-server api GET "/api/conversations/$GONE" --expect 200 --check tags.project eq "$P3"
+  control-agent-server api DELETE "/api/projects/$P3" --query with_conversations=true --expect 200 \
+    --check deleted eq true --save F36.delete/delete
   control-agent-server api GET "/api/projects/$P3" --expect 404
   control-agent-server api GET "/api/projects/$P3/conversations" --expect 404
-  control-agent-server api GET "/api/conversations/$GONE" --check tags.project missing --check tags.qa eq f36
+  control-agent-server api GET "/api/conversations/$GONE" --expect 404
   control-agent-server state cat "$PJ" --not-contains "$P3" --check projects len-eq 2
   ```
-  The record is gone; its coordinator stays, without the project's tags.
+  Unconfirmed, nothing changes. Confirmed, the record and its coordinator
+  are gone.
 - **Model-backed: start and list (`F36.tool-start-and-list`).**
   Requires: `F36.coordinator`
   Needs: `llm`
