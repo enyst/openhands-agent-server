@@ -2825,3 +2825,37 @@ async def test_currencies_survive_a_server_restart(client, service, stores, tmp_
         assert spend is not None
         assert (spend.cost, spend.currency) == (None, None)
         assert spend.cost_by_currency == {"EUR": 2.0, "XCR": 3.0}
+
+
+@pytest.mark.parametrize("split", [None, {}])
+@pytest.mark.asyncio
+async def test_costs_saved_without_their_unit_read_as_unknown(
+    client, service, stores, tmp_path, split
+):
+    """An ACP agent's €2 saved before currencies (no split), or a saved ledger
+    whose split is empty: neither a known dollar amount nor a measured zero."""
+    from openhands.agent_server.project_usage import project_usage
+
+    coordinator = await _start(service, tmp_path)
+    project = await _project_led_by(client, stores, service, coordinator)
+    acp = Metrics(model_name="claude-code")
+    acp.add_cost(2.0, currency="EUR")
+    await _spend(service, coordinator, **{"acp-managed": acp})
+    base_state = service.conversations_dir / coordinator.hex / "base_state.json"
+    saved = json.loads(base_state.read_text())
+    ledger = saved["stats"]["usage_to_metrics"]["acp-managed"]
+    if split is None:
+        del ledger["cost_by_currency"]
+    else:
+        ledger["cost_by_currency"] = split
+    base_state.write_text(json.dumps(saved))
+
+    async with ConversationService(
+        conversations_dir=service.conversations_dir, stores=stores
+    ) as restarted:
+        usage = await project_usage(restarted, UUID(project["id"]), coordinator)
+
+    for spend in (usage.total, usage.conversations[0].usage, usage.models[0]):
+        assert spend is not None
+        assert spend.currency == "XXX"
+        assert spend.cost_by_currency == {"XXX": 2.0}
