@@ -63,6 +63,7 @@ GET /api/projects/{project_id}/conversations
 GET /api/projects/{project_id}/conversations/{conversation_id}/messages
 GET /api/projects/{project_id}/memory
 GET /api/projects/{project_id}/memory/{name}
+GET /api/projects/{project_id}/usage
 GET /api/settings
 GET /api/settings/agent-schema
 GET /api/settings/conversation-schema

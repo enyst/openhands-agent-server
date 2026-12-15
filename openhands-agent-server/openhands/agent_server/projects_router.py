@@ -924,6 +924,7 @@ async def list_project_conversations(
     response_model=ProjectUsage,
     responses={404: {"description": "Project not found"}},
 )
+@reads
 async def get_project_usage(
     project_id: UUID,
     stores: _Stores,
