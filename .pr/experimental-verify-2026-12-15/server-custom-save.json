@@ -1,0 +1,14 @@
+{
+  "elapsed_ms": 974,
+  "request": {
+    "method": "POST",
+    "path": "/api/profiles/qa-custom-subscription"
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "name": "qa-custom-subscription",
+      "message": "Profile 'qa-custom-subscription' saved"
+    }
+  }
+}
