@@ -1,13 +1,16 @@
 from typing import Any
 
-from pydantic import BaseModel, Field, PrivateAttr, model_serializer
+from pydantic import BaseModel, Field, PrivateAttr, model_serializer, model_validator
 
 from openhands.sdk.llm.llm_registry import RegistryEvent
-from openhands.sdk.llm.utils.metrics import Metrics
+from openhands.sdk.llm.utils.metrics import UNKNOWN_CURRENCY, Metrics
 from openhands.sdk.logger import get_logger
 
 
 logger = get_logger(__name__)
+
+# The usage id of an ACP agent's ledger (its sentinel LLM, see acp_agent).
+ACP_SENTINEL_USAGE_ID = "acp-managed"
 
 
 class ConversationStats(BaseModel):
@@ -19,6 +22,30 @@ class ConversationStats(BaseModel):
     )
 
     _restored_usage_ids: set[str] = PrivateAttr(default_factory=set)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _acp_costs_saved_before_currencies(cls, data: Any) -> Any:
+        """An ACP agent's costs saved before currencies are in whatever unit the
+        agent reported, which was not kept: their unit is unknown, not dollars.
+        (Every other ledger was priced by the SDK, in dollars.)"""
+        if not isinstance(data, dict):
+            return data
+        ledgers = data.get("usage_to_metrics")
+        if not isinstance(ledgers, dict):
+            return data
+        acp = ledgers.get(ACP_SENTINEL_USAGE_ID)
+        if (
+            isinstance(acp, dict)
+            and "cost_by_currency" not in acp
+            and (acp.get("accumulated_cost") or 0) > 0
+        ):
+            acp = {
+                **acp,
+                "cost_by_currency": {UNKNOWN_CURRENCY: acp["accumulated_cost"]},
+            }
+            data = {**data, "usage_to_metrics": {**ledgers, ACP_SENTINEL_USAGE_ID: acp}}
+        return data
 
     @model_serializer(mode="wrap")
     def _serialize_with_context(self, serializer: Any, info: Any) -> dict[str, Any]:
