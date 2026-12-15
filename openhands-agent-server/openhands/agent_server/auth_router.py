@@ -24,6 +24,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response, status
 
+from openhands.agent_server.access import reads
 from openhands.agent_server.auth import CredentialKind, Principal
 from openhands.agent_server.dependencies import (
     WORKSPACE_SESSION_COOKIE_NAME,
@@ -148,6 +149,7 @@ def _append_partitioned_to_last_set_cookie(
             return
 
 
+# @reads: the cookie only opens workspace files, with the minting caller's role.
 @auth_router.post(
     "/workspace-session",
     status_code=status.HTTP_204_NO_CONTENT,
@@ -156,6 +158,7 @@ def _append_partitioned_to_last_set_cookie(
         **error_responses({Unauthenticated: "Missing or invalid credential"}),
     },
 )
+@reads
 async def create_workspace_session(
     request: Request,
     response: Response,
@@ -185,11 +188,13 @@ async def create_workspace_session(
     return response
 
 
+# @reads: clearing the caller's own workspace cookie changes nothing on the server.
 @auth_router.delete(
     "/workspace-session",
     status_code=status.HTTP_204_NO_CONTENT,
     responses={204: {"description": "Cookie cleared"}},
 )
+@reads
 async def delete_workspace_session(request: Request, response: Response) -> Response:
     """Clear the workspace session cookie.
 

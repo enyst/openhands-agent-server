@@ -33,6 +33,7 @@ from openhands.agent_server._secret_redaction import (
     redacted_json_bytes,
     should_redact,
 )
+from openhands.agent_server.access import reads
 from openhands.agent_server.auth import Principal, Role
 from openhands.agent_server.config import Config
 from openhands.agent_server.dependencies import check_api_credential, get_config
@@ -779,6 +780,7 @@ async def upload_file_query(
     return await _upload_file(path, file)
 
 
+# Not @reads: returns any file on the host, so it needs write access.
 @file_router.get(
     "/download", responses=_FILE_DOWNLOAD_RESPONSES, response_class=FileResponse
 )
@@ -880,6 +882,8 @@ def _list_root_locations() -> list[FileBrowserEntry]:
     return [FileBrowserEntry(label="/", path="/")]
 
 
+# Not @reads: names host folders outside the workspace root; only the new
+# conversation and upload flows use it.
 @file_discovery_router.get("/home")
 async def get_home_directory(
     include_hidden: Annotated[
@@ -913,6 +917,7 @@ async def get_home_directory(
 
 
 @file_discovery_router.get("/search_subdirs")
+@reads
 def search_subdirs(
     path: Annotated[
         str,
@@ -1010,6 +1015,7 @@ def search_subdirs(
     responses=_FILE_DOWNLOAD_RESPONSES,
     response_class=FileResponse,
 )
+@reads
 async def download_trajectory(
     conversation_id: UUID,
     config: Config = Depends(get_config),
@@ -1053,6 +1059,7 @@ async def download_trajectory(
     )
 
 
+# Not @reads: archives any folder on the host, so it needs write access.
 @file_router.get(
     "/archive",
     dependencies=[Depends(disable_workspace_archive)],

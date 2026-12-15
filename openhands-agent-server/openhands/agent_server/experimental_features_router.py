@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter, Depends
 
+from openhands.agent_server.access import reads
 from openhands.agent_server.conversation_service import ConversationService
 from openhands.agent_server.dependencies import (
     get_optional_conversation_service,
@@ -30,6 +31,7 @@ experimental_features_router = APIRouter(
 
 
 @experimental_features_router.get("", response_model=list[ExperimentalFeature])
+@reads
 async def list_experimental_features(
     store: FileSettingsStore = Depends(get_settings_store),
 ) -> list[ExperimentalFeature]:

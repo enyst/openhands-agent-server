@@ -1,6 +1,4 @@
 DELETE /api/auth/workspace-session
-GET /
-GET /alive
 GET /api/agent-profiles
 GET /api/agent-profiles/{name}
 GET /api/bash/bash_events/
@@ -43,14 +41,12 @@ GET /api/git/commits
 GET /api/git/commits/{sha}/changes
 GET /api/git/diff
 GET /api/inbox
-GET /api/init
 GET /api/llm/models
 GET /api/llm/models/verified
 GET /api/llm/provider-connections
 GET /api/llm/providers
 GET /api/llm/subscription/openai/models
 GET /api/marketplaces
-GET /api/mcp/oauth/redirect
 GET /api/meta-profiles
 GET /api/meta-profiles/{name}
 GET /api/plugins/installed
@@ -67,6 +63,7 @@ GET /api/projects/{project_id}/conversations
 GET /api/projects/{project_id}/conversations/{conversation_id}/messages
 GET /api/projects/{project_id}/memory
 GET /api/projects/{project_id}/memory/{name}
+GET /api/projects/{project_id}/usage
 GET /api/settings
 GET /api/settings/agent-schema
 GET /api/settings/conversation-schema
@@ -81,9 +78,5 @@ GET /api/tools/
 GET /api/tools/catalog
 GET /api/vscode/status
 GET /api/workspaces
-GET /health
-GET /ready
-GET /server_info
-GET /v1/models
 POST /api/auth/workspace-session
 POST /api/conversations/{conversation_id}/events/batch
