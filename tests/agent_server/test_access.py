@@ -1,6 +1,7 @@
 """Read and write roles: a reader reaches every route that reads and nothing
 that writes, and every write that passes is logged."""
 
+import functools
 import json
 import re
 import time
@@ -14,7 +15,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from openhands.agent_server import access
-from openhands.agent_server.access import endpoint_role
+from openhands.agent_server.access import endpoint_role, reads
 from openhands.agent_server.api import create_app
 from openhands.agent_server.auth import Role, authenticate
 from openhands.agent_server.bash_service import BashEventService
@@ -118,6 +119,20 @@ def test_routes_outside_the_role_check_match_the_reviewed_list():
         for method, route in _routes()
         if not _role_checked(route)
     ) == _lines(UNCHECKED_ROUTES)
+
+
+def test_a_wrapper_around_a_marked_endpoint_writes():
+    """The mark names the endpoint itself: wrapping one (to add a side effect,
+    say) makes a new endpoint, and an unmarked one writes."""
+
+    @reads
+    async def get_thing() -> None: ...
+
+    @functools.wraps(get_thing)
+    async def refresh_thing() -> None: ...
+
+    assert endpoint_role(get_thing) is Role.READ
+    assert endpoint_role(refresh_thing) is Role.WRITE
 
 
 def test_docker_runtime_endpoints_do_not_read():

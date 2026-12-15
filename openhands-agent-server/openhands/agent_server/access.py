@@ -57,7 +57,9 @@ logger = logging.getLogger(__name__)
 
 WEBSOCKET_METHOD: Final = "WS"
 
-_ROLE_ATTRIBUTE: Final = "_openhands_role"
+# The endpoint objects themselves, not an attribute on them: functools.wraps
+# copies attributes, so a wrapper around a marked endpoint would read too.
+_READ_ENDPOINTS: Final[set[Callable[..., object]]] = set()
 
 
 def reads[EndpointT: Callable[..., object]](endpoint: EndpointT) -> EndpointT:
@@ -68,14 +70,14 @@ def reads[EndpointT: Callable[..., object]](endpoint: EndpointT) -> EndpointT:
     Marking one opens its routes to readers: add them to
     ``tests/agent_server/reader_routes.txt``.
     """
-    setattr(endpoint, _ROLE_ATTRIBUTE, Role.READ)
+    _READ_ENDPOINTS.add(endpoint)
     return endpoint
 
 
 def endpoint_role(endpoint: Callable[..., object]) -> Role:
     """The role ``endpoint`` declared: read if marked with :func:`reads`,
     otherwise write."""
-    return getattr(endpoint, _ROLE_ATTRIBUTE, Role.WRITE)
+    return Role.READ if endpoint in _READ_ENDPOINTS else Role.WRITE
 
 
 def required_role(connection: HTTPConnection) -> Role:
