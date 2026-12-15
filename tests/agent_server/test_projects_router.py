@@ -2857,5 +2857,44 @@ async def test_costs_saved_without_their_unit_read_as_unknown(
 
     for spend in (usage.total, usage.conversations[0].usage, usage.models[0]):
         assert spend is not None
-        assert spend.currency == "XXX"
-        assert spend.cost_by_currency == {"XXX": 2.0}
+        assert (spend.cost, spend.currency) == (None, None)
+        assert spend.cost_by_currency == {}
+        assert spend.unknown_unit_costs == [2.0]
+
+
+@pytest.mark.asyncio
+async def test_amounts_of_unknown_unit_are_never_added_up(
+    client, service, stores, tmp_path
+):
+    """Two old ACP costs (once 2 EUR and 3 credits) have no common unit: the
+    project keeps both amounts, and its known dollars, apart."""
+    from openhands.agent_server.project_usage import project_usage
+
+    coordinator = await _start(service, tmp_path)
+    project = await _project_led_by(client, stores, service, coordinator)
+    worker = await _start(service, tmp_path)
+    await _join(service, project["id"], worker)
+    dollars = {"condenser": _metrics("deepseek", 1.0, 10, 1)}
+    for conversation, amount, others in (
+        (coordinator, 2.0, dollars),
+        (worker, 3.0, {}),
+    ):
+        acp = Metrics(model_name="claude-code")
+        acp.add_cost(amount)
+        await _spend(service, conversation, **{"acp-managed": acp}, **others)
+        base_state = service.conversations_dir / conversation.hex / "base_state.json"
+        saved = json.loads(base_state.read_text())
+        del saved["stats"]["usage_to_metrics"]["acp-managed"]["cost_by_currency"]
+        base_state.write_text(json.dumps(saved))
+
+    async with ConversationService(
+        conversations_dir=service.conversations_dir, stores=stores
+    ) as restarted:
+        usage = await project_usage(restarted, UUID(project["id"]), coordinator)
+
+    assert (usage.total.cost, usage.total.currency) == (None, None)
+    assert usage.total.cost_by_currency == {"USD": 1.0}
+    assert sorted(usage.total.unknown_unit_costs) == [2.0, 3.0]
+    models = {m.model_name: m for m in usage.models}
+    assert sorted(models["claude-code"].unknown_unit_costs) == [2.0, 3.0]
+    assert models["claude-code"].cost is None

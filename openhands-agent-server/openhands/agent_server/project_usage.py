@@ -18,7 +18,12 @@ from pydantic import BaseModel, Field
 from openhands.agent_server.conversation_service import ConversationService
 from openhands.agent_server.models import ConversationInfo
 from openhands.sdk.conversation.types import PROJECT_TAG_KEY
-from openhands.sdk.llm.utils.metrics import Metrics, TokenUsage
+from openhands.sdk.llm.utils.metrics import (
+    UNKNOWN_CURRENCY,
+    USD,
+    Metrics,
+    TokenUsage,
+)
 from openhands.sdk.utils.datetime import OpenHandsUUID
 
 
@@ -31,15 +36,25 @@ class ProjectSpend(BaseModel):
     cost: float | None = Field(
         default=None,
         description=(
-            "The cost, when it is in a single currency (`currency`); `null` when "
-            "it mixes currencies: read `cost_by_currency` then."
+            "The cost, when it is in a single known currency (`currency`); "
+            "`null` when it mixes currencies or has amounts of unknown unit: "
+            "read `cost_by_currency` and `unknown_unit_costs` then."
         ),
     )
     currency: str | None = Field(
         default=None, description="ISO 4217 code of `cost`; `null` with `cost`."
     )
     cost_by_currency: dict[str, float] = Field(
-        default_factory=dict, description="The cost per ISO 4217 currency code."
+        default_factory=dict,
+        description="The cost per ISO 4217 currency code, for known units.",
+    )
+    unknown_unit_costs: list[float] = Field(
+        default_factory=list,
+        description=(
+            "Amounts saved without their unit (e.g. an ACP agent's cost from "
+            "before currencies were kept), one per ledger. Two of them need not "
+            "share a unit, so they are never added up; with any, `cost` is null."
+        ),
     )
     priced: bool = Field(
         default=True,
@@ -94,21 +109,29 @@ def _unpriced(metrics: Metrics) -> bool:
 
 class _Tally:
     """Ledgers added up with what a sum alone would lose: whether all of them
-    were priced. ``Metrics.merge`` keeps each currency apart."""
+    were priced, and which amounts have no known unit (each its own: two of
+    them need not share one, so they are never added)."""
 
     def __init__(self, model_name: str | None = None) -> None:
         self.model_name = model_name
         self.metrics = Metrics()
+        self.known: dict[str, float] = {}
+        self.unknown: list[float] = []
         self.priced = True
 
     def add(self, metrics: Metrics) -> None:
         self.metrics.merge(metrics)
+        for currency, amount in metrics.cost_by_currency.items():
+            if currency == UNKNOWN_CURRENCY:
+                self.unknown.append(amount)
+            elif amount > 0:
+                self.known[currency] = self.known.get(currency, 0.0) + amount
         self.priced = self.priced and not _unpriced(metrics)
 
     @property
     def amount(self) -> float:
         """For ordering only: the amounts with no regard to their units."""
-        return sum(self.metrics.cost_by_currency.values())
+        return sum(self.known.values()) + sum(self.unknown)
 
     @property
     def used(self) -> bool:
@@ -118,13 +141,14 @@ class _Tally:
         )
 
     def spend(self) -> ProjectSpend:
-        by_currency = self.metrics.cost_by_currency
-        currency = self.metrics.currency
+        one_unit = not self.unknown and len(self.known) <= 1
+        currency = next(iter(self.known), USD) if one_unit else None
         return ProjectSpend(
             model_name=self.model_name,
-            cost=sum(by_currency.values()) if currency is not None else None,
+            cost=sum(self.known.values()) if one_unit else None,
             currency=currency,
-            cost_by_currency=dict(sorted(by_currency.items())),
+            cost_by_currency=dict(sorted(self.known.items())),
+            unknown_unit_costs=list(self.unknown),
             priced=self.priced,
             accumulated_token_usage=self.metrics.accumulated_token_usage,
         )
