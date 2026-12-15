@@ -30,3 +30,5 @@ The verifier CLI pre-commit checks passed. Its broader test suite reported 98 pa
 `S06.summary-only-reset` passes in-process with the pinned product sources and the revised verifier. The protected prefix plus summary exceeds the threshold. The run recovers and finishes after two agent calls and two summaries, without repeated summary-only condensation. [SDK transcript](summary-only-transcript.txt).
 
 The checkout-only rerun reproduced both helper lifecycle failures on the pinned main. The scripted persistence test passed after giving the fixture a writable persistence directory. Later Server launches timed out before readiness and the broad pass could not be completed.
+
+Two newly closed upstream reports were rechecked. For `S08.strict-fetch`, an HTTP 502 on the loopback Git source maps to `source_unavailable` for pinned, unpinned and pinned preflight calls. The other `S08.strict-fetch` block timed out and remains unverified. For `S14.grep`, both ripgrep and the Python fallback search the supplied file and return the expected match. [HTTP 502 transcript](plugin-http-502-transcript.txt), [grep file replay](grep-file-replay.json).

@@ -1,0 +1,37 @@
+{
+  "ok": true,
+  "rg": {
+    "is_error": false,
+    "files": [
+      "src/old.py"
+    ]
+  },
+  "python": {
+    "is_error": false,
+    "files": [
+      "src/old.py"
+    ]
+  },
+  "checks": [
+    {
+      "check": "rg.grep_file.is_error eq false",
+      "ok": true,
+      "actual": "false"
+    },
+    {
+      "check": "rg.grep_file.files eq [\"src/old.py\"]",
+      "ok": true,
+      "actual": "[\"src/old.py\"]"
+    },
+    {
+      "check": "python.grep_file.is_error eq false",
+      "ok": true,
+      "actual": "false"
+    },
+    {
+      "check": "python.grep_file.files eq [\"src/old.py\"]",
+      "ok": true,
+      "actual": "[\"src/old.py\"]"
+    }
+  ]
+}
