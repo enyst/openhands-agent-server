@@ -14,6 +14,7 @@ from typing import Annotated
 from fastapi import APIRouter, Path
 from pydantic import BaseModel, Field
 
+from openhands.agent_server.access import reads
 from openhands.agent_server.catalog import PublicCatalogResponse
 from openhands.agent_server.errors import error_for_status, error_responses
 from openhands.agent_server.plugins_service import (
@@ -353,6 +354,7 @@ def install_plugin_endpoint(request: InstallPluginRequest) -> InstalledPluginRes
 
 
 @plugins_router.get("/installed", response_model=InstalledPluginsListResponse)
+@reads
 def list_installed_plugins_endpoint() -> InstalledPluginsListResponse:
     """List all installed plugins (enabled and disabled)."""
     plugins = service_list_installed_plugins()
@@ -366,6 +368,7 @@ def list_installed_plugins_endpoint() -> InstalledPluginsListResponse:
     response_model=InstalledPluginResponse,
     responses=error_responses({NotFound: "Plugin not installed"}),
 )
+@reads
 def get_installed_plugin_endpoint(
     plugin_name: PluginNamePath,
 ) -> InstalledPluginResponse:
@@ -439,6 +442,7 @@ def refresh_plugin_endpoint(plugin_name: PluginNamePath) -> UpdatePluginResponse
 
 
 @plugins_router.get("/marketplace", response_model=MarketplaceCatalogResponse)
+@reads
 def get_marketplace_catalog() -> MarketplaceCatalogResponse:
     """Get the plugins marketplace catalog with installation status.
 

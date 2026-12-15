@@ -9,7 +9,8 @@ and polls until the human approves; the server then stores the OAuth tokens
 in `OH_PERSISTENCE_DIR/auth/openai_oauth.json` and never returns them. Status
 says whether a usable login is stored (refreshing an expired one over the
 network), logout deletes it and cancels pending logins, and a models route
-lists the Codex models a subscription can use.
+lists suggested Codex model IDs. A subscription profile can also store a custom
+OpenAI model ID. The provider determines access when a request runs.
 
 Source: `openhands-agent-server/openhands/agent_server/llm_router.py`, `openhands-sdk/openhands/sdk/llm/auth/openai.py`, `openhands-sdk/openhands/sdk/llm/auth/credentials.py`, `clients/typescript/src/client/llm-client.ts`
 
@@ -23,7 +24,8 @@ Routes: `GET /api/llm/subscription/openai/models`,
 
 ## Sub-features
 
-- `F24.models`: `GET /api/llm/subscription/openai/models` answers `vendor: openai` and the SDK's subscription allowlist (`OPENAI_CODEX_MODELS`), sorted.
+- `F24.models`: `GET /api/llm/subscription/openai/models` answers `vendor: openai` and the SDK's suggested subscription models (`OPENAI_CODEX_MODELS`), sorted.
+- `F24.custom-model-profile`: `GET /server_info` advertises `subscription_custom_model_ids_v1`. A subscription profile saves and returns a valid custom OpenAI model ID outside the suggestions, with subscription auth and no stored API key.
 - `F24.status-disconnected`: with no stored login, status answers 200 `connected: false` with `account_email` and `expires_at` null, without network, and tightens the `auth/` directory to mode 700 without creating a credentials file.
 - `F24.status-connected`: a stored, unexpired login shows `connected: true` with its `expires_at`; neither token appears in the response and `account_email` stays null.
 - `F24.auth-required`: all five routes answer 401 without a key or with a wrong key, and a refused logout leaves the stored login in place.
@@ -103,8 +105,8 @@ Preconditions:
   `qa-f24-refresh-token`) expiring `OFFSET_MS` from now, exactly as a
   completed device login would leave it, and prints its `expires_at`.
   `ts_subscription.mjs` is the TypeScript-client program.
-  `EXPECTED_MODELS` is the SDK's `OPENAI_CODEX_MODELS`, the allowlist the
-  models route returns and subscription profiles are checked against.
+  `EXPECTED_MODELS` is the SDK's `OPENAI_CODEX_MODELS`, the suggestions the
+  models route returns.
 - The offline bullets launch their own second run with
   `HTTPS_PROXY=https_proxy=http://127.0.0.1:9` (nothing listens there) and
   stop it when the bullet ends.
@@ -253,6 +255,23 @@ Preconditions:
   `connected` is `true`, `expires_at` is the stored value in milliseconds,
   and neither token is in the body. No network call is made for an
   unexpired login.
+- **Custom subscription profile (`F24.custom-model-profile`).** With the
+  synthetic unexpired login above, save a model ID outside the suggestions and
+  read the profile back. This checks persistence without invoking the model.
+  Requires: `F24.status-connected`.
+  ```sh
+  control-agent-server api GET /server_info --auth none --expect 200 \
+    --check capabilities contains subscription_custom_model_ids_v1
+  control-agent-server api GET /api/llm/subscription/openai/models --expect 200 \
+    --check models not-contains codex-custom-preview
+  control-agent-server api POST /api/profiles/qa-custom-subscription \
+    --json '{"llm":{"model":"openai/codex-custom-preview","auth_type":"subscription"}}' \
+    --expect 201 --save F24.custom-model-profile/save
+  control-agent-server api GET /api/profiles/qa-custom-subscription --expect 200 \
+    --check config.model eq openai/codex-custom-preview \
+    --check config.auth_type eq subscription --check api_key_set eq false \
+    --save F24.custom-model-profile/read
+  ```
 - **Key required (`F24.auth-required`).** Every route without a key and with
   a wrong one, while the login from the previous bullet is stored.
 
@@ -407,7 +426,7 @@ Preconditions:
   control-agent-server api GET /api/llm/subscription/openai/status --expect 200 --check connected eq false
   control-agent-server state ls 'home/.openhands/auth/*' --expect-count 0
   ```
-  The program prints `QA_F24_TS_OK`: the models equal the allowlist, status
+  The program prints `QA_F24_TS_OK`: the models equal the suggestions, status
   is disconnected, a started login polls as `connected: false`, logout
   answers disconnected, the logged-out token rejects with `HttpError` status
   404 and a wrong key with 401.
@@ -536,8 +555,8 @@ Preconditions:
 - The models route returns `OPENAI_CODEX_MODELS`
   (`openhands-sdk/openhands/sdk/llm/auth/openai.py`), not the `codex` ACP
   provider's deprecated `available_models`. The two lists matched until #5436
-  added `gpt-6-sol`, `gpt-6-luna` and `gpt-6.1-sol` to the allowlist only;
-  derive the expectation from the allowlist, never from a pasted list.
+  added `gpt-6-sol`, `gpt-6-luna` and `gpt-6.1-sol` to the subscription list
+  only. Derive the expectation from `OPENAI_CODEX_MODELS`.
 - These routes call `https://auth.openai.com` from the server process:
   `device/start` and every poll of a pending token always, status only when
   the stored login expires within 60 seconds. On a machine without outbound

@@ -17,6 +17,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import BaseModel, Field
 
+from openhands.agent_server.access import reads
 from openhands.agent_server.conversation_attention import (
     ConversationAttention,
     InboxGroup,
@@ -156,6 +157,7 @@ def _parse_page_id(page_id: str) -> tuple[datetime, str]:
 
 
 @inbox_router.get("", response_model=InboxPage)
+@reads
 async def get_inbox(
     group: Annotated[
         InboxGroup | None,

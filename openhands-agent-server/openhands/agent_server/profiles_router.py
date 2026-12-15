@@ -13,6 +13,7 @@ from openhands.agent_server._secrets_exposure import (
     profile_key_mismatch,
     translate_missing_cipher,
 )
+from openhands.agent_server.access import reads
 from openhands.agent_server.dependencies import (
     get_agent_profile_store,
     get_cipher,
@@ -158,6 +159,7 @@ def _set_active_profile_if_matches(
 
 
 @profiles_router.get("", response_model=ProfileListResponse)
+@reads
 def list_profiles(
     settings_store: FileSettingsStore = Depends(get_settings_store),
     store: LLMProfileStore = Depends(get_llm_profile_store),
@@ -179,6 +181,7 @@ def list_profiles(
 
 
 @profiles_router.get("/{name}", response_model=ProfileDetailResponse)
+@reads
 def get_profile(
     request: Request,
     name: ProfileName,

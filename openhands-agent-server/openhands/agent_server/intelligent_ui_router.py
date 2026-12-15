@@ -14,6 +14,7 @@ from typing import Annotated, Final
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
+from openhands.agent_server.access import reads
 from openhands.agent_server.conversation_turns import starts_turn
 from openhands.agent_server.dependencies import (
     get_event_service,
@@ -170,6 +171,7 @@ async def _current(stores: ServerStores) -> IntelligentUIResponse:
 @intelligent_ui_router.get(
     "/settings/intelligent-ui", response_model=IntelligentUIResponse
 )
+@reads
 async def get_intelligent_ui(
     stores: Annotated[ServerStores, Depends(get_stores)],
 ) -> IntelligentUIResponse:

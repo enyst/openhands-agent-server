@@ -275,7 +275,7 @@ Preconditions:
     --check rg.grep_file.is_error eq false --check rg.grep_file.files eq '["src/old.py"]' \
     --check python.grep_file.is_error eq false --check python.grep_file.files eq '["src/old.py"]'
   ```
-  Expected: a file path searches that file, so both backends report `src/old.py` (as `rg <pattern> <file>` and `grep -r <pattern> <file>` do). Known failure (reproduced 2026-12-04, [#7257](https://github.com/OpenHands/software-agent-sdk/issues/7257), fix in [#7256](https://github.com/OpenHands/software-agent-sdk/pull/7256)): on both backends the observation is `is_error` true with no matches and the text `Search path '<ws>/src/old.py' is not a valid directory`, because `GrepExecutor.__call__` rejects any `path` that is not a directory before choosing a backend.
+  Both backends report `src/old.py` without an error. This checks a file path directly, as in [#7257](https://github.com/OpenHands/software-agent-sdk/issues/7257).
 - **Tool presets build working agents (`S14.preset-default`, `S14.preset-gpt5-gemini`, `S14.gemini-file-tools`, `S14.apply-patch`).** Each preset's agent does a scripted task with its own file tools; the default preset also reports the tool lists of all three and the SDK's `default_tool_specs()`, and builds a structured finish tool.
   ```sh
   export SDK_VERIFY_RUN=$(control-sdk new --field run)

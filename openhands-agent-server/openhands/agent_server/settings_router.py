@@ -11,6 +11,7 @@ from openhands.agent_server._secrets_exposure import (
     profile_key_mismatch,
     translate_missing_cipher,
 )
+from openhands.agent_server.access import reads
 from openhands.agent_server.config import Config
 from openhands.agent_server.dependencies import (
     get_agent_profile_store,
@@ -99,12 +100,14 @@ def _get_conversation_settings_schema() -> SettingsSchema:
 
 
 @settings_router.get("/agent-schema", response_model=SettingsSchema)
+@reads
 async def get_agent_settings_schema() -> SettingsSchema:
     """Return the schema used to render AgentSettings-based settings forms."""
     return _get_agent_settings_schema()
 
 
 @settings_router.get("/conversation-schema", response_model=SettingsSchema)
+@reads
 async def get_conversation_settings_schema() -> SettingsSchema:
     """Return the schema used to render ConversationSettings-based forms."""
     return _get_conversation_settings_schema()
@@ -137,6 +140,7 @@ def _validate_secret_name(name: str) -> None:
     response_model=SettingsResponse,
     responses={409: {"description": "settings.json exists but cannot be read"}},
 )
+@reads
 async def get_settings(
     request: Request,
     config: Config = Depends(get_config),
@@ -521,6 +525,7 @@ async def delete_mcp_server(
 
 
 @settings_router.get(SECRETS_PATH, response_model=SecretsListResponse)
+@reads
 def list_secrets(
     request: Request,
     agent_profile_id: str | None = None,
@@ -560,6 +565,7 @@ def list_secrets(
     )
 
 
+# Not @reads: returns a plaintext secret value.
 @settings_router.get(SECRET_VALUE_PATH)
 async def get_secret_value(
     request: Request,

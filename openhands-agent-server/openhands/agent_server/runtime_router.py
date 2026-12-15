@@ -109,6 +109,7 @@ def create_runtime_router(route_class: type[APIRoute] = APIRoute) -> APIRouter:
     return router
 
 
+# Not @reads: the URL carries the VSCode connection token.
 async def get_runtime_vscode_url(
     request: Request,
     base_url: str | None = None,

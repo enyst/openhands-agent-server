@@ -435,6 +435,8 @@ def auth_headers(run: Run, mode: str = "header") -> dict[str, str]:
     if mode in JWT_MODES:
         return {"Authorization": f"Bearer {mint_jwt(run, mode)[0]}"}
     key = run.session_key
+    if not key and mode in ("header", "bearer") and jwt_issuer_path(run).exists():
+        return {"Authorization": f"Bearer {mint_jwt(run)[0]}"}
     if mode == "none" or not key:
         return {}
     if mode == "bad":
@@ -816,7 +818,9 @@ def cmd_launch(args: argparse.Namespace) -> dict[str, Any]:
         "created_at": now_iso(),
         "processes": [],
     }
-    if not args.no_auth:
+    # A --jwt-issuer run trusts member tokens, so, like a member deployment, it
+    # has no session key (the server refuses to start with both).
+    if not args.no_auth and not args.jwt_issuer:
         (run.private / "session_api_key").write_text(secrets.token_urlsafe(24))
     if not args.no_secret_key:
         (run.private / "secret_key").write_text(secrets.token_urlsafe(32))
@@ -1124,7 +1128,9 @@ def ws_probe(run: Run, path: str, auth: str) -> dict[str, Any]:
     result: dict[str, Any] = {"path": path, "auth": auth}
     try:
         with connect(ws_url(run, path), open_timeout=5, close_timeout=2) as ws:
-            if auth != "none":
+            if auth == "first-frame" and run.session_key is None:
+                ws.send(json.dumps({"type": "auth", "token": mint_jwt(run)[0]}))
+            elif auth != "none":
                 key = run.session_key if auth == "first-frame" else "qa-wrong-key"
                 ws.send(json.dumps({"type": "auth", "session_api_key": key}))
             try:
@@ -1720,6 +1726,13 @@ def ws_session(
         params["session_api_key"] = "qa-wrong-key"
     if auth == "bad-header":
         headers[SESSION_HEADER] = "qa-wrong-key"
+    if (
+        auth in ("first-frame", "header")
+        and not key
+        and explicit_key is None
+        and jwt_issuer_path(run).exists()
+    ):
+        auth = f"jwt-{'frame' if auth == 'first-frame' else 'header'}"
     token: str | None = None
     if auth.startswith("jwt-"):
         mode = {"jwt-read-header": "jwt-read", "jwt-read-frame": "jwt-read"}.get(

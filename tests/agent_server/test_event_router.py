@@ -1073,3 +1073,16 @@ def test_queued_message_routes(
 
     assert response.status_code == status
     getattr(mock_event_service, service_method).assert_awaited_once_with("abc")
+
+
+@pytest.mark.parametrize(("method", "suffix"), [("DELETE", ""), ("POST", "/send_now")])
+def test_archived_queue_is_read_only(client, sample_conversation_id, method, suffix):
+    registry = SimpleNamespace(is_archived=lambda cid: cid == sample_conversation_id)
+    update_test_context(client.app, conversation_registry=registry)
+
+    response = client.request(
+        method,
+        f"/api/conversations/{sample_conversation_id}/queued_messages/abc{suffix}",
+    )
+
+    assert response.status_code == 410

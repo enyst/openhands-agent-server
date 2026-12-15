@@ -5,17 +5,24 @@ reads, a writer may call every route. :mod:`openhands.agent_server.auth`
 decides who the caller is; this module decides whether that caller may do what
 it asked.
 
-A route's role follows its HTTP method: ``GET`` and ``HEAD`` read, everything
-else writes. The exceptions are listed below, by method and route path:
+Each endpoint declares that it only reads, next to its route::
 
-- :data:`READ_ROUTES`: requests that use a body to ask, and change nothing.
-- :data:`WRITE_ROUTES`: ``GET`` routes that a reader must not call, because
-  they return a plaintext secret or a credential, read any file on the host,
-  or act with a stored third-party login.
+    @router.get("/settings/secrets")
+    @reads
+    async def list_secrets(...): ...
 
-Any request carrying ``X-Expose-Secrets`` writes too, whatever its route, and
-so does every route into a Docker runtime: those are not classified, because
-a deployment with member sign-in does not use Docker runtimes.
+An endpoint that does not say so writes, whatever its HTTP method: a new route
+is closed to readers until someone marks it on purpose. So a ``GET`` that
+returns a plaintext secret or a credential, reads any file on the host, or
+acts with a stored third-party login is simply left unmarked, and a ``POST``
+that only asks, such as a batch read, is marked. The declaration sits on the
+endpoint function, not on a path, so it holds wherever the endpoint is
+mounted (the conversation runtime routes reuse the same endpoints) and does
+not depend on how FastAPI names an included route's path.
+
+Any request carrying ``X-Expose-Secrets`` writes too, whatever its endpoint.
+Docker runtime endpoints are never marked: a deployment with member sign-in
+does not use Docker runtimes, so every route into one needs write access.
 Every inbound WebSocket frame other than an auth frame writes.
 
 Once member tokens are trusted (``auth_public_keys``), each write that passes
@@ -31,7 +38,7 @@ import json
 import logging
 import os
 import stat
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -50,62 +57,27 @@ logger = logging.getLogger(__name__)
 
 WEBSOCKET_METHOD: Final = "WS"
 
-_READ_METHODS: Final = frozenset({"GET", "HEAD"})
-_DOCKER_RUNTIME_PACKAGE: Final = "openhands.agent_server.docker_runtime."
-
-_RUNTIME: Final = "/api/conversations/{runtime_conversation_id}"
-
-READ_ROUTES: Final[frozenset[tuple[str, str]]] = frozenset(
-    {
-        ("POST", "/api/conversations/{conversation_id}/events/batch"),
-        # The workspace cookie keeps the role of the caller that minted it.
-        ("POST", "/api/auth/workspace-session"),
-        ("DELETE", "/api/auth/workspace-session"),
-    }
-)
-
-WRITE_ROUTES: Final[frozenset[tuple[str, str]]] = frozenset(
-    {
-        # Any absolute path on the host.
-        ("GET", "/api/file/download"),
-        ("GET", "/api/file/archive"),
-        ("GET", f"{_RUNTIME}/file/download"),
-        ("GET", f"{_RUNTIME}/file/archive"),
-        # Host folder names outside the workspace root; only the new
-        # conversation and upload flows use it.
-        ("GET", "/api/file/home"),
-        ("GET", "/api/vscode/url"),
-        ("GET", f"{_RUNTIME}/vscode/url"),
-        ("GET", "/api/settings/secrets/{name}"),
-        # Act with a stored Git token, marketplace token or ChatGPT login.
-        ("GET", "/api/git/repositories/search"),
-        ("GET", "/api/git/repositories/{owner}/{repo}/pull-requests/{number}"),
-        ("GET", "/api/marketplaces/catalog"),
-        ("GET", "/api/llm/subscription/openai/status"),
-        # Carries the OAuth tokens and client secret the job obtained.
-        ("GET", "/api/mcp/oauth/status/{job_id}"),
-        # Reached only with an app backend session, which only a writer opens.
-        *(
-            (method, path)
-            for method in ("GET", "HEAD")
-            for path in (
-                "/app-backends/{extension_name}",
-                "/app-backends/{extension_name}/{path:path}",
-            )
-        ),
-    }
-)
+# The endpoint objects themselves, not an attribute on them: functools.wraps
+# copies attributes, so a wrapper around a marked endpoint would read too.
+_READ_ENDPOINTS: Final[set[Callable[..., object]]] = set()
 
 
-def route_role(method: str, route_path: str) -> Role:
-    """The role a request to ``route_path`` (the route's template, such as
-    ``/api/conversations/{conversation_id}``) with ``method`` needs."""
-    method = method.upper()
-    if (method, route_path) in READ_ROUTES:
-        return Role.READ
-    if (method, route_path) in WRITE_ROUTES:
-        return Role.WRITE
-    return Role.READ if method in _READ_METHODS else Role.WRITE
+def reads[EndpointT: Callable[..., object]](endpoint: EndpointT) -> EndpointT:
+    """Declare that ``endpoint`` only reads, so a reader may call it.
+
+    Mark only endpoints that change nothing, spend nothing, and return no
+    secret value or credential. Unmarked endpoints need write access.
+    Marking one opens its routes to readers: add them to
+    ``tests/agent_server/reader_routes.txt``.
+    """
+    _READ_ENDPOINTS.add(endpoint)
+    return endpoint
+
+
+def endpoint_role(endpoint: Callable[..., object]) -> Role:
+    """The role ``endpoint`` declared: read if marked with :func:`reads`,
+    otherwise write."""
+    return Role.READ if endpoint in _READ_ENDPOINTS else Role.WRITE
 
 
 def required_role(connection: HTTPConnection) -> Role:
@@ -114,22 +86,17 @@ def required_role(connection: HTTPConnection) -> Role:
         return Role.WRITE
     if connection.headers.get("X-Expose-Secrets", "").strip():
         return Role.WRITE
-    if _is_docker_runtime_route(connection):
-        return Role.WRITE
-    return route_role(connection.scope["method"], route_path(connection))
-
-
-def _is_docker_runtime_route(connection: HTTPConnection) -> bool:
-    """Docker runtimes are not classified for readers: with member sign-in
-    they are not used, so every route into one needs write access."""
     route = connection.scope.get("route")
-    return isinstance(route, APIRoute) and route.endpoint.__module__.startswith(
-        _DOCKER_RUNTIME_PACKAGE
-    )
+    if not isinstance(route, APIRoute):
+        return Role.WRITE
+    return endpoint_role(route.endpoint)
 
 
 def route_path(connection: HTTPConnection) -> str:
-    """The template of the route serving this request, or its raw path."""
+    """The template of the route serving this request, or its raw path.
+
+    Only the write log uses it: roles never depend on a path.
+    """
     route = connection.scope.get("route")
     if isinstance(route, APIRoute | APIWebSocketRoute):
         return route.path

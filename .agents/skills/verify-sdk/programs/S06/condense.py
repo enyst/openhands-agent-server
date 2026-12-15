@@ -13,6 +13,8 @@ Usage: condense.py MODE
             a condenser that handles requests.
   hard      summarizing fails: the condenser falls back to a hard context
             reset (retries, then gives up).
+  summary-only  token pressure after a summary leaves no original events
+            worth forgetting, so a hard reset lets the agent continue.
   soft      size pressure with nothing worth forgetting (minimum_progress)
             leaves the run alone; an explicit request resets hard.
   empty-summary  size pressure while the summary LLM answers with no text
@@ -45,6 +47,7 @@ from openhands.sdk.context.condenser import (
     NoOpCondenser,
     PipelineCondenser,
 )
+from openhands.sdk.context.condenser.utils import get_total_token_count
 from openhands.sdk.context.view import View
 from openhands.sdk.event import (
     ActionEvent,
@@ -290,6 +293,32 @@ elif mode == "overflow":
         ]
         conversation.close()
     out["summary_reached_agent"] = summary_reached_agent()
+
+elif mode == "summary-only":
+    task = "Review the package release notes for clarity. " * 120
+    probe = conversation_for([], persist=False)
+    probe.send_message(task)
+    prefix_tokens = get_total_token_count(
+        probe.state.view.events, probe.state.agent.llm
+    )
+    probe.close()
+
+    summary = "The notes need a short overview. " * 70
+    condenser = summarizer([summary] * 12, max_size=100, max_tokens=prefix_tokens + 300)
+    conversation = conversation_for(
+        echo_steps(1, "seq 1 800 # {i}") + [{"text": "Finished the scripted turn."}],
+        condenser,
+        persist=False,
+    )
+    error = run(conversation, task)
+    out |= {
+        "run_error": error,
+        "status": conversation.state.execution_status.value,
+        "agent_calls": len(calls("agent")),
+        "summary_calls": len(calls("condenser")),
+        "condensations": len(condensations(conversation)),
+    }
+    conversation.close()
 
 elif mode == "hard":
     # Summaries fail twice: the normal path, then the first hard-reset attempt.

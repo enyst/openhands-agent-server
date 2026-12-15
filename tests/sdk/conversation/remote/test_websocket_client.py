@@ -132,7 +132,7 @@ def test_websocket_client_callback_invocation(mock_event):
 
 
 @pytest.mark.parametrize(
-    ("api_key", "expected_messages"),
+    ("api_key", "expected_messages", "expected_headers"),
     [
         pytest.param(
             "sk-oh-" + "a" * 64,
@@ -144,13 +144,23 @@ def test_websocket_client_callback_invocation(mock_event):
                     }
                 )
             ],
+            None,
             id="with-api-key",
         ),
-        pytest.param(None, [], id="without-api-key"),
+        pytest.param(
+            "ohk_" + "b" * 43,
+            [],
+            {"Authorization": "Bearer ohk_" + "b" * 43},
+            id="with-agent-key",
+        ),
+        pytest.param(None, [], None, id="without-api-key"),
     ],
 )
-def test_websocket_client_authenticates_outside_url(api_key, expected_messages):
+def test_websocket_client_authenticates_outside_url(
+    api_key, expected_messages, expected_headers
+):
     captured_urls = []
+    captured_headers = []
     sent_messages = []
 
     class _MockWebSocket:
@@ -177,6 +187,7 @@ def test_websocket_client_authenticates_outside_url(api_key, expected_messages):
 
     class _MockConnect:
         def __call__(self, url, *args, **kwargs):
+            captured_headers.append(kwargs.get("additional_headers"))
             return _MockAsyncContextManager(url)
 
     client = WebSocketCallbackClient(
@@ -195,6 +206,8 @@ def test_websocket_client_authenticates_outside_url(api_key, expected_messages):
     assert len(captured_urls) == 1
     assert captured_urls[0] == ("ws://localhost:8000/sockets/events/test-conv-id")
     assert sent_messages == expected_messages
+    # An agent key goes only on the upgrade, never in a frame.
+    assert captured_headers == [expected_headers]
 
 
 def _state_update_payload(event_id: str) -> str:
