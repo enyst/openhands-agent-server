@@ -1,6 +1,7 @@
 """Tests for the --import-modules preloading and --extra-python-path helpers."""
 
 import importlib
+import json
 import logging
 import os
 import sys
@@ -393,6 +394,51 @@ class TestMainBindHostGuard:
 
         assert "OH_AUTH_DISABLED" in str(exc_info.value.code)
         mock_server.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("scopes", "env", "refusal"),
+        [
+            (["api", "api:read"], {"SESSION_API_KEY": "shared-key"}, "no shared key"),
+            (["init"], {"SESSION_API_KEY": "shared-key"}, None),
+            (["api"], {}, "without OH_SECRET_KEY"),
+            (["api"], {"OH_SECRET_KEY": "cipher-key"}, None),
+        ],
+    )
+    def test_member_tokens_need_no_session_key_and_a_secret_key(
+        self, monkeypatch, tmp_path, es384, scopes, env, refusal
+    ):
+        self._no_key_env(monkeypatch, tmp_path)
+        monkeypatch.delenv("OH_SECRET_KEY", raising=False)
+        for name, value in env.items():
+            monkeypatch.setenv(name, value)
+        (tmp_path / "empty_config.json").write_text(
+            json.dumps(
+                {
+                    "auth_public_keys": [
+                        es384.public_key_config(scopes=scopes).model_dump()
+                    ]
+                }
+            )
+        )
+
+        with (
+            patch("sys.argv", ["prog", "--port", "4321"]),
+            patch("openhands.agent_server.__main__.preload_modules"),
+            patch("openhands.agent_server.__main__._setup_crash_diagnostics"),
+            patch("openhands.agent_server.__main__.LoggingServer") as mock_server,
+            patch("openhands.agent_server.__main__.Config"),
+        ):
+            mock_server.return_value.run.side_effect = SystemExit(0)
+            from openhands.agent_server.__main__ import main
+
+            with pytest.raises(SystemExit) as exc_info:
+                main()
+
+        if refusal:
+            assert refusal in str(exc_info.value.code)
+            mock_server.assert_not_called()
+        else:
+            assert exc_info.value.code == 0
 
     @pytest.mark.parametrize("wildcard", ["0.0.0.0", "::"])
     def test_opt_out_flag_starts_unauthenticated_with_warning(
