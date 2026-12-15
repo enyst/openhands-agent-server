@@ -26,3 +26,7 @@ All four offline REST recipes for Helper settings passed on the pinned Server. `
 The SDK's `S04.goal-asked-branch` returned `GoalAsked` on both the pinned target and the bootstrap baseline in fresh synthetic runs. This matches the already mapped upstream issue. [Target and baseline receipts](goal-branch-comparison.jsonl).
 
 The verifier CLI pre-commit checks passed. Its broader test suite reported 98 passes and three failures. A fixture tried to create a directory in the read-only operator home, and two helper lifecycle assertions failed. Those results do not establish a product regression.
+
+`S06.summary-only-reset` passes in-process with the pinned product sources and the revised verifier. The protected prefix plus summary exceeds the threshold. The run recovers and finishes after two agent calls and two summaries, without repeated summary-only condensation. [SDK transcript](summary-only-transcript.txt).
+
+The checkout-only rerun reproduced both helper lifecycle failures on the pinned main. The scripted persistence test passed after giving the fixture a writable persistence directory. Later Server launches timed out before readiness and the broad pass could not be completed.
