@@ -18,3 +18,11 @@ The source-paired Canvas stack passed boot and compatibility smoke with Agent Se
 Server #33 explains both subscription map changes. The suggestions remain checked against the SDK catalog. The new assertions also check exact capability flags, input validation and persistence. The F36 index omitted an existing coverage row. Its count is corrected.
 
 The bootstrap delta touched 36 Server and 17 SDK families before expanding shared consumers. The contract diff found eleven new routes, with no removed or newly deprecated routes. Static Server route ownership and SDK map checks passed. The cases above are verified. Broader runtime evidence is incomplete, including cases whose setup requires a live model, an external account, or a service fixture. Both maintenance baselines stay held. No product-fix dependency.
+
+## Additional checks and triage
+
+All four offline REST recipes for Helper settings passed on the pinned Server. `F43.settings`, `F43.limit`, `F43.test-without-profile`, and `F43.no-reply` are recorded in the [Server ledger](server-replay.jsonl).
+
+The SDK's `S04.goal-asked-branch` returned `GoalAsked` on both the pinned target and the bootstrap baseline in fresh synthetic runs. This matches the already mapped upstream issue. [Target and baseline receipts](goal-branch-comparison.jsonl).
+
+The verifier CLI pre-commit checks passed. Its broader test suite reported 98 passes and three failures. A fixture tried to create a directory in the read-only operator home, and two helper lifecycle assertions failed. Those results do not establish a product regression.
