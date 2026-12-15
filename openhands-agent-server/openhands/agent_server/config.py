@@ -23,7 +23,7 @@ from openhands.agent_server.env_parser import (
     get_env_parser,
     merge,
 )
-from openhands.agent_server.jwt_auth import AuthPublicKey
+from openhands.agent_server.jwt_auth import API_READ_SCOPE, API_SCOPE, AuthPublicKey
 from openhands.agent_server.telemetry_types import DeploymentKind
 from openhands.sdk.marketplace.registration import MarketplaceRegistration
 from openhands.sdk.utils.cipher import Cipher
@@ -667,6 +667,35 @@ def export_session_api_key(config: Config) -> None:
     """
     if config.session_api_keys:
         os.environ[V1_SESSION_API_KEY_ENV] = config.session_api_keys[0]
+
+
+def member_mode_refusal(config: Config) -> str | None:
+    """Why ``config`` must not serve, or None.
+
+    Applies only while it trusts ``api``/``api:read`` tokens (member sign-in):
+    member sign-in has no shared session key, and without one ``secret_key``
+    has no fallback, so it must be set. Standalone key mode and keys trusted
+    only for ``init`` are unaffected. Checked wherever a config starts serving:
+    the CLI, :func:`create_app` and ``POST /api/init``.
+    """
+    if config.deferred_init:
+        return None  # keys arrive with POST /api/init, checked there
+    member_scopes = {API_SCOPE, API_READ_SCOPE}
+    if not any(member_scopes & set(key.scopes) for key in config.auth_public_keys):
+        return None
+    if config.session_api_keys:
+        return (
+            "Refusing to start with a session key while member tokens are "
+            "trusted: member sign-in has no shared key (people sign in, agents "
+            "use keys). Remove SESSION_API_KEY and OH_SESSION_API_KEYS_*."
+        )
+    if config.secret_key is None:
+        return (
+            "Refusing to start without OH_SECRET_KEY while member tokens are "
+            "trusted: saved secrets would not be encrypted. Set OH_SECRET_KEY "
+            "(to the old session key's value, if one encrypted them before)."
+        )
+    return None
 
 
 def load_config(config_path: Path | None = None) -> Config:

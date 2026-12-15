@@ -65,6 +65,14 @@ def _auth_opted_out() -> bool:
     return bool(config and config.auth_disabled)
 
 
+def _member_tokens_refusal() -> str | None:
+    """Why the server must not start (see ``member_mode_refusal``), or None."""
+    from openhands.agent_server.config import member_mode_refusal
+
+    config = _load_server_config()
+    return member_mode_refusal(config) if config else None
+
+
 def _is_loopback_host(host: str) -> bool:
     if host == "localhost":
         return True
@@ -335,6 +343,10 @@ def main() -> None:
                 "loopback address with --host, or set OH_AUTH_DISABLED=true to "
                 "run unauthenticated deliberately."
             )
+
+    refusal = _member_tokens_refusal()
+    if refusal:
+        sys.exit(refusal)
 
     os.environ[_INTERNAL_SERVER_URL_ENV] = _get_internal_server_url(host, args.port)
 

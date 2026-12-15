@@ -45,6 +45,7 @@ from openhands.agent_server.config import (
     Config,
     export_session_api_key,
     load_config,
+    member_mode_refusal,
 )
 from openhands.agent_server.conversation_lease import _is_pid_alive
 from openhands.agent_server.conversation_router import (
@@ -1059,7 +1060,11 @@ def create_app(config: Config | None = None) -> FastAPI:
         Configured FastAPI application.
     """
     if config is None:
+        # The deployment's own config (CLI or `uvicorn ...api:api`) must be a
+        # servable one; a caller that builds a Config checks it itself.
         config = load_config()
+        if refusal := member_mode_refusal(config):
+            raise RuntimeError(refusal)
     app = _create_fastapi_instance(config)
     install_server_context(app, build_server_context(config))
     app.state.canvas_extension_backend_manager = CanvasExtensionBackendManager(

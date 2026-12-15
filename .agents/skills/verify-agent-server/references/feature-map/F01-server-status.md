@@ -93,6 +93,8 @@ Preconditions:
     --check capabilities contains tool_catalog_v1 \
     --check capabilities contains agent_launch_pipeline_v1 \
     --check capabilities contains profile_public_skills_v1 \
+    --check capabilities contains projects_archive_v1 \
+    --check capabilities contains subscription_custom_model_ids_v1 \
     --check usable_tools contains terminal \
     --check conversation_runtime eq local \
     --check sdk_version exists --save F01.server-info/info
