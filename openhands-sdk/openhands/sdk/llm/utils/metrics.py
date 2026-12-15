@@ -74,6 +74,8 @@ class TokenUsage(BaseModel):
 
 
 USD = "USD"
+# ISO 4217's code for "no currency": an amount whose unit nobody recorded.
+UNKNOWN_CURRENCY = "XXX"
 
 
 def _add_amounts(
@@ -117,8 +119,8 @@ class MetricsSnapshot(BaseModel):
     @classmethod
     def _saved_before_currencies(cls, data: object) -> object:
         # A ledger saved before costs had a currency: the SDK priced every
-        # cost in US dollars, and the ACP agents that report a cost
-        # (claude-agent-acp, codex-acp) report dollars too.
+        # cost in US dollars. (An ACP agent's ledger reported its own unit,
+        # which was not kept: ConversationStats marks that one unknown.)
         if (
             isinstance(data, dict)
             and "cost_by_currency" not in data

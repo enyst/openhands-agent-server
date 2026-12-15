@@ -762,3 +762,36 @@ def test_metrics_saved_before_currency_read_as_dollars():
     restored = Metrics.model_validate({"model_name": "m", "accumulated_cost": 1.0})
 
     assert restored.cost_by_currency == {"USD": 1.0}
+
+
+def test_acp_costs_saved_before_currency_have_no_known_unit():
+    """An ACP agent reported its own unit, which was not kept: its old costs
+    are of unknown unit, while the SDK's own ledgers were dollars."""
+    from openhands.sdk.conversation.conversation_stats import ConversationStats
+
+    stats = ConversationStats.model_validate(
+        {
+            "usage_to_metrics": {
+                "acp-managed": {"model_name": "claude", "accumulated_cost": 2.0},
+                "condenser": {"model_name": "m", "accumulated_cost": 1.0},
+            }
+        }
+    )
+
+    assert stats.usage_to_metrics["acp-managed"].cost_by_currency == {"XXX": 2.0}
+    assert stats.usage_to_metrics["condenser"].cost_by_currency == {"USD": 1.0}
+    assert stats.get_combined_metrics().currency is None
+
+
+def test_new_acp_costs_keep_their_unit_after_a_reload():
+    from openhands.sdk.conversation.conversation_stats import ConversationStats
+
+    acp = Metrics(model_name="claude")
+    acp.add_cost(2.0, currency="EUR")
+    stats = ConversationStats(usage_to_metrics={"acp-managed": acp})
+
+    restored = ConversationStats.model_validate_json(
+        stats.model_dump_json(exclude_none=True)
+    )
+
+    assert restored.usage_to_metrics["acp-managed"].cost_by_currency == {"EUR": 2.0}
