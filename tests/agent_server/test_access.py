@@ -14,13 +14,17 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from openhands.agent_server import access
-from openhands.agent_server.access import route_role
+from openhands.agent_server.access import endpoint_role
 from openhands.agent_server.api import create_app
 from openhands.agent_server.auth import Role, authenticate
 from openhands.agent_server.bash_service import BashEventService
 from openhands.agent_server.config import Config
 from openhands.agent_server.conversation_service import ConversationService
-from openhands.agent_server.dependencies import get_server_bash_event_service
+from openhands.agent_server.dependencies import (
+    check_api_credential,
+    check_workspace_session,
+    get_server_bash_event_service,
+)
 from openhands.agent_server.event_service import EventService
 from openhands.sdk.errors import Conflict
 from tests.agent_server.conftest import Issuer, bearer
@@ -36,6 +40,7 @@ def member_config(issuer: Issuer, **overrides) -> Config:
 
 
 READER_ROUTES = Path(__file__).with_name("reader_routes.txt")
+UNCHECKED_ROUTES = Path(__file__).with_name("unchecked_routes.txt")
 CID = "6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f"
 
 
@@ -59,25 +64,73 @@ def writer(es384: Issuer) -> dict[str, str]:
     return bearer(es384.token(scope="api", sub="member:6080905", name="Engel"))
 
 
-def _reader_routes() -> list[str]:
-    app = create_app(Config(session_api_keys=["k"]))
-    return sorted(
-        f"{method} {route.path}"
+_ROLE_CHECKS = {check_api_credential, check_workspace_session}
+
+
+def _calls(dependant) -> set:
+    """Every dependency ``dependant`` runs, however deeply nested."""
+    return {call for sub in dependant.dependencies for call in {sub.call, *_calls(sub)}}
+
+
+def _routes(**overrides) -> list[tuple[str, APIRoute]]:
+    """``(method, route)`` for every HTTP route of a server."""
+    app = create_app(Config(session_api_keys=["k"], **overrides))
+    routes = [
+        (method, route)
         for route in app.routes
         if isinstance(route, APIRoute)
-        for method in route.methods
-        if route_role(method, route.path) is Role.READ
-    )
+        for method in sorted(route.methods)
+    ]
+    # FastAPI 0.137+ keeps included routers nested, so app.routes no longer
+    # lists their routes and these checks would pass on nothing.
+    assert ("GET", "/api/settings/secrets/{name}") in {
+        (method, route.path) for method, route in routes
+    }
+    return routes
+
+
+def _role_checked(route: APIRoute) -> bool:
+    return bool(_ROLE_CHECKS & _calls(route.dependant))
+
+
+def _lines(path: Path) -> list[str]:
+    return [line for line in path.read_text().split("\n") if line]
 
 
 def test_reader_routes_match_the_reviewed_list():
     """A new route a reader can call must be listed on purpose.
 
-    If it only reads, add it to ``reader_routes.txt``. If it writes in any
-    way, even as a GET, list it in ``access.WRITE_ROUTES`` instead.
+    An endpoint needs write access unless it is marked ``@reads``. If you mark
+    one, add its routes to ``reader_routes.txt``.
     """
-    expected = READER_ROUTES.read_text().split("\n")
-    assert _reader_routes() == [line for line in expected if line]
+    assert sorted(
+        f"{method} {route.path}"
+        for method, route in _routes()
+        if _role_checked(route) and endpoint_role(route.endpoint) is Role.READ
+    ) == _lines(READER_ROUTES)
+
+
+def test_routes_outside_the_role_check_match_the_reviewed_list():
+    """A route that skips the role check is public or has its own auth, so
+    ``@reads`` means nothing there. A new one must be listed on purpose."""
+    assert sorted(
+        f"{method} {route.path}"
+        for method, route in _routes()
+        if not _role_checked(route)
+    ) == _lines(UNCHECKED_ROUTES)
+
+
+def test_docker_runtime_endpoints_do_not_read():
+    """Docker runtimes are not used with member sign-in, so no endpoint
+    into one is marked ``@reads``."""
+    docker = _routes(secret_key="x" * 32, conversation_runtime="docker")
+
+    assert [
+        f"{method} {route.path}"
+        for method, route in docker
+        if route.endpoint.__module__.startswith("openhands.agent_server.docker_runtime")
+        and endpoint_role(route.endpoint) is Role.READ
+    ] == []
 
 
 def test_read_token_is_refused_where_the_caller_does_not_check_roles(es384):
@@ -415,27 +468,19 @@ def _concrete(path: str) -> str:
     return re.sub(r"\{[^}]+\}", "x", path)
 
 
-@pytest.mark.parametrize(
-    ("method", "path"),
-    sorted(
-        (method, path)
-        for method, path in access.WRITE_ROUTES
-        # Docker runtimes and app backends are refused before the role check.
-        if path.startswith("/api/") and not path.startswith(access._RUNTIME)
-    ),
-)
-def test_listed_write_routes_refuse_a_reader(make_client, reader, method, path):
-    """Each listed exception matches the route that really serves it. FastAPI
-    0.137+ hands the check routes without their ``/api`` prefix, so this fails
-    there (hence the pin below 0.137)."""
-    response = make_client().request(method, _concrete(path), headers=reader)
+def test_a_live_request_sees_the_declared_role(make_client, reader):
+    """The role check sees the endpoint FastAPI really serves: a reader is
+    refused on every unmarked endpoint and admitted to every marked one."""
+    client = make_client()
+    mismatched = []
+    for method, route in _routes():
+        if not _role_checked(route) or method == "HEAD":
+            continue
+        response = client.request(method, _concrete(route.path), headers=reader)
+        refused = response.status_code == 403 and "This needs write access" in (
+            response.text
+        )
+        if refused is not (endpoint_role(route.endpoint) is Role.WRITE):
+            mismatched.append(f"{method} {route.path}: {response.status_code}")
 
-    assert response.status_code == 403, response.text
-    assert response.json()["detail"] == "This needs write access"
-
-
-@pytest.mark.parametrize(("method", "path"), sorted(access.READ_ROUTES))
-def test_listed_read_routes_admit_a_reader(make_client, reader, method, path):
-    response = make_client().request(method, _concrete(path), headers=reader)
-
-    assert "This needs write access" not in response.text
+    assert mismatched == []

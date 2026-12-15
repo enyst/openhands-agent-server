@@ -18,6 +18,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Path, status
 from pydantic import BaseModel, ConfigDict, Field, PlainValidator, ValidationError
 
+from openhands.agent_server.access import reads
 from openhands.agent_server.auth import Principal, Role
 from openhands.agent_server.config import Config
 from openhands.agent_server.dependencies import (
@@ -342,6 +343,7 @@ def _summary_id_for_name(store: AgentProfileStore, name: str) -> str | None:
     response_model=AgentProfileListResponse,
     responses={409: {"description": "settings.json exists but cannot be read"}},
 )
+@reads
 def list_agent_profiles(
     stores: ServerStores = Depends(get_stores),
     cipher: Cipher | None = Depends(get_cipher),
@@ -370,6 +372,7 @@ def list_agent_profiles(
 
 
 @agent_profiles_router.get("/{name}", response_model=AgentProfileDetailResponse)
+@reads
 def get_agent_profile(
     name: ProfileName,
     store: AgentProfileStore = Depends(get_agent_profile_store),

@@ -25,6 +25,7 @@ import openhands.tools.conversation_mentions  # noqa: E402, F401
 import openhands.tools.message_edit  # noqa: E402, F401
 import openhands.tools.project  # noqa: E402, F401
 import openhands.tools.reaction  # noqa: E402, F401
+from openhands.agent_server.access import reads
 from openhands.agent_server.config import Config
 from openhands.agent_server.dependencies import get_config
 from openhands.agent_server.launch import (
@@ -54,6 +55,7 @@ register_planning_tools()
 
 # Tool listing
 @tool_router.get("/")
+@reads
 async def list_available_tools() -> list[str]:
     """List all available tools."""
     tools = list_registered_tools()
@@ -65,6 +67,7 @@ class ToolCatalogResponse(BaseModel):
 
 
 @tool_router.get("/catalog")
+@reads
 async def get_tool_catalog(
     config: Config = Depends(get_config),
 ) -> ToolCatalogResponse:

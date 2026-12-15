@@ -8,6 +8,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path as PathParam, Query
 
+from openhands.agent_server.access import reads
 from openhands.agent_server.auth import Principal, Role
 from openhands.agent_server.dependencies import check_api_credential, get_secrets_store
 from openhands.agent_server.errors import error_for_status, error_responses
@@ -152,6 +153,7 @@ async def _get_commit_file_diff(path: str, commit: str) -> GitDiff:
         return GitDiff(modified=None, original=None)
 
 
+# Not @reads: acts with the stored Git provider token.
 @git_router.get("/repositories/search", response_model=GitProviderRepositoryPage)
 async def git_repositories_search(
     provider: Annotated[GitProvider, Query(description="Git provider to search")],
@@ -189,6 +191,7 @@ _DOT_SEGMENTS = frozenset({".", ".."})
 MISSING_PROVIDER_TOKEN_CODE = "missing_provider_token"
 
 
+# Not @reads: acts with the stored Git provider token.
 @git_router.get(
     "/repositories/{owner}/{repo}/pull-requests/{number}",
     response_model=GitPullRequestStatus,
@@ -227,6 +230,7 @@ async def git_pull_request_status(
 
 @git_router.get("/changes")
 @runtime_git_router.get("/changes")
+@reads
 async def git_changes_query(
     path: str = Query(..., description="The git repository path"),
     ref: str | None = Query(None, description=_REF_QUERY_DESCRIPTION),
@@ -247,6 +251,7 @@ async def git_changes_query(
 
 @git_router.get("/diff")
 @runtime_git_router.get("/diff")
+@reads
 async def git_diff_query(
     path: str = Query(..., description="The file path to get diff for"),
     ref: str | None = Query(None, description=_REF_QUERY_DESCRIPTION),
@@ -279,6 +284,7 @@ async def git_diff_query(
 
 @git_router.get("/commits")
 @runtime_git_router.get("/commits")
+@reads
 async def git_commits_query(
     path: str = Query(..., description="The git repository path"),
     limit: int = Query(50, ge=1, le=200, description="Maximum commits to return"),
@@ -297,6 +303,7 @@ async def git_commits_query(
 
 @git_router.get("/commits/{sha}/changes")
 @runtime_git_router.get("/commits/{sha}/changes")
+@reads
 async def git_commit_changes_query(
     sha: str = PathParam(..., pattern=_SHA_PATTERN, description="Commit SHA"),
     path: str = Query(..., description="The git repository path"),

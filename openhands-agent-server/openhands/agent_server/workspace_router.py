@@ -20,6 +20,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
 
+from openhands.agent_server.access import reads
 from openhands.agent_server.conversation_service import ConversationService
 from openhands.agent_server.dependencies import get_conversation_service
 from openhands.agent_server.errors import error_responses
@@ -117,6 +118,7 @@ def _serve_path(
         }
     ),
 )
+@reads
 async def serve_workspace_root(
     conversation_id: UUID,
     conversation_service: ConversationService = Depends(get_conversation_service),
@@ -137,6 +139,7 @@ async def serve_workspace_root(
         }
     ),
 )
+@reads
 async def serve_workspace_file(
     conversation_id: UUID,
     file_path: str,
