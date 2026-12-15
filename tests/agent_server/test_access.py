@@ -171,6 +171,21 @@ def test_reader_reads(make_client, reader):
     assert client.get("/api/tools/", headers=reader).status_code == 200
 
 
+@pytest.mark.projects_on
+def test_reader_can_read_the_usage_of_a_project(make_client, reader, writer):
+    with make_client() as client:
+        project = client.post(
+            "/api/projects", headers=writer, json={"name": "Usage fixture"}
+        )
+        assert project.status_code == 201
+        project_id = project.json()["id"]
+
+        response = client.get(f"/api/projects/{project_id}/usage", headers=reader)
+
+        assert response.status_code == 200
+        assert response.json()["project_id"] == project_id
+
+
 def test_reader_may_post_a_query(make_client, reader):
     response = make_client().post(
         f"/api/conversations/{CID}/events/batch", headers=reader, json=[]
