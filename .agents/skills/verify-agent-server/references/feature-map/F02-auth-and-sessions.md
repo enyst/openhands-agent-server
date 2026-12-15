@@ -554,9 +554,8 @@ Preconditions:
   control-agent-server api GET "/api/conversations/$RCID/git/diff?path=$ROLES/fixtures/served/qa-f02/qa-f02.html" --run "$ROLES" --auth jwt-read --expect 200 --save F02.role-read-routes/diff-inside-root
   control-agent-server api GET "/api/git/diff?path=/etc/hostname" --run "$ROLES" --auth jwt-read --expect 403 --check detail eq "This file is outside the workspace folder, so it can't be read here" --save F02.role-read-routes/diff-outside-root
   control-agent-server api GET "/api/git/diff?path=/etc/hostname" --run "$ROLES" --auth jwt --expect 200
-  for route in git/changes git/commits; do
-    control-agent-server api GET "/api/$route?path=/etc" --run "$ROLES" --auth jwt-read --expect 403 --check detail eq "This file is outside the workspace folder, so it can't be read here" --save "F02.role-read-routes/$(echo "$route" | tr / -)-outside-root"
-  done
+  control-agent-server api GET "/api/git/changes?path=/etc" --run "$ROLES" --auth jwt-read --expect 403 --check detail eq "This file is outside the workspace folder, so it can't be read here" --save F02.role-read-routes/git-changes-outside-root
+  control-agent-server api GET "/api/git/commits?path=/etc" --run "$ROLES" --auth jwt-read --expect 403 --check detail eq "This file is outside the workspace folder, so it can't be read here" --save F02.role-read-routes/git-commits-outside-root
   control-agent-server api GET "/api/git/changes?path=$ROLES/fixtures/served/qa-f02" --run "$ROLES" --auth jwt-read --expect 200 --save F02.role-read-routes/changes-inside-root
   control-agent-server api GET "/api/file/search_subdirs?path=/" --run "$ROLES" --auth jwt-read --expect 403 --save F02.role-read-routes/subdirs-outside-root
   control-agent-server api GET "/api/file/search_subdirs?path=/" --run "$ROLES" --auth jwt --expect 200
