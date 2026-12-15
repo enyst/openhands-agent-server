@@ -795,3 +795,12 @@ def test_new_acp_costs_keep_their_unit_after_a_reload():
     )
 
     assert restored.usage_to_metrics["acp-managed"].cost_by_currency == {"EUR": 2.0}
+
+
+def test_a_cost_missing_from_the_split_has_no_known_unit():
+    restored = Metrics.model_validate(
+        {"model_name": "m", "accumulated_cost": 2.0, "cost_by_currency": {}}
+    )
+
+    assert restored.cost_by_currency == {"XXX": 2.0}
+    assert restored.currency == "XXX"
