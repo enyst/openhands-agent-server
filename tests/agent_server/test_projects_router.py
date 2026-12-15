@@ -2794,3 +2794,34 @@ async def test_tokens_with_no_price_are_flagged_before_grouping(
     rows = {r["conversation_id"]: r["usage"] for r in body["conversations"]}
     assert rows[coordinator.hex]["priced"] is True
     assert rows[worker.hex]["priced"] is False
+
+
+@pytest.mark.asyncio
+async def test_currencies_survive_a_server_restart(client, service, stores, tmp_path):
+    """Euros and credits, saved, then read by a new server from disk alone:
+    still {EUR: 2, XCR: 3}, never 5 dollars."""
+    from openhands.agent_server.project_usage import project_usage
+
+    coordinator = await _start(service, tmp_path)
+    project = await _project_led_by(client, stores, service, coordinator)
+    mixed = Metrics(model_name="claude-code")
+    mixed.add_cost(2.0, currency="EUR")
+    mixed.add_cost(3.0, currency="XCR")
+    await _spend(service, coordinator, agent=mixed)
+    saved = json.loads(
+        (service.conversations_dir / coordinator.hex / "base_state.json").read_text()
+    )
+    assert saved["stats"]["usage_to_metrics"]["agent"]["cost_by_currency"] == {
+        "EUR": 2.0,
+        "XCR": 3.0,
+    }
+
+    async with ConversationService(
+        conversations_dir=service.conversations_dir, stores=stores
+    ) as restarted:
+        usage = await project_usage(restarted, UUID(project["id"]), coordinator)
+
+    for spend in (usage.total, usage.conversations[0].usage, usage.models[0]):
+        assert spend is not None
+        assert (spend.cost, spend.currency) == (None, None)
+        assert spend.cost_by_currency == {"EUR": 2.0, "XCR": 3.0}
