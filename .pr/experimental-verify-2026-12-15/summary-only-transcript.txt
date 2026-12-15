@@ -1,0 +1,44 @@
+$ export SDK_VERIFY_RUN=$(control-sdk new --field run)
+control-sdk program S06/condense --arg summary-only \
+  --check run_error missing --check status eq finished --check agent_calls eq 2 \
+  --check summary_calls eq 2 --check condensations eq 2
+{
+  "ok": true,
+  "mode": "summary-only",
+  "run_error": null,
+  "status": "finished",
+  "agent_calls": 2,
+  "summary_calls": 2,
+  "condensations": 2,
+  "_exit": 0,
+  "_seconds": 156.2,
+  "checks": [
+    {
+      "check": "run_error missing",
+      "ok": true,
+      "actual": "null"
+    },
+    {
+      "check": "status eq finished",
+      "ok": true,
+      "actual": "finished"
+    },
+    {
+      "check": "agent_calls eq 2",
+      "ok": true,
+      "actual": "2"
+    },
+    {
+      "check": "summary_calls eq 2",
+      "ok": true,
+      "actual": "2"
+    },
+    {
+      "check": "condensations eq 2",
+      "ok": true,
+      "actual": "2"
+    }
+  ]
+}
+
+[exit 0 after 162s]
