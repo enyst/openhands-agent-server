@@ -307,10 +307,15 @@ def dormant_app(tmp_path, monkeypatch):
     return build
 
 
+# Trusting ``api`` tokens is member sign-in, which needs a secret key:
+# the orchestrator delivers it with /api/init.
+INIT_BODY = {"secret_key": "cipher-key"}
+
+
 def test_dormant_server_is_initialized_by_init_scoped_jwt(dormant_app, es384):
     with dormant_app(es384) as client:
         response = client.post(
-            "/api/init", json={}, headers=bearer(es384.token(scope="init"))
+            "/api/init", json=INIT_BODY, headers=bearer(es384.token(scope="init"))
         )
 
         assert response.status_code == 200
@@ -325,12 +330,95 @@ def test_dormant_server_accepts_api_jwt_only_after_init(dormant_app, es384):
             client.get("/api/conversations/search", headers=api_token).status_code
             == 503
         )
-        client.post("/api/init", json={}, headers=bearer(es384.token(scope="init")))
+        client.post(
+            "/api/init", json=INIT_BODY, headers=bearer(es384.token(scope="init"))
+        )
 
         assert (
             client.get("/api/conversations/search", headers=api_token).status_code
             == 200
         )
+
+
+@pytest.mark.parametrize(
+    ("body", "refusal"),
+    [
+        ({}, "without OH_SECRET_KEY"),
+        ({"session_api_keys": ["shared"], **INIT_BODY}, "with a session key"),
+    ],
+)
+def test_init_refuses_a_member_config_it_could_not_serve(
+    dormant_app, es384, body, refusal
+):
+    with dormant_app(es384) as client:
+        response = client.post(
+            "/api/init", json=body, headers=bearer(es384.token(scope="init"))
+        )
+
+        assert response.status_code == 422
+        assert refusal in response.text
+        assert client.get("/api/init").json()["state"] == "dormant"
+
+
+def test_init_only_trust_keeps_its_session_key(tmp_path, monkeypatch, es384):
+    # A warm pool that trusts tokens only for ``init`` is not member sign-in.
+    monkeypatch.setenv("OH_PERSISTENCE_DIR", str(tmp_path / "persistence"))
+    config = Config(
+        deferred_init=True,
+        auth_public_keys=[es384.public_key_config(scopes=["init"])],
+        conversations_path=tmp_path / "conversations",
+        bash_events_dir=tmp_path / "bash",
+        enable_vscode=False,
+        preload_tools=False,
+    )
+    with TestClient(create_app(config)) as client:
+        response = client.post(
+            "/api/init",
+            json={"session_api_keys": ["pool-key"]},
+            headers=bearer(es384.token(scope="init")),
+        )
+
+        assert response.status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("scopes", "env", "refusal"),
+    [
+        (["api"], {"SESSION_API_KEY": "shared"}, "with a session key"),
+        (["api:read"], {}, "without OH_SECRET_KEY"),
+        (["api"], {"OH_SECRET_KEY": "cipher-key"}, None),
+        (["init"], {"SESSION_API_KEY": "shared"}, None),
+    ],
+)
+def test_app_built_from_the_deployment_config_refuses_member_mode_misconfig(
+    tmp_path, monkeypatch, es384, scopes, env, refusal
+):
+    # `uvicorn openhands.agent_server.api:api` builds the app with no Config:
+    # create_app loads the deployment's own and checks it like the CLI does.
+    for name in ("SESSION_API_KEY", "OH_SESSION_API_KEYS_0", "OH_SECRET_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("OH_PERSISTENCE_DIR", str(tmp_path / "persistence"))
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps(
+            {
+                "auth_public_keys": [
+                    es384.public_key_config(scopes=scopes).model_dump()
+                ],
+                "enable_vscode": False,
+                "preload_tools": False,
+            }
+        )
+    )
+    monkeypatch.setenv("OPENHANDS_AGENT_SERVER_CONFIG_PATH", str(path))
+
+    if refusal:
+        with pytest.raises(RuntimeError, match=refusal):
+            create_app()
+    else:
+        create_app()
 
 
 def test_init_rejects_api_scoped_jwt(dormant_app, es384):

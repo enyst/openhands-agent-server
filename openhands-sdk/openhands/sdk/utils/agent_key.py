@@ -5,6 +5,11 @@ from ``Authorization: Bearer``, also on a socket upgrade. It never reads a
 socket frame, so clients send an agent key on the upgrade and in no frame. Any
 other key is the server's own session key and keeps ``X-Session-API-Key`` and
 first-frame socket auth.
+
+This is the Python SDK's transport only (RemoteConversation, its socket client
+and RemoteWorkspace). The TypeScript client has no such rule documented yet:
+a TypeScript caller must send an agent key as ``Authorization: Bearer`` on
+requests and socket upgrades itself, and never in a frame.
 """
 
 from typing import Final

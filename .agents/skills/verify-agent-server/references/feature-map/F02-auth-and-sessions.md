@@ -484,8 +484,12 @@ Preconditions:
   (`Refusing to start with a session key while member tokens are trusted …`,
   and `Refusing to start without OH_SECRET_KEY while member tokens are
   trusted …`, which `launch --jwt-issuer --no-secret-key` shows in
-  `private/server.log`) are covered by
-  `tests/agent_server/test_preload_modules.py`.
+  `private/server.log`) hold at every entry point: the CLI
+  (`tests/agent_server/test_preload_modules.py`), an app built from the
+  deployment's config as `uvicorn openhands.agent_server.api:api` does
+  (`RuntimeError`), and `POST /api/init` on a dormant server (`422`, stays
+  dormant), both in `tests/agent_server/test_jwt_auth.py`. Trust for `init`
+  only keeps its session key.
 
   Needs: `tmux`
   ```sh
