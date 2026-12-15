@@ -804,3 +804,11 @@ def test_a_cost_missing_from_the_split_has_no_known_unit():
 
     assert restored.cost_by_currency == {"XXX": 2.0}
     assert restored.currency == "XXX"
+
+
+def test_a_tiny_cost_with_an_empty_split_is_kept_as_unknown():
+    restored = Metrics.model_validate(
+        {"model_name": "m", "accumulated_cost": 5e-10, "cost_by_currency": {}}
+    )
+
+    assert restored.cost_by_currency == {"XXX": 5e-10}
