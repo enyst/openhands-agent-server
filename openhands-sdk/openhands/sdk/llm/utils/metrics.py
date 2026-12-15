@@ -129,6 +129,18 @@ class MetricsSnapshot(BaseModel):
             return {**data, "cost_by_currency": {USD: data["accumulated_cost"]}}
         return data
 
+    @model_validator(mode="after")
+    def _cost_of_no_recorded_unit(self) -> "MetricsSnapshot":
+        # An amount the split does not account for (e.g. a saved ledger whose
+        # split was emptied) has no known unit: never a measured zero, and
+        # never dollars.
+        missing = self.accumulated_cost - sum(self.cost_by_currency.values())
+        if missing > 1e-9:
+            self.cost_by_currency[UNKNOWN_CURRENCY] = (
+                self.cost_by_currency.get(UNKNOWN_CURRENCY, 0.0) + missing
+            )
+        return self
+
     @property
     def currency(self) -> str | None:
         """The one currency of ``accumulated_cost``; ``None`` when it mixes
