@@ -757,16 +757,12 @@ def test_diff_keeps_the_currencies_of_what_was_added():
 
 
 def test_metrics_saved_before_currency_read_as_dollars():
-    """Before currencies the SDK priced every cost in dollars, and the ACP
-    agents that report a cost report dollars too."""
     restored = Metrics.model_validate({"model_name": "m", "accumulated_cost": 1.0})
 
     assert restored.cost_by_currency == {"USD": 1.0}
 
 
-def test_acp_costs_saved_before_currency_have_no_known_unit():
-    """An ACP agent reported its own unit, which was not kept: its old costs
-    are of unknown unit, while the SDK's own ledgers were dollars."""
+def test_conversation_ledgers_saved_before_currency_read_as_dollars():
     from openhands.sdk.conversation.conversation_stats import ConversationStats
 
     stats = ConversationStats.model_validate(
@@ -778,9 +774,9 @@ def test_acp_costs_saved_before_currency_have_no_known_unit():
         }
     )
 
-    assert stats.usage_to_metrics["acp-managed"].cost_by_currency == {"XXX": 2.0}
+    assert stats.usage_to_metrics["acp-managed"].cost_by_currency == {"USD": 2.0}
     assert stats.usage_to_metrics["condenser"].cost_by_currency == {"USD": 1.0}
-    assert stats.get_combined_metrics().currency is None
+    assert stats.get_combined_metrics().cost_by_currency == {"USD": 3.0}
 
 
 def test_new_acp_costs_keep_their_unit_after_a_reload():
@@ -797,18 +793,10 @@ def test_new_acp_costs_keep_their_unit_after_a_reload():
     assert restored.usage_to_metrics["acp-managed"].cost_by_currency == {"EUR": 2.0}
 
 
-def test_a_cost_missing_from_the_split_has_no_known_unit():
-    restored = Metrics.model_validate(
-        {"model_name": "m", "accumulated_cost": 2.0, "cost_by_currency": {}}
-    )
-
-    assert restored.cost_by_currency == {"XXX": 2.0}
-    assert restored.currency == "XXX"
-
-
-def test_a_tiny_cost_with_an_empty_split_is_kept_as_unknown():
-    restored = Metrics.model_validate(
-        {"model_name": "m", "accumulated_cost": 5e-10, "cost_by_currency": {}}
-    )
-
-    assert restored.cost_by_currency == {"XXX": 5e-10}
+def test_tiny_known_cost_keeps_its_currency_when_merged():
+    worker = Metrics()
+    worker.add_cost(5e-13, currency="EUR")
+    combined = Metrics()
+    combined.merge(worker)
+    assert combined.get_snapshot().cost_by_currency == {"EUR": 5e-13}
+    assert worker.diff(Metrics()).cost_by_currency == {"EUR": 5e-13}

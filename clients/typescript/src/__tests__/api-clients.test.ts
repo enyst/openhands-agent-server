@@ -2826,7 +2826,6 @@ describe('Auxiliary API clients', () => {
       cost: 0.5,
       currency: 'USD',
       cost_by_currency: { USD: 0.5 },
-      unknown_unit_costs: [],
       priced: true,
       accumulated_token_usage: null,
     };

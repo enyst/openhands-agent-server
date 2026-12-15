@@ -74,8 +74,6 @@ class TokenUsage(BaseModel):
 
 
 USD = "USD"
-# ISO 4217's code for "no currency": an amount whose unit nobody recorded.
-UNKNOWN_CURRENCY = "XXX"
 
 
 def _add_amounts(
@@ -83,7 +81,7 @@ def _add_amounts(
 ) -> None:
     for currency, amount in amounts.items():
         total = into.get(currency, 0.0) + sign * amount
-        if total > 1e-12:
+        if total > 0:
             into[currency] = total
         else:
             into.pop(currency, None)
@@ -118,9 +116,8 @@ class MetricsSnapshot(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _saved_before_currencies(cls, data: object) -> object:
-        # A ledger saved before costs had a currency: the SDK priced every
-        # cost in US dollars. (An ACP agent's ledger reported its own unit,
-        # which was not kept: ConversationStats marks that one unknown.)
+        # Before the currency split existed, all persisted costs meant USD.
+        # An explicit empty split belongs to the newer format.
         if (
             isinstance(data, dict)
             and "cost_by_currency" not in data
@@ -128,21 +125,6 @@ class MetricsSnapshot(BaseModel):
         ):
             return {**data, "cost_by_currency": {USD: data["accumulated_cost"]}}
         return data
-
-    @model_validator(mode="after")
-    def _cost_of_no_recorded_unit(self) -> "MetricsSnapshot":
-        # An amount the split does not account for (e.g. a saved ledger whose
-        # split was emptied) has no known unit: never a measured zero, and
-        # never dollars.
-        # A nonempty split may differ from the total by float rounding; an
-        # empty one accounts for none of a positive total, however small.
-        missing = self.accumulated_cost - sum(self.cost_by_currency.values())
-        tolerance = 1e-9 if self.cost_by_currency else 0.0
-        if missing > tolerance:
-            self.cost_by_currency[UNKNOWN_CURRENCY] = (
-                self.cost_by_currency.get(UNKNOWN_CURRENCY, 0.0) + missing
-            )
-        return self
 
     @property
     def currency(self) -> str | None:

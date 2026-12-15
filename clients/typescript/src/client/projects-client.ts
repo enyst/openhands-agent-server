@@ -99,14 +99,12 @@ export interface ProjectConversationsResponse {
 export interface ProjectSpend {
   /** The model, on a per-model entry. */
   model_name: string | null;
-  /** The cost when it is in one known currency (`currency`); `null` when it mixes currencies or has amounts of unknown unit. */
+  /** The cost when it is in one currency (`currency`); `null` when it mixes currencies. */
   cost: number | null;
   /** ISO 4217 code of `cost`; `null` with `cost`. */
   currency: string | null;
-  /** The cost per ISO 4217 currency code, for known units. */
+  /** The cost per ISO 4217 currency code. */
   cost_by_currency: Record<string, number>;
-  /** Amounts saved without their unit, one per ledger; never added up. With any, `cost` is null. */
-  unknown_unit_costs: number[];
   /** `false` when some tokens came with no cost (a model without a known price). */
   priced: boolean;
   accumulated_token_usage: MetricsSnapshot['accumulated_token_usage'];

@@ -114,7 +114,6 @@ from openhands.sdk.agent.acp_tracing import ACPTurnTrace
 from openhands.sdk.agent.base import AgentBase
 from openhands.sdk.agent.stream_context import StreamContext
 from openhands.sdk.context import AgentContext
-from openhands.sdk.conversation.conversation_stats import ACP_SENTINEL_USAGE_ID
 from openhands.sdk.conversation.state import ConversationExecutionStatus
 from openhands.sdk.credential import (
     CredentialBindingError,
@@ -284,11 +283,12 @@ class _PromptDrainResult(NamedTuple):
     error: BaseException | None
 
 
-# ACP_SENTINEL_USAGE_ID: stable identifier stamped onto the sentinel LLM so
-# downstream code (e.g. title_utils, ConversationStats) can detect "this LLM
-# cannot be called" without relying on the model name — which we overwrite
-# with the real model once ``acp_model`` is known, so logs and serialized
-# state show the actual model rather than "acp-managed".
+# Stable identifier stamped onto the sentinel LLM so downstream code
+# (e.g. title_utils) can detect "this LLM cannot be called" without
+# relying on the model name — which we overwrite with the real model
+# once ``acp_model`` is known, so logs and serialized state show the
+# actual model rather than "acp-managed".
+ACP_SENTINEL_USAGE_ID = "acp-managed"
 
 
 def _make_dummy_llm() -> LLM:
