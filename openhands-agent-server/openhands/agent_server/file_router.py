@@ -81,6 +81,10 @@ class FileBrowserEntry(BaseModel):
 
 class HomeResponse(BaseModel):
     home: str
+    # Where the workspace file routes serve from; the picker opens here.
+    workspace_root: str | None = None
+    # Where the server puts conversation worktrees; not offered as a workspace.
+    worktree_root: str | None = None
     favorites: list[FileBrowserEntry] = []
     locations: list[FileBrowserEntry] = []
 
@@ -882,6 +886,7 @@ async def get_home_directory(
         bool,
         Query(description="Include hidden top-level directories in `favorites`"),
     ] = False,
+    context: ServerContext = Depends(get_server_context),
 ) -> HomeResponse:
     """Return the agent-server user's home directory and dynamic sidebar lists.
 
@@ -892,8 +897,16 @@ async def get_home_directory(
     roots — '/' on POSIX or available drive letters on Windows.
     """
     home = Path.home()
+    policy = file_access_policy(context)
+    root: Path | None = policy.root
+    try:
+        policy.check_resolved(policy.root)
+    except Forbidden:
+        root = None  # Nothing in it would be served (e.g. inside server state).
     return HomeResponse(
         home=str(home),
+        workspace_root=str(root) if root and root.is_dir() else None,
+        worktree_root=str(context.config.conversation_worktree_root.resolve()),
         favorites=_list_home_favorites(home, include_hidden=include_hidden),
         locations=_list_root_locations(),
     )
@@ -932,20 +945,18 @@ def search_subdirs(
     previous page (the name of the first item to include on the next page).
 
     A reader lists only folders the workspace file routes would serve (inside
-    the serving root, not protected); otherwise 403.
+    the serving root); otherwise 403. Protected folders are left out for
+    everyone.
     """
 
     target = Path(path)
     if not target.is_absolute():
         raise Invalid("Path must be absolute")
-    # A reader sees neither the folders the file routes protect (server state,
-    # credentials) nor anything outside the serving root.
-    resolved: Path = target
-    hidden_from_reader: tuple[Path, ...] = ()
-    if principal.role is Role.READ:
-        policy = file_access_policy(context)
-        resolved = policy.check(target)
-        hidden_from_reader = policy.protected
+    # Nobody is offered the folders the file routes protect (server state,
+    # credentials) as a workspace; a reader sees nothing outside the root.
+    policy = file_access_policy(context)
+    resolved = policy.check(target) if principal.role is Role.READ else target.resolve()
+    hidden = policy.protected
     if not target.exists():
         raise NotFound("Directory not found")
     if not target.is_dir():
@@ -957,7 +968,7 @@ def search_subdirs(
             for entry in scanner:
                 if not include_hidden and entry.name.startswith("."):
                     continue
-                if any(resolved / entry.name == p for p in hidden_from_reader):
+                if any(resolved / entry.name == p for p in hidden):
                     continue
                 try:
                     if not entry.is_dir(follow_symlinks=False):

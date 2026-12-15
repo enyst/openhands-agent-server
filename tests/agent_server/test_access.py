@@ -2,6 +2,7 @@
 that writes, and every write that passes is logged."""
 
 import json
+import re
 import time
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
@@ -330,7 +331,7 @@ def test_reader_lists_folders_only_inside_the_serving_root(
     assert by_writer.status_code == 200, by_writer.text
 
 
-def test_reader_does_not_see_protected_folders_in_a_listing(
+def test_nobody_sees_protected_folders_in_a_listing(
     make_client, reader, writer, tmp_path
 ):
     root = tmp_path / "root"
@@ -348,11 +349,7 @@ def test_reader_does_not_see_protected_folders_in_a_listing(
     as_writer = client.get(route, params={"path": str(root)}, headers=writer)
 
     assert [e["name"] for e in as_reader.json()["items"]] == ["repo"]
-    assert [e["name"] for e in as_writer.json()["items"]] == [
-        "bash_events",
-        "conversations",
-        "repo",
-    ]
+    assert [e["name"] for e in as_writer.json()["items"]] == ["repo"]
 
 
 def test_reader_listing_agent_profiles_changes_nothing(make_client, reader, writer):
@@ -411,3 +408,34 @@ async def test_reader_lookup_of_a_running_conversation_serves_it(conversations):
     conversations._event_services[cid] = running
 
     assert await conversations.get_event_service(cid, wake=False) is running
+
+
+def _concrete(path: str) -> str:
+    """``path`` with every ``{param}`` filled in."""
+    return re.sub(r"\{[^}]+\}", "x", path)
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    sorted(
+        (method, path)
+        for method, path in access.WRITE_ROUTES
+        # Docker runtimes and app backends are refused before the role check.
+        if path.startswith("/api/") and not path.startswith(access._RUNTIME)
+    ),
+)
+def test_listed_write_routes_refuse_a_reader(make_client, reader, method, path):
+    """Each listed exception matches the route that really serves it. FastAPI
+    0.137+ hands the check routes without their ``/api`` prefix, so this fails
+    there (hence the pin below 0.137)."""
+    response = make_client().request(method, _concrete(path), headers=reader)
+
+    assert response.status_code == 403, response.text
+    assert response.json()["detail"] == "This needs write access"
+
+
+@pytest.mark.parametrize(("method", "path"), sorted(access.READ_ROUTES))
+def test_listed_read_routes_admit_a_reader(make_client, reader, method, path):
+    response = make_client().request(method, _concrete(path), headers=reader)
+
+    assert "This needs write access" not in response.text
