@@ -2,10 +2,12 @@
 saved LLM profile named `oracle` in the conversation's profile store, and
 `Tool(name="ask_oracle")` on the agent.
 
-Usage: oracle.py answer|empty|missing|params
+Usage: oracle.py answer|named|empty|missing|params
 
 - answer: the `oracle` profile points at a local OpenAI-compatible endpoint
   that answers "Use one typed setting."; the agent asks with context.
+- named: a non-default profile points at the same local endpoint and is
+  selected through the tool's `profile_name` parameter.
 - empty: the endpoint answers with an empty string.
 - missing: the profile store has no `oracle` profile.
 - params: `Tool(name="ask_oracle", params={...})`.
@@ -26,14 +28,15 @@ from openhands.tools.ask_oracle import ORACLE_PROFILE_NAME, AskOracleTool
 
 
 mode = sys.argv[1]
+profile_name = "qa-named-oracle" if mode == "named" else ORACLE_PROFILE_NAME
 store_dir = (
     run_paths()["run"] / "profiles" / mode
 )  # one store per mode: the run is shared
 store_dir.mkdir(parents=True, exist_ok=True)
-if mode in ("answer", "empty"):
-    base_url = fake_openai.serve("Use one typed setting." if mode == "answer" else "")
+if mode in ("answer", "named", "empty"):
+    base_url = fake_openai.serve("" if mode == "empty" else "Use one typed setting.")
     LLMProfileStore(store_dir).save(
-        ORACLE_PROFILE_NAME,
+        profile_name,
         LLM(
             model="openai/oracle-model",
             api_key=SecretStr("local"),
@@ -45,6 +48,8 @@ if mode in ("answer", "empty"):
     )
 
 params = {"model": "x"} if mode == "params" else None
+if mode == "named":
+    params = {"profile_name": profile_name}
 question = {
     "question": "Should I add one setting or two?",
     "context": "The tool needs a profile name.",

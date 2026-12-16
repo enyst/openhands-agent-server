@@ -18,7 +18,7 @@ Examples: `examples/01_standalone_sdk/24_planning_agent_workflow.py`, `examples/
 - `S16.plan-edit-restriction`: `planning_file_editor` allows `view` on any path but answers `create`, `str_replace`, `insert` and `undo_edit` on any file other than the plan with an error observation ("Operation ... is not allowed"). Unit: **none (untested)**; no test exercises `FileEditorExecutor(allowed_edits_files=...)`. Example: none. Real-LLM: none.
 - `S16.planning-agent`: `get_planning_agent(llm)` builds an `Agent` with the planning tools, `system_prompt_filename="system_prompt_planning.j2"` (mapped to the planning prompt preset) with `plan_structure` filled in, and an `LLMSummarizingCondenser` (`max_size=100`, `keep_first=6`, `usage_id="planning_condenser"`). Unit: `tests/sdk/context/prompts/test_planning_registry.py` (the prompt section against a snapshot; `get_planning_agent` itself is not unit-tested). Example: `examples/01_standalone_sdk/24_planning_agent_workflow.py`. Real-LLM: none.
 - `S16.plan-then-execute`: a planning conversation writes the plan and a second conversation with `get_default_agent(llm, cli_mode=True)` in the same workspace reads `.agents_tmp/PLAN.md` and implements it. Unit: **none (untested)**. Example: `examples/01_standalone_sdk/24_planning_agent_workflow.py`. Real-LLM: none.
-- `S16.oracle-tool`: `Tool(name="ask_oracle")` resolves without params (params are rejected), and its description tells the agent when to ask for a second opinion. Unit: `tests/tools/ask_oracle/test_ask_oracle.py` (`test_ask_oracle_tool_added_by_name`, `test_ask_oracle_tool_rejects_parameters`, `test_ask_oracle_tool_description_guides_second_opinion_usage`). Example: `examples/01_standalone_sdk/58_ask_oracle_tool/main.py`. Real-LLM: none.
+- `S16.oracle-tool`: `Tool(name="ask_oracle")` defaults to the `oracle` profile. The optional `profile_name` parameter selects a different saved profile, and unsupported parameters are rejected. The description tells the agent when to ask for a second opinion. Unit: `tests/tools/ask_oracle/test_ask_oracle.py` (`test_ask_oracle_tool_added_by_name`, `test_ask_oracle_tool_rejects_parameters`, `test_ask_oracle_tool_description_guides_second_opinion_usage`). Example: `examples/01_standalone_sdk/58_ask_oracle_tool/main.py`. Real-LLM: none.
 - `S16.oracle-consult`: a call loads the `oracle` profile from the conversation's profile store (`LocalConversation(profile_store_dir=...)`), sends the question with context, returns the answer as the observation, and books cost under an `oracle` usage id. Unit: `tests/tools/ask_oracle/test_ask_oracle.py::test_ask_oracle_tool_returns_oracle_recommendation`. Example: `examples/01_standalone_sdk/58_ask_oracle_tool/main.py`. Real-LLM: none.
 - `S16.oracle-errors`: without an active conversation, without an `oracle` profile ("Save one to enable it"), or with an empty answer, the tool returns an error observation instead of raising. Unit: `tests/tools/ask_oracle/test_ask_oracle.py` (`test_ask_oracle_tool_requires_active_conversation`, `test_ask_oracle_tool_reports_missing_profile`, `test_ask_oracle_tool_reports_empty_oracle_response`). Example: none. Real-LLM: none.
 - `S16.tom-consult`: `Tool(name="tom_consult", params={"enable_rag": True, "llm_model": ..., "api_key": ..., "api_base": ...})` lets the agent ask the ToM agent about the user's last message or a custom query and get `suggestions`, `confidence` and `reasoning`; it declares no resource keys. Unit: `tests/tools/tom_consult/test_tom_consult_tool.py` (declared resources only; the consult call is not tested). Example: `examples/01_standalone_sdk/30_tom_agent.py`. Real-LLM: none.
@@ -120,6 +120,9 @@ Preconditions:
     --check agent_model eq test-model --check usage_ids eq '["oracle:oracle"]' \
     --check oracle_requests eq 1 --check oracle_saw_question eq true --check oracle_saw_context eq true \
     --check oracle_got_tools eq false --check description_mentions_second_opinion eq true
+  control-sdk program S16/oracle --arg named \
+    --check status eq finished --check is_error eq false --check text eq "Use one typed setting." \
+    --check oracle_requests eq 1 --check oracle_saw_question eq true
   control-sdk program S16/oracle --arg empty \
     --check status eq finished --check is_error eq true \
     --check text contains "The Oracle encountered an error and did not return a response: LLMNoResponseError" \
@@ -129,7 +132,7 @@ Preconditions:
     --check oracle_requests eq 0 \
     --check no_conversation_is_error eq true --check no_conversation_text contains "without an active conversation"
   control-sdk program S16/oracle --arg params \
-    --check error contains "AskOracleTool does not accept parameters"
+    --check error eq "ValueError: AskOracleTool accepts only profile_name, got model"
   ```
   An empty answer never reaches the tool: the oracle's `LLM` raises `LLMNoResponseError` for a completion with no content, tool calls or reasoning (retried up to the profile's `num_retries`, 0 here), and the tool reports that error as its observation. The tool's own "The Oracle did not return a response." is left for a reply whose only content is reasoning.
 - **Theory of Mind (`S16.tom-consult`, `S16.tom-sleeptime`, `S16.tom-storage-root`).** As example 30 wires them, with `tom_params` pointing at the local endpoint. Sleeptime compute runs once on an empty store and once after earlier conversations are saved under the user persistence directory; then a scripted agent consults Tom.

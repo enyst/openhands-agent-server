@@ -129,7 +129,7 @@ elif mode == "pause-mid-call":
     conversation.send_message("Sleep once, then finish.")
     thread = threading.Thread(target=conversation.run)
     thread.start()
-    llm.in_flight.wait(timeout=30)
+    assert llm.in_flight.wait(timeout=30), "the scripted LLM call did not start"
     time.sleep(0.2)
     paused_at = time.monotonic()
     conversation.pause()
