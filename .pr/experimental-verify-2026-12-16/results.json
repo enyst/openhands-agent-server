@@ -122,5 +122,55 @@
       "python_files": 14,
       "mismatches": []
     }
+  },
+  "sdk_recipe_replays": {
+    "pause": {
+      "revision": "0455423e3603270bff2a0165aa6aef272148d0c7388ca860c701100b9b02597d",
+      "recipe_rows": [
+        {
+          "ids": [
+            "S04.pause"
+          ],
+          "result": "pass",
+          "proof": [
+            "scripted"
+          ],
+          "note": ""
+        },
+        {
+          "ids": [
+            "S04.pause"
+          ],
+          "result": "blocked",
+          "proof": [],
+          "note": "1 model-backed block(s) skipped (no DEEPSEEK_API_KEY or LLM_API_KEY)"
+        }
+      ]
+    },
+    "oracle": {
+      "revision": "0455423e3603270bff2a0165aa6aef272148d0c7388ca860c701100b9b02597d",
+      "recipe_rows": [
+        {
+          "ids": [
+            "S16.oracle-tool",
+            "S16.oracle-consult",
+            "S16.oracle-errors"
+          ],
+          "result": "pass",
+          "proof": [
+            "scripted"
+          ],
+          "note": ""
+        },
+        {
+          "ids": [
+            "S16.oracle-consult"
+          ],
+          "result": "blocked",
+          "proof": [],
+          "note": "1 model-backed block(s) skipped (no DEEPSEEK_API_KEY or LLM_API_KEY)"
+        }
+      ]
+    }
   }
 }
