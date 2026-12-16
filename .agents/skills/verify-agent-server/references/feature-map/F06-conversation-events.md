@@ -65,7 +65,8 @@ Routes: `GET /api/conversations/{conversation_id}/events/search`,
 - `F06.send-sender-errors`: a `sender_conversation_id` naming an unknown conversation (422 `Sender conversation not found`), the receiving conversation itself (422 `A conversation cannot message itself`) or a non-UUID (422 at `sender_conversation_id`) is refused and nothing is appended.
 
 - `F06.send-during-tool-call`: `POST .../events` to a conversation whose agent is inside a long tool call answers at once, before the tool call ends; the message is held in memory and saved to the log when the step ends (after its observations) or the run stops.
-- `F06.send-queue`: `POST .../events` with `"delivery": "queue"` during a turn answers at once and appends nothing; `GET /api/conversations/{id}` lists it in `queued_messages` (also while the step holds the state lock); `DELETE .../queued_messages/{id}` drops one (404 the second time); when the turn finishes the next queued message is appended and starts a new turn, one per turn, and the list empties. `POST .../queued_messages/{id}/send_now` steers it into the running turn instead.
+- `F06.send-queue`: `POST .../events` with `"delivery": "queue"` during a turn answers at once and appends nothing; `GET /api/conversations/{id}` lists it in `queued_messages` (also while the step holds the state lock); `DELETE .../queued_messages/{id}` drops one (404 the second time); when the turn finishes the next queued message is appended and starts a new turn, one per turn, and the list empties.
+- `F06.send-queue-now`: `POST .../queued_messages/{id}/send_now` removes a queued message and steers it into the running turn. Posting the same ID again returns 404.
 - `F06.send-interrupt`: `POST .../events` with `"delivery": "interrupt"` during a long tool call interrupts the run (`AgentErrorEvent`, `paused`, `InterruptEvent`), then appends the message and runs the agent on it.
 
 ## How to get to it (agent POV)
@@ -840,8 +841,7 @@ Preconditions:
 
 - **Queue a message for the next turn (`F06.send-queue`).** A real model
   runs a 25 s command; two messages are queued while it runs, one is
-  removed, and the other starts the next turn. A third run shows `send_now`
-  steering a queued message into the running turn.
+  removed, and the other starts the next turn.
 
   Needs: `tmux`
   ```sh
@@ -867,10 +867,51 @@ Preconditions:
   ```
   Expected: the queued user `MessageEvent` comes after the first turn's
   agent reply and its `finished` status update, followed by `running`; the
-  removed message never reaches the log. For `send_now`, queue a message
-  during a second long command and POST `.../queued_messages/$QID/send_now`:
-  the message is appended after that command's observation, before the
-  agent's reply, in the same turn.
+  removed message never reaches the log.
+- **Send a queued message during the current turn (`F06.send-queue-now`).**
+  The loopback model fixture needs no live key. For a keyless run, launch
+  a fresh Server with this family's flags, run `doctor`, then drive this
+  block directly without the live-model setup above.
+
+  Needs: `tmux`
+  ```sh
+  NOW_STUB=$(control-agent-server fixture llm-stub --name qa-f06-send-now \
+    --step 'tool:terminal:{"command":"sleep 20 && echo QA_F06_TOOL_DONE"}' \
+    --step 'tool:finish:{"message":"QA_F06_TURN_DONE"}' --print-path)
+  NOW_AGENT="{\"llm\":{\"model\":\"openai/qa-stub\",\"api_key\":\"qa-stub-key\",\"base_url\":\"$NOW_STUB/v1\",\"num_retries\":0},\"tools\":[{\"name\":\"terminal\"}]}"
+  NOW=$(control-agent-server conversation start --body-json "{\"agent\":$NOW_AGENT}" --no-autotitle --print-id)
+  control-agent-server api POST "/api/conversations/$NOW/events" \
+    --json '{"content":[{"type":"text","text":"QA_F06_START"}],"run":true}' --expect 200
+  control-agent-server api GET "/api/conversations/$NOW/events/count" \
+    --query kind=ActionEvent --check . eq 1 --until-ok 30
+  control-agent-server api GET "/api/conversations/$NOW/events/count" \
+    --query kind=ObservationEvent --check . eq 0
+  control-agent-server api POST "/api/conversations/$NOW/events" \
+    --json '{"content":[{"type":"text","text":"QA_F06_STEER"}],"run":true,"delivery":"queue"}' --expect 200
+  QID=$(control-agent-server api GET "/api/conversations/$NOW" \
+    --check queued_messages len-eq 1 --check execution_status eq running --field queued_messages.0.id)
+  control-agent-server api GET "/api/conversations/$NOW/events/count" \
+    --query body=QA_F06_STEER --check . eq 0
+  control-agent-server api POST "/api/conversations/$NOW/queued_messages/$QID/send_now" \
+    --expect 200 --expect-max-ms 3000 --save F06.send-queue-now/send
+  control-agent-server api GET "/api/conversations/$NOW" \
+    --check queued_messages len-eq 0 --check execution_status eq running --save F06.send-queue-now/queue
+  control-agent-server api POST "/api/conversations/$NOW/queued_messages/$QID/send_now" \
+    --expect 404 --save F06.send-queue-now/repeat
+  control-agent-server conversation wait "$NOW" --until finished --timeout 90
+  control-agent-server api GET "/api/conversations/$NOW/events/search" --query limit=100 \
+    --save F06.send-queue-now/events --field items | jq -e '
+      (map(.kind == "ObservationEvent") | index(true)) as $observation
+      | (map(.kind == "MessageEvent" and .source == "user" and .llm_message.content[0].text == "QA_F06_STEER")
+         | to_entries | map(select(.value) | .key)) as $steer
+      | (map(.kind == "ConversationStateUpdateEvent" and .key == "execution_status" and .value == "finished")
+         | index(true)) as $finished
+      | $observation != null and ($steer | length) == 1 and $finished != null
+        and $observation < $steer[0] and $steer[0] < $finished'
+  ```
+  Expected: `send_now` returns while the tool is still running. The message
+  is removed from the queue immediately and appears once after the tool
+  observation and before the current turn finishes.
 - **Interrupt and send (`F06.send-interrupt`).**
 
   Requires: `F06.send-queue`

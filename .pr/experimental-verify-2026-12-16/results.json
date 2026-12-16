@@ -1,0 +1,126 @@
+{
+  "source": {
+    "server_sdk": "0455423e3603270bff2a0165aa6aef272148d0c7388ca860c701100b9b02597d",
+    "canvas": "2b3a04f5a8315d0cbe238dbb6acf081722f7d623a049d98a0a6ab63912b159ae",
+    "canvas_loaded_build": "483f847874e536fb"
+  },
+  "server_queue": [
+    {
+      "run": "20261216-220659-74b1-send-now-1",
+      "feature": "F06.send-queue-now",
+      "send_status": 200,
+      "send_ms": 37,
+      "post_send_status": "running",
+      "queued_after_send": 0,
+      "repeat_status": 404,
+      "durable_event_order": [
+        "QA_F06_START",
+        "running",
+        "ObservationEvent",
+        "QA_F06_STEER",
+        "ObservationEvent",
+        "finished"
+      ]
+    },
+    {
+      "run": "20261216-220730-8f48-send-now-2",
+      "feature": "F06.send-queue-now",
+      "send_status": 200,
+      "send_ms": 66,
+      "post_send_status": "running",
+      "queued_after_send": 0,
+      "repeat_status": 404,
+      "durable_event_order": [
+        "QA_F06_START",
+        "running",
+        "ObservationEvent",
+        "QA_F06_STEER",
+        "ObservationEvent",
+        "finished"
+      ]
+    }
+  ],
+  "server_settings": {
+    "run": "20261216-222021-8be4-map-f18",
+    "recipe_states": {
+      "F18.experimental-features": "pass",
+      "F18.experimental-switch": "pass"
+    },
+    "observations": {
+      "list": {
+        "status": 200,
+        "flags": {
+          "conversation_reactions": false,
+          "ask_user": false,
+          "message_edits": false,
+          "factories": false,
+          "projects": false,
+          "inbox": false,
+          "marketplace": false,
+          "intelligent_ui": false,
+          "message_queue": false
+        }
+      },
+      "all-on": {
+        "status": 200,
+        "flags": {
+          "conversation_reactions": true,
+          "ask_user": true,
+          "message_edits": true,
+          "factories": true,
+          "projects": true,
+          "inbox": true,
+          "marketplace": true,
+          "intelligent_ui": true,
+          "message_queue": true
+        }
+      },
+      "after-restart": {
+        "status": 200,
+        "flags": {
+          "conversation_reactions": true,
+          "ask_user": true,
+          "message_edits": true,
+          "factories": true,
+          "projects": true,
+          "inbox": true,
+          "marketplace": true,
+          "intelligent_ui": true,
+          "message_queue": true
+        }
+      },
+      "all-off": {
+        "status": 200,
+        "flags": {
+          "conversation_reactions": false,
+          "ask_user": false,
+          "message_edits": false,
+          "factories": false,
+          "projects": false,
+          "inbox": false,
+          "marketplace": false,
+          "intelligent_ui": false,
+          "message_queue": false
+        }
+      }
+    }
+  },
+  "paired_runtime_source_audit": {
+    "openhands.agent_server": {
+      "python_files": 134,
+      "mismatches": []
+    },
+    "openhands.sdk": {
+      "python_files": 337,
+      "mismatches": []
+    },
+    "openhands.tools": {
+      "python_files": 113,
+      "mismatches": []
+    },
+    "openhands.workspace": {
+      "python_files": 14,
+      "mismatches": []
+    }
+  }
+}
