@@ -241,7 +241,7 @@ The native reasoning-effort recipe supplies its own idle conversation and needs 
   real check that no frame contains the plaintext key.
 - **Switch errors (`F09.switch-llm-errors`).** Unknown conversation, bad
   bodies and a provider connection that does not exist.
-  Requires: `F09.auth-required`
+  Requires: `F09.switch-llm-ws`
   ```sh
   control-agent-server api POST /api/conversations/00000000-0000-4000-8000-000000000000/switch_llm \
     --json '{"llm": {"model": "openai/qa-f09-x", "usage_id": "qa-f09-x"}}' --expect 404 --save F09.switch-llm-errors/unknown-conversation
@@ -323,7 +323,7 @@ The native reasoning-effort recipe supplies its own idle conversation and needs 
 - **Profile switch errors (`F09.switch-profile-errors`).** Unknown, invalid
   and corrupted profiles, a missing field and an unknown conversation, on
   `CID`.
-  Requires: `F09.auth-required`
+  Requires: `F09.switch-llm-ws`
   ```sh
   control-agent-server api POST "/api/conversations/$CID/switch_profile" --json '{"profile_name": "qa-f09-missing"}' \
     --expect 404 --check detail eq "Profile 'qa-f09-missing' not found" --save F09.switch-profile-errors/unknown-profile
@@ -372,6 +372,7 @@ The native reasoning-effort recipe supplies its own idle conversation and needs 
   `X-Expose-Secrets: encrypted` (the per-conversation model switch the
   route's docstring describes), to two offline conversations: one fresh, one
   whose agent was initialized by a queued message.
+  Requires: `F09.auth-required`
   ```sh
   PRO=$(control-agent-server api GET /api/profiles/deepseek-pro --header 'X-Expose-Secrets: encrypted' --check config.usage_id eq default --field config --unsafe-unredacted)
   FID=$(control-agent-server conversation start --placeholder-agent --tools none --no-autotitle --print-id)
@@ -473,7 +474,7 @@ The native reasoning-effort recipe supplies its own idle conversation and needs 
   switch (seen live: `GET` shows `default` after the restart).
 - **ACP switch on a regular conversation (`F09.acp-model-native`).** `CID`
   runs an OpenHands `Agent`.
-  Requires: `F09.auth-required`
+  Requires: `F09.switch-llm-ws`
   ```sh
   control-agent-server api POST "/api/conversations/$CID/switch_acp_model" --json '{"model": "opus"}' \
     --expect 400 --check detail eq 'switch_acp_model is only supported for ACP conversations.' --save F09.acp-model-native/native
@@ -764,6 +765,7 @@ The native reasoning-effort recipe supplies its own idle conversation and needs 
   (built here when missing, which needs `npm` and the network), on a fresh
   placeholder conversation `TID` and a fresh ACP conversation `AID4` that
   never runs.
+  Requires: `F09.auth-required`
   ```sh
   test -f clients/typescript/dist/clients.js || (cd clients/typescript && npm ci && npm run build)
   TID=$(control-agent-server conversation start --placeholder-agent --tools none --no-autotitle --print-id)
