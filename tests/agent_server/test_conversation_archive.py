@@ -64,6 +64,15 @@ async def test_archived_conversation_is_read_only_and_survives_restart(tmp_path)
         # Archiving again is a no-op.
         assert await service.archive_conversation(conv_id) is True
 
+        assert await service.count_conversations(archived=True) == 1
+        assert await service.count_conversations(archived=False) == 0
+        assert await service.count_conversations() == 1
+        assert [
+            item.id
+            for item in (await service.search_conversations(archived=True)).items
+        ] == [conv_id]
+        assert (await service.search_conversations(archived=False)).items == []
+
         registry = _registry(service)
         assert registry.runtime_info(conv_id).runtime_status == (
             ConversationRuntimeStatus.MISSING

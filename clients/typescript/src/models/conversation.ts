@@ -210,6 +210,7 @@ export interface UpdateSecretsRequest {
 }
 
 export interface ConversationSearchRequest {
+  archived?: boolean;
   page_id?: string;
   limit?: number;
   status?: ConversationExecutionStatus;

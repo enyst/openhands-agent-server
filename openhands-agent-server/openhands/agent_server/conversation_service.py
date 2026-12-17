@@ -1349,6 +1349,7 @@ class ConversationService:
         limit: int = 100,
         execution_status: ConversationExecutionStatus | None = None,
         sort_order: ConversationSortOrder = ConversationSortOrder.CREATED_AT_DESC,
+        archived: bool | None = None,
     ) -> ConversationPage:
         self.ensure_active()
         await self._reconcile_active_records()
@@ -1371,6 +1372,12 @@ class ConversationService:
                 for conversation_id, broken in self._broken_metadata.items()
                 if conversation_id not in self._conversation_records
             )
+
+        if archived is not None:
+            matches = await self._matching_archive_state(
+                [key for key, _ in records], archived
+            )
+            records = [item for item in records if item[0] in matches]
 
         sort_by_created = sort_order in (
             ConversationSortOrder.CREATED_AT,
@@ -1437,27 +1444,35 @@ class ConversationService:
     async def count_conversations(
         self,
         execution_status: ConversationExecutionStatus | None = None,
+        archived: bool | None = None,
     ) -> int:
-        return await self._count_conversations(execution_status=execution_status)
-
-    async def _count_conversations(
-        self,
-        execution_status: ConversationExecutionStatus | None,
-    ) -> int:
-        """Count conversations matching the given filters."""
         if self._event_services is None:
             raise ServiceInactive()
         await self._reconcile_active_records()
 
         if execution_status is None:
-            return len(self._conversation_records.keys() | self._broken_metadata.keys())
+            ids = self._conversation_records.keys() | self._broken_metadata.keys()
+            if archived is None:
+                return len(ids)
+            return len(await self._matching_archive_state(list(ids), archived))
 
         await self._refresh_execution_statuses()
-        return sum(
-            1
-            for record in self._conversation_records.values()
+        ids = [
+            key
+            for key, record in self._conversation_records.items()
             if record.execution_status == execution_status
-        )
+        ]
+        if archived is None:
+            return len(ids)
+        return len(await self._matching_archive_state(ids, archived))
+
+    async def _matching_archive_state(
+        self, ids: list[UUID], archived: bool
+    ) -> set[UUID]:
+        def matches() -> set[UUID]:
+            return {key for key in ids if self.is_archived(key) == archived}
+
+        return await asyncio.to_thread(matches)
 
     async def batch_get_conversations(
         self, conversation_ids: list[UUID]
