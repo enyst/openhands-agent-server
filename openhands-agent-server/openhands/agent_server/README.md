@@ -47,6 +47,10 @@ uv run python -m openhands.agent_server --reload
 
 The server can be configured using environment variables or a JSON configuration file.
 
+### Before initialization
+
+With deferred initialization, the server exposes its initialization status, probes, server information and static startup resources. Check `GET /api/init` before starting a conversation.
+
 ### Environment Variables
 
 | Variable | Description | Default |
