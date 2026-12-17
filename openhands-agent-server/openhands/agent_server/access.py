@@ -75,6 +75,16 @@ def reads[EndpointT: Callable[..., object]](endpoint: EndpointT) -> EndpointT:
     return endpoint
 
 
+_LLM_ENDPOINTS: Final[set[Callable[..., object]]] = set()
+
+
+def shows_llms[EndpointT: Callable[..., object]](endpoint: EndpointT) -> EndpointT:
+    """Declare that ``endpoint`` returns LLM settings, so a reader's answer
+    goes through :func:`hide_llm_headers` (see HideLlmHeadersFromReaders)."""
+    _LLM_ENDPOINTS.add(endpoint)
+    return endpoint
+
+
 def endpoint_role(endpoint: Callable[..., object]) -> Role:
     """The role ``endpoint`` declared: read if marked with :func:`reads`,
     otherwise write."""
@@ -186,15 +196,16 @@ def hide_llm_headers(data: object) -> object:
     """``data`` (JSON) with ``extra_headers`` taken out of every LLM in it.
 
     An LLM's extra headers can carry account ids (e.g. ``chatgpt-account-id``),
-    so a reader gets none: settings, profiles, conversations, events, sockets.
-    An LLM is an object with a ``model``; other data is left as it is. API keys
-    are already redacted for readers.
+    so a reader gets none. A serialized LLM always has ``model`` and
+    ``usage_id``; other objects are left as they are. API keys are already
+    redacted for readers.
     """
     if isinstance(data, dict):
+        is_llm = "model" in data and "usage_id" in data
         return {
             k: hide_llm_headers(v)
             for k, v in data.items()
-            if not (k == "extra_headers" and "model" in data)
+            if not (is_llm and k == "extra_headers")
         }
     if isinstance(data, list):
         return [hide_llm_headers(v) for v in data]
@@ -207,9 +218,10 @@ def compact_json(data: object) -> str:
 
 
 class HideLlmHeadersFromReaders:
-    """Takes LLM ``extra_headers`` out of every JSON response to a reader
-    (``authorize`` marks the request), whatever route made it. A body with no
-    LLM headers in it, a file's included, goes out byte for byte."""
+    """Runs :func:`hide_llm_headers` on a reader's answer from an endpoint
+    marked :func:`shows_llms` (``authorize`` marks a reader's request). Every
+    other response, files and streams included, passes untouched, and so does
+    an answer with no LLM headers in it."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -224,11 +236,11 @@ class HideLlmHeadersFromReaders:
         async def send_hidden(message: Message) -> None:
             nonlocal start
             if message["type"] == "http.response.start":
-                headers = dict(message.get("headers", []))
-                json_body = headers.get(b"content-type", b"").startswith(
-                    b"application/json"
-                )
-                if json_body and scope.get("state", {}).get("hides_llm_headers"):
+                route = scope.get("route")
+                if (
+                    scope.get("state", {}).get("hides_llm_headers")
+                    and getattr(route, "endpoint", None) in _LLM_ENDPOINTS
+                ):
                     start = message
                     return
             if start is None or message["type"] != "http.response.body":
@@ -240,7 +252,7 @@ class HideLlmHeadersFromReaders:
             data = bytes(body)
             try:
                 parsed = json.loads(data)
-            except ValueError:  # no body (HEAD, 204) or not JSON after all
+            except ValueError:  # no body, or an error page
                 parsed = None
             hidden = hide_llm_headers(parsed)
             if hidden != parsed:

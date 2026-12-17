@@ -18,7 +18,7 @@ from pydantic import TypeAdapter, ValidationError
 from openhands.agent_server._secrets_exposure import (
     decrypt_incoming_llm_secrets,
 )
-from openhands.agent_server.access import reads
+from openhands.agent_server.access import reads, shows_llms
 from openhands.agent_server.auth import Principal, Role
 from openhands.agent_server.conversation_registry import ConversationRegistry
 from openhands.agent_server.conversation_service import ConversationService
@@ -204,6 +204,7 @@ async def _refuse_server_owned_tags(
 @conversation_catalog_router.get("/search", include_in_schema=False)
 @conversation_router.get("/search")
 @reads
+@shows_llms
 async def search_conversations(
     page_id: Annotated[
         str | None,
@@ -266,6 +267,7 @@ async def count_conversations(
     "/{conversation_id}", responses=error_responses({NotFound: "Item not found"})
 )
 @reads
+@shows_llms
 async def get_conversation(
     conversation_id: UUID,
     include_skills: Annotated[bool, Query(title=INCLUDE_SKILLS_PARAM_TITLE)] = False,
@@ -339,6 +341,7 @@ async def get_conversation_agent_final_response(
 
 @conversation_router.get("")
 @reads
+@shows_llms
 async def batch_get_conversations(
     ids: Annotated[list[UUID], Query(max_length=99)],
     include_skills: Annotated[bool, Query(title=INCLUDE_SKILLS_PARAM_TITLE)] = False,

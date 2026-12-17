@@ -11,7 +11,7 @@ from openhands.agent_server._secrets_exposure import (
     profile_key_mismatch,
     translate_missing_cipher,
 )
-from openhands.agent_server.access import reads
+from openhands.agent_server.access import reads, shows_llms
 from openhands.agent_server.config import Config
 from openhands.agent_server.dependencies import (
     get_agent_profile_store,
@@ -141,6 +141,7 @@ def _validate_secret_name(name: str) -> None:
     responses={409: {"description": "settings.json exists but cannot be read"}},
 )
 @reads
+@shows_llms
 async def get_settings(
     request: Request,
     config: Config = Depends(get_config),

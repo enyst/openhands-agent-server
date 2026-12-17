@@ -16,7 +16,7 @@ from fastapi import (
 )
 from starlette.responses import JSONResponse
 
-from openhands.agent_server.access import reads
+from openhands.agent_server.access import reads, shows_llms
 from openhands.agent_server.auth import Principal
 from openhands.agent_server.conversation_registry import ConversationRegistry
 from openhands.agent_server.conversation_service import ConversationService
@@ -120,6 +120,7 @@ def normalize_datetime_to_server_timezone(dt: datetime) -> datetime:
     "/search", responses=error_responses({NotFound: "Conversation not found"})
 )
 @reads
+@shows_llms
 async def search_conversation_events(
     page_id: Annotated[
         str | None,
@@ -242,6 +243,7 @@ async def count_conversation_events(
     "/{event_id}", responses=error_responses({NotFound: "Item not found"})
 )
 @reads
+@shows_llms
 async def get_conversation_event(
     event_id: str,
     event_service: EventService = Depends(get_event_service),
@@ -255,6 +257,7 @@ async def get_conversation_event(
 
 @event_read_router.get("")
 @reads
+@shows_llms
 async def batch_get_conversation_events(
     event_ids: list[str],
     event_service: EventService = Depends(get_event_service),
@@ -267,6 +270,7 @@ async def batch_get_conversation_events(
 
 @event_read_router.post("/batch")
 @reads
+@shows_llms
 async def batch_get_conversation_events_via_post(
     event_ids: list[str],
     event_service: EventService = Depends(get_event_service),

@@ -6,6 +6,7 @@ import json
 import re
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
@@ -346,24 +347,31 @@ def test_reader_gets_a_json_file_as_it_is(make_client, reader, writer, tmp_path)
 
 
 def test_hide_llm_headers_keeps_other_data():
+    """Only a serialized LLM (``model`` and ``usage_id``) loses its headers:
+    a UI preference or a catalog row with a ``model`` keeps its own."""
+    row = {"model": "x", "extra_headers": ["Name", "Qty"]}
     data = {
-        "llm": {"model": "m", "extra_headers": {"a": "b"}},
-        "misc": {"extra_headers": "a UI preference"},
-        "routes": [{"model": "n", "extra_headers": None}],
+        "llm": {"model": "m", "usage_id": "agent", "extra_headers": {"a": "b"}},
+        "misc": {"table": row},
+        "routes": [{"model": "n", "usage_id": "r", "extra_headers": None}],
     }
 
     assert access.hide_llm_headers(data) == {
-        "llm": {"model": "m"},
-        "misc": {"extra_headers": "a UI preference"},
-        "routes": [{"model": "n"}],
+        "llm": {"model": "m", "usage_id": "agent"},
+        "misc": {"table": row},
+        "routes": [{"model": "n", "usage_id": "r"}],
     }
 
 
 async def test_reader_filter_passes_a_bodyless_json_response():
     sent = []
 
+    @access.shows_llms
+    async def endpoint() -> None: ...
+
     async def app(scope, receive, send):
         scope.setdefault("state", {})["hides_llm_headers"] = True
+        scope["route"] = SimpleNamespace(endpoint=endpoint)
         await send(
             {
                 "type": "http.response.start",
@@ -650,3 +658,21 @@ def test_a_live_request_sees_the_declared_role(make_client, reader):
             mismatched.append(f"{method} {route.path}: {response.status_code}")
 
     assert mismatched == []
+
+
+def test_reader_session_frame_is_the_writers_when_nothing_is_hidden():
+    """Same bytes, so readers and writers spend the same frame budget."""
+    from openhands.agent_server.session_protocol import TransientFrame
+    from openhands.agent_server.session_socket import _ConnectionWriter
+    from openhands.sdk.event.conversation_state import ConversationStateUpdateEvent
+
+    frame = TransientFrame(
+        event=ConversationStateUpdateEvent(key="stats", value={"cost": 0.1 + 0.2, "tiny": 1e-05})
+    )
+    payloads = []
+    for reader_role in (False, True):
+        writer = _ConnectionWriter(MagicMock(), reader=reader_role)
+        assert writer.send(frame)
+        payloads.append(writer._queue[0][0])
+
+    assert payloads[0] == payloads[1]

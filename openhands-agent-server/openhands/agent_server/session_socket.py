@@ -123,13 +123,11 @@ class _ConnectionWriter:
         if self.closed:
             return False
 
-        payload = (
-            compact_json(
-                hide_llm_headers(frame.model_dump(mode="json", exclude_none=True))
-            )
-            if self.reader
-            else frame.model_dump_json(exclude_none=True)
-        )
+        payload = frame.model_dump_json(exclude_none=True)
+        if self.reader:
+            data = frame.model_dump(mode="json", exclude_none=True)
+            if (hidden := hide_llm_headers(data)) != data:
+                payload = compact_json(hidden)
         size = len(payload.encode("utf-8"))
 
         if size > self.max_frame_bytes:

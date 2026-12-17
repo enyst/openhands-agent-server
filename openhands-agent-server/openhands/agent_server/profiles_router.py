@@ -13,7 +13,7 @@ from openhands.agent_server._secrets_exposure import (
     profile_key_mismatch,
     translate_missing_cipher,
 )
-from openhands.agent_server.access import reads
+from openhands.agent_server.access import reads, shows_llms
 from openhands.agent_server.dependencies import (
     get_agent_profile_store,
     get_cipher,
@@ -182,6 +182,7 @@ def list_profiles(
 
 @profiles_router.get("/{name}", response_model=ProfileDetailResponse)
 @reads
+@shows_llms
 def get_profile(
     request: Request,
     name: ProfileName,
