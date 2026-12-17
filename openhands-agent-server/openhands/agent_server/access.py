@@ -46,6 +46,7 @@ from typing import Final
 
 from fastapi.routing import APIRoute, APIWebSocketRoute
 from starlette.requests import HTTPConnection
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from openhands.agent_server.auth import Principal, Role
 from openhands.agent_server.config import Config
@@ -108,6 +109,8 @@ def authorize(config: Config, principal: Principal, connection: HTTPConnection) 
 
     For a WebSocket this checks one inbound frame, so call it per frame.
     """
+    if principal.role is Role.READ:
+        connection.state.hides_llm_headers = True
     if required_role(connection) is Role.READ:
         return
     if principal.role is not Role.WRITE:
@@ -177,3 +180,58 @@ def append_write(
     with open_write_log(path) as fd:
         while data:
             data = data[os.write(fd, data) :]
+
+
+def hide_llm_headers(data: object) -> object:
+    """``data`` (JSON) without any ``extra_headers`` key, at any depth.
+
+    An LLM's extra headers can carry account ids (e.g. ``chatgpt-account-id``),
+    so a reader gets no ``extra_headers`` anywhere: settings, profiles,
+    conversations, events, sockets. API keys are already redacted for them.
+    """
+    if isinstance(data, dict):
+        return {k: hide_llm_headers(v) for k, v in data.items() if k != "extra_headers"}
+    if isinstance(data, list):
+        return [hide_llm_headers(v) for v in data]
+    return data
+
+
+class HideLlmHeadersFromReaders:
+    """Takes ``extra_headers`` out of every JSON response to a reader
+    (``authorize`` marks the request), whatever route made it."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        start: Message | None = None
+        body = bytearray()
+
+        async def send_hidden(message: Message) -> None:
+            nonlocal start
+            if message["type"] == "http.response.start":
+                headers = dict(message.get("headers", []))
+                json_body = headers.get(b"content-type", b"").startswith(
+                    b"application/json"
+                )
+                if json_body and scope.get("state", {}).get("hides_llm_headers"):
+                    start = message
+                    return
+            if start is None or message["type"] != "http.response.body":
+                await send(message)
+                return
+            body.extend(message.get("body", b""))
+            if message.get("more_body"):
+                return
+            data = json.dumps(hide_llm_headers(json.loads(body))).encode()
+            headers = [
+                (k, v) for k, v in start["headers"] if k.lower() != b"content-length"
+            ]
+            headers.append((b"content-length", str(len(data)).encode()))
+            await send({**start, "headers": headers})
+            await send({"type": "http.response.body", "body": data})
+
+        await self.app(scope, receive, send_hidden)

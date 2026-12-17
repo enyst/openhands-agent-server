@@ -9,6 +9,7 @@ task awaits the socket.
 
 import asyncio
 import contextlib
+import json
 import logging
 from collections import deque
 from dataclasses import dataclass, field
@@ -19,7 +20,7 @@ from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
 from openhands.agent_server import sockets
-from openhands.agent_server.access import authorize
+from openhands.agent_server.access import authorize, hide_llm_headers
 from openhands.agent_server.auth import Principal, Role
 from openhands.agent_server.config import Config
 from openhands.agent_server.conversation_service import (
@@ -88,6 +89,7 @@ class _ConnectionWriter:
     """
 
     websocket: WebSocket
+    reader: bool = False
     max_frame_bytes: int = MAX_FRAME_BYTES
     max_pending_bytes: int = MAX_PENDING_BYTES
 
@@ -118,7 +120,13 @@ class _ConnectionWriter:
         if self.closed:
             return False
 
-        payload = frame.model_dump_json(exclude_none=True)
+        payload = (
+            json.dumps(
+                hide_llm_headers(frame.model_dump(mode="json", exclude_none=True))
+            )
+            if self.reader
+            else frame.model_dump_json(exclude_none=True)
+        )
         size = len(payload.encode("utf-8"))
 
         if size > self.max_frame_bytes:
@@ -447,7 +455,7 @@ async def session_socket(
         )
         return
 
-    writer = _ConnectionWriter(websocket)
+    writer = _ConnectionWriter(websocket, reader=principal.role is Role.READ)
     writer.start()
     subscriber = _SessionSubscriber(writer=writer, events=events)
 

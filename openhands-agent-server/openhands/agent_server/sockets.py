@@ -33,7 +33,7 @@ from fastapi import (
 from pydantic import TypeAdapter
 from starlette.websockets import WebSocketState
 
-from openhands.agent_server.access import authorize
+from openhands.agent_server.access import authorize, hide_llm_headers
 from openhands.agent_server.auth import Principal, Role, authenticate
 from openhands.agent_server.bash_service import BashEventService
 from openhands.agent_server.config import Config
@@ -315,7 +315,9 @@ async def events_socket(
         return
 
     subscriber = _WebSocketSubscriber(
-        websocket, buffering=resend_mode is not None or resend_all
+        websocket,
+        buffering=resend_mode is not None or resend_all,
+        reader=principal.role is Role.READ,
     )
     try:
         subscriber_id = await event_service.subscribe_to_events(subscriber)
@@ -509,14 +511,15 @@ async def bash_events_socket(
         await bash_service.unsubscribe_from_events(subscriber_id)
 
 
-async def _send_event(event: Event, websocket: WebSocket):
+async def _send_event(event: Event, websocket: WebSocket, reader: bool = False):
     if not _is_websocket_connected(websocket):
         # Client already disconnected; the pub/sub callback was racing with
         # cleanup. Avoid noisy tracebacks from starlette refusing to send.
         logger.debug("skip_sending_event_socket_disconnected: %r", event)
         return
     try:
-        await websocket.send_json(event.model_dump(mode="json", exclude_none=True))
+        data = event.model_dump(mode="json", exclude_none=True)
+        await websocket.send_json(hide_llm_headers(data) if reader else data)
     except (RuntimeError, WebSocketDisconnect) as e:
         # Expected race: client disconnected between our state check and send.
         logger.debug("error_sending_event_disconnected: %r (%s)", event, e)
@@ -604,6 +607,7 @@ class _WebSocketSubscriber(Subscriber):
 
     websocket: WebSocket
     buffering: bool = False
+    reader: bool = False
     _buffer: list[Event] = field(default_factory=list)
     _replayed_ids: set[str] = field(default_factory=set)
 
@@ -619,24 +623,24 @@ class _WebSocketSubscriber(Subscriber):
             return
         if event.id in self._replayed_ids:
             return
-        await _send_event(event, self.websocket)
+        await _send_event(event, self.websocket, self.reader)
 
     async def close_connection(self, code: int, reason: str) -> None:
         # The handler is parked in receive_json(); closing ends it too.
         await _close_subscribed_websocket(self.websocket, code, reason)
 
     async def on_initial_state(self, event: Event, log_length: int | None) -> None:  # noqa: ARG002
-        await _send_event(event, self.websocket)
+        await _send_event(event, self.websocket, self.reader)
 
     async def send_replayed(self, event: Event) -> None:
         self._replayed_ids.add(event.id)
-        await _send_event(event, self.websocket)
+        await _send_event(event, self.websocket, self.reader)
 
     async def go_live(self) -> None:
         while self._buffer:
             event = self._buffer.pop(0)
             if event.id not in self._replayed_ids:
-                await _send_event(event, self.websocket)
+                await _send_event(event, self.websocket, self.reader)
         self.buffering = False
 
 

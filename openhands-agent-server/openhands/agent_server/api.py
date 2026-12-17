@@ -27,6 +27,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from starlette.requests import Request
 from starlette.types import ASGIApp
 
+from openhands.agent_server.access import HideLlmHeadersFromReaders
 from openhands.agent_server.acp_router import acp_router
 from openhands.agent_server.agent_profiles_router import agent_profiles_router
 from openhands.agent_server.auth_router import auth_router
@@ -1080,6 +1081,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         )
 
         app.add_middleware(RuntimeDispatchMiddleware)
+    app.add_middleware(HideLlmHeadersFromReaders)
     # CORS is not added as user middleware here: AgentServerApp wraps the
     # complete stack (including ServerErrorMiddleware) in CORSDispatcher so
     # unhandled 500 responses also carry CORS headers.

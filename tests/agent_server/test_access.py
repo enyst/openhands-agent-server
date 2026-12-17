@@ -266,6 +266,43 @@ def test_reader_does_not_get_llm_extra_headers(make_client, reader, writer):
         assert as_reader["model"] == "openai/gpt-4o", path
 
 
+def test_reader_gets_no_llm_extra_headers_from_a_conversation(
+    make_client, reader, writer, tmp_path
+):
+    """Every answer and socket message a reader gets leaves them out."""
+    llm = {"model": "test", "extra_headers": {"chatgpt-account-id": "acct-x"}}
+    with make_client(conversations_path=tmp_path / "c") as client:
+        started = client.post(
+            "/api/conversations",
+            headers=writer,
+            json={
+                "agent": {"kind": "Agent", "llm": llm, "tools": []},
+                "workspace": {"kind": "LocalWorkspace", "working_dir": str(tmp_path)},
+            },
+        )
+        assert started.status_code == 201, started.text
+        cid = started.json()["id"]
+
+        def seen(headers: dict[str, str]) -> list[str]:
+            answers = [
+                client.get(f"/api/conversations/{cid}", headers=headers).text,
+                client.get("/api/conversations/search", headers=headers).text,
+                client.get(f"/api/conversations?ids={cid}", headers=headers).text,
+            ]
+            with client.websocket_connect(
+                f"/sockets/events/{cid}", headers=headers
+            ) as ws:
+                answers.append(json.dumps(ws.receive_json()))
+            with client.websocket_connect(
+                f"/sockets/session/{cid}?after_seq=-1", headers=headers
+            ) as ws:
+                answers.append(json.dumps([ws.receive_json() for _ in range(2)]))
+            return answers
+
+        assert all("acct-x" in answer for answer in seen(writer))
+        assert not any("extra_headers" in answer for answer in seen(reader))
+
+
 def test_openai_routes_stay_write_only(make_client, reader):
     assert make_client().get("/v1/models", headers=reader).status_code == 401
 

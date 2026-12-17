@@ -14,9 +14,7 @@ from openhands.agent_server._secrets_exposure import (
     translate_missing_cipher,
 )
 from openhands.agent_server.access import reads
-from openhands.agent_server.auth import Principal, Role
 from openhands.agent_server.dependencies import (
-    check_api_credential,
     get_agent_profile_store,
     get_cipher,
     get_llm_profile_store,
@@ -187,7 +185,6 @@ def list_profiles(
 def get_profile(
     request: Request,
     name: ProfileName,
-    principal: Principal = Depends(check_api_credential),
     store: LLMProfileStore = Depends(get_llm_profile_store),
     provider_connections: ProviderConnectionStore = Depends(
         get_provider_connections_store
@@ -220,9 +217,6 @@ def get_profile(
     else:
         config = llm.model_dump(mode="json")
         config["api_key"] = None
-    if principal.role is Role.READ:
-        # Headers can carry account ids (e.g. chatgpt-account-id).
-        config.pop("extra_headers", None)
 
     return ProfileDetailResponse(
         name=name,
