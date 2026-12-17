@@ -1,0 +1,11 @@
+[
+  {
+    "feature": "S18.remote-files-git",
+    "result": "pass",
+    "proof": [
+      "scripted"
+    ],
+    "note": "bullet 2: pass",
+    "revision": "af5aeed7694afbade8faf9938f98aec025ed775474b3064d0aa13ca12fb4d857"
+  }
+]
