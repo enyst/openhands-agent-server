@@ -163,7 +163,7 @@ def _without_skill_bodies(
 
 
 def _without_headers(data: Any) -> Any:
-    """Agent JSON without ``extra_headers`` on its LLMs (``model`` and
+    """JSON without ``extra_headers`` on its LLMs (``model`` and
     ``usage_id`` mark a serialized LLM)."""
     if isinstance(data, dict):
         is_llm = "model" in data and "usage_id" in data
@@ -177,32 +177,17 @@ def _without_headers(data: Any) -> Any:
     return data
 
 
-def _state_value_without_headers(key: str, value: Any) -> Any:
-    """A state update's value with no LLM headers in its agent."""
-    if key == FULL_STATE_KEY:
-        return {**value, "agent": _without_headers(value.get("agent"))}
-    if isinstance(value, BaseModel):
-        value = value.model_dump(mode="json")
-    return _without_headers(value)
-
-
-_AGENT_KEYS = (FULL_STATE_KEY, "agent")
-
-
 def hide_llm_headers[E: Event | dict](event: E) -> E:
-    """``event`` (a model or its JSON) for a reader: a state update whose
-    agent's LLMs carry no ``extra_headers``, which can hold account ids
-    (e.g. ``chatgpt-account-id``). A copy; other events are returned as is."""
-    if isinstance(event, ConversationStateUpdateEvent) and event.key in _AGENT_KEYS:
-        value = _state_value_without_headers(event.key, event.value)
-        return event.model_copy(update={"value": value})
-    if (
-        isinstance(event, dict)
-        and event.get("kind") == "ConversationStateUpdateEvent"
-        and event.get("key") in _AGENT_KEYS
-    ):
-        value = _state_value_without_headers(event["key"], event["value"])
-        return cast(E, {**event, "value": value})
+    """``event`` (a model or its JSON) for a reader: a state update with no
+    ``extra_headers`` on its LLMs, which can hold account ids (e.g.
+    ``chatgpt-account-id``). A copy; other events are returned as is."""
+    if isinstance(event, ConversationStateUpdateEvent):
+        value = event.value
+        if isinstance(value, BaseModel):
+            value = value.model_dump(mode="json")
+        return event.model_copy(update={"value": _without_headers(value)})
+    if isinstance(event, dict) and event.get("kind") == "ConversationStateUpdateEvent":
+        return cast(E, {**event, "value": _without_headers(event["value"])})
     return event
 
 

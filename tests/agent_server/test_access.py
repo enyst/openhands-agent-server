@@ -607,4 +607,4 @@ def test_reader_state_update_has_no_llm_headers():
         assert value["llm"] == {"model": "m", "usage_id": "agent"}
         assert value["tools"] == agent["tools"]
     assert event.value["llm"]["extra_headers"] == {"a": "b"}  # a copy
-    assert hide_llm_headers(other) is other
+    assert hide_llm_headers(other) == other

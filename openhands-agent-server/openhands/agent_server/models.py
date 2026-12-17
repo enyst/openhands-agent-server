@@ -493,7 +493,7 @@ def _without_llm_headers(obj: Any) -> Any:
         update = {
             name: new
             for name in type(obj).model_fields
-            if (new := _without_llm_headers(old := getattr(obj, name, None))) is not old
+            if (new := _without_llm_headers(old := obj.__dict__.get(name))) is not old
         }
         if isinstance(obj, LLM) and obj.extra_headers:
             update["extra_headers"] = None
