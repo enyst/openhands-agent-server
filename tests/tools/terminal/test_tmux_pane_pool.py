@@ -454,3 +454,29 @@ def test_first_terminal_shell_gets_fallback_locale(
         session.close()
 
     assert "ctype=C.UTF-8" in obs.text
+
+
+@pytest.mark.parametrize("failures", [1, 3])
+def test_macos_pty_retry_keeps_task_window_settings(pool, monkeypatch, failures):
+    from openhands.tools.terminal.terminal import tmux_pane_pool as pool_module
+
+    new_window = pool_module._new_task_window
+    attempts = []
+
+    def allocate(*args):
+        attempts.append(args)
+        if len(attempts) <= failures:
+            raise LibTmuxException("fork failed: Device not configured")
+        return new_window(*args)
+
+    monkeypatch.setattr(pool_module, "sys", SimpleNamespace(platform="darwin"))
+    monkeypatch.setattr(pool_module, "_new_task_window", allocate)
+    if failures == 3:
+        with pytest.raises(LibTmuxException, match="Device not configured"):
+            pool.checkout()
+        assert len(attempts) == 3
+    else:
+        terminal = pool.checkout()
+        assert len(attempts) == 2
+        pool.checkin(terminal)
+    assert all(args == attempts[0] for args in attempts)

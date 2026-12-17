@@ -6,7 +6,9 @@ tmux session, enabling concurrent command execution across panes.
 
 from __future__ import annotations
 
+import sys
 import threading
+import time
 import uuid
 from collections import deque
 from collections.abc import Iterator, Mapping
@@ -15,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Final
 
 import libtmux
+from libtmux.exc import LibTmuxException
 
 from openhands.sdk.logger import get_logger
 from openhands.tools.terminal.constants import (
@@ -175,13 +178,24 @@ class TmuxPanePool:
         """Create a new PooledTmuxTerminal within the shared session."""
         assert self._session is not None
 
-        window, active_pane = _new_task_window(
-            self._session,
-            f"pane-{len(self._all_panes)}",
-            self.work_dir,
-            self.username,
-            build_terminal_env(self.env),
-        )
+        for attempt in range(3):
+            try:
+                window, active_pane = _new_task_window(
+                    self._session,
+                    f"pane-{len(self._all_panes)}",
+                    self.work_dir,
+                    self.username,
+                    build_terminal_env(self.env),
+                )
+                break
+            except LibTmuxException as exc:
+                if (
+                    sys.platform != "darwin"
+                    or "fork failed: Device not configured" not in str(exc)
+                    or attempt == 2
+                ):
+                    raise
+                time.sleep(0.05)
 
         # Use PooledTmuxTerminal which overrides close() to only kill
         # this terminal's window instead of the entire shared tmux session.

@@ -240,3 +240,20 @@ def test_missing_required_field_rejected(missing_field: str):
 def test_schema_version_rejects_non_integer():
     with pytest.raises(ValidationError, match="schema_version"):
         _manifest(schema_version="not-a-number")
+
+
+def test_additional_platform_artifacts_round_trip():
+    from openhands.agent_server.canvas_extensions.manifest import CanvasExtensionBackend
+
+    artifact = {"path": "bin/backend.tar.gz", "sha256": "0" * 64}
+    backend = CanvasExtensionBackend.model_validate(
+        {
+            "schema_version": 1,
+            "argv": ["{artifact_dir}/server"],
+            "artifacts": {"linux-amd64": artifact},
+            "additional_artifacts": {"darwin-arm64": artifact},
+        }
+    )
+    saved = backend.model_dump(mode="json")
+    assert saved["additional_artifacts"]["darwin-arm64"]["sha256"] == "0" * 64
+    assert set(saved["artifacts"]) == {"linux-amd64"}
