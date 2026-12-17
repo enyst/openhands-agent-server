@@ -282,3 +282,7 @@ Every server here is `programs/S09/mcp_server.py`, a small FastMCP server the pr
 - Whether an MCP server keeps per-session state for the agent depends on what the client negotiated, not on the `transport` field: a streamable-HTTP or stdio server that answers `server/discover` gets a sessionless connection (a new session id per call, no standing notification stream), so a server that stores login or progress under the session id loses it between calls. Check `client.initialize_result is None` on the client `create_mcp_tools` returns.
 - With `mcp_startup_budget`, the `SystemPromptEvent` is written at initialization with only the tools of servers ready by then and is not updated when late servers join; `conversation.agent.tools_map` and the LLM call's `tools` are the current list. Tools added with `add_mcp_servers` are likewise not in it.
 - `add_mcp_servers` connects synchronously (up to the 30 s runtime timeout per server) when the agent is initialized; it checks only an explicit `transport="sse"`, so a `/sse` URL without `transport` is tried as streamable HTTP.
+
+## Local regression programs
+
+- Run `control-sdk program S09/runtime --arg retry`. With the retry change in Server #44, a failed local MCP server can be replaced. The scripted turn finishes and uses the replacement echo tool.

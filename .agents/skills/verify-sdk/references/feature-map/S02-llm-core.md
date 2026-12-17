@@ -406,3 +406,7 @@ The scripted bullets point a real `LLM` (`openai/...`, `anthropic/...`) at `prog
 - The output budget default (at most 16384) applies to every model, so a model that advertises 64000 output tokens still gets 16384 per request until `max_output_tokens` is set.
 - Inline images from `localhost`/private addresses are refused unless `OH_INLINE_IMAGE_ALLOW_PRIVATE_HOSTS=1`; `force_string_serializer` keeps the list form for turns that carry an image.
 - For `zai/` models `max_output_tokens` is sent as `max_completion_tokens`, which LiteLLM's zai provider does not accept: with the default `drop_params=True` the request carries no output limit, and with `drop_params=False` every call fails with `LLMBadRequestError` (`UnsupportedParamsError: zai does not support parameters: ['max_completion_tokens']`) before anything is sent; `openai/` models send `max_completion_tokens` ([#7118](https://github.com/OpenHands/software-agent-sdk/issues/7118), `S02.completion`).
+
+## Local regression programs
+
+- Run `control-sdk program S02/llm_calls --arg long-prompt-wordings`. Inspect the mapped exception for each local provider response. Only the OpenAI fixture currently maps to a context-window exception.

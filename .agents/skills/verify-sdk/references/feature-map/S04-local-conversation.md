@@ -435,6 +435,15 @@ Scripted bullets use the SDK's `TestLLM` (`--script`, or `make_llm(script=...)` 
     --check answer.callback_matches_storage eq true --check finish.callback_matches_storage eq true
   ```
 
+### Turn pickup and pause
+
+Run these scripted fixtures with a local workspace. The first sends a second message while the conversation is running. The second pauses during a slow tool step.
+
+```sh
+control-sdk program S04/turn_pickup --arg turns
+control-sdk program S04/control --arg pause-during-tool
+```
+
 ## Gotchas
 
 - `RemoteConversation.send_message(..., sender=...)` does not record the sender: the server saves the message with `sender: null` ([#7004](https://github.com/OpenHands/software-agent-sdk/issues/7004)); `S04.conversation-sender` holds for local conversations only. Over REST only a conversation sender is recorded (agent-server `F06.send-sender-conversation`).
@@ -456,3 +465,9 @@ Scripted bullets use the SDK's `TestLLM` (`--script`, or `make_llm(script=...)` 
 - With tmux available the terminal runs in a pane pool and each call first sends Ctrl+C to a command left running by a no-change timeout, so a program waiting on `input()` cannot be answered (`is_input=True` gets `No previous running command to interact with.`); the Python REPL survives only because it ignores Ctrl+C.
 - Each terminal starts its own tmux server with a socket under `$TMUX_TMPDIR/tmux-<uid>/`; the socket file stays after `close()` stops the server, so count live servers (`tmux -S <socket> ls`), not files.
 - A full disk (`ENOSPC`) during a run: `run()`/`arun()` raise a raw `OSError`, not `ConversationRunError`; no `ConversationErrorEvent` is recorded; `base_state.json` keeps `running` while the in-memory status is `error`; and until space is freed every `with conversation.state:`, read-only ones too, raises `ENOSPC`. Once space returns the state saves `error`, and a reopened conversation runs on without duplicate events ([#7102](https://github.com/OpenHands/software-agent-sdk/issues/7102), `S04.run-error`).
+
+## Local regression programs
+
+- Run `control-sdk program S04/turn_pickup --arg turns`. Compare event order and conversation IDs over two turns.
+- Run `control-sdk program S04/control --arg pause-during-tool`. Inspect the pause state before and after the active tool returns.
+- Run `control-sdk program S04/lifecycle --arg full-disk`. With the storage recovery change in Server #44, the synthetic store reports ENOSPC. Both run methods raise ConversationRunError.

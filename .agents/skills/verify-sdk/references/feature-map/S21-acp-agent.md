@@ -335,3 +335,7 @@ Preconditions:
 - ACP turn and tool spans mask secrets, but the generic `conversation.send_message` span records the user's message as typed, so a secret pasted into a message shows up there.
 - When the ACP server sends a `usage_update` with `cost`, the SDK records the delta of the cumulative amount per session. A server that reports per-turn rather than cumulative cost is under-counted.
 - ACP startup is not retried: a single stall before a session exists (spawn, `initialize`) past `acp_startup_timeout` ends the turn in ERROR with `ACPStartupTimeout` and the server never receives `session/prompt`; the next `run()` starts a fresh subprocess that usually succeeds. The message is always `ACP startup timed out after Ns waiting for the ACP server to spawn, authenticate, and create/load a session`, whichever step stalled ([#7101](https://github.com/OpenHands/software-agent-sdk/issues/7101), `S21.timeouts-retry`).
+
+## Local regression programs
+
+- Run `control-sdk program S21/acp_conversation --arg timeouts`. Run the local ACP fixture. Inspect the cancellation count and final state after the idle timeout.
