@@ -372,7 +372,11 @@ def _read_page(events: EventLog, start: int, stop: int) -> list[tuple[int, Event
 
 
 async def _replay(
-    events: EventLog, start: int, stop: int, subscriber: _SessionSubscriber
+    events: EventLog,
+    start: int,
+    stop: int,
+    writer: _ConnectionWriter,
+    reader: bool = False,
 ) -> bool:
     """Send ``[start, stop)`` from disk, in pages, yielding between them."""
     loop = asyncio.get_running_loop()
@@ -382,8 +386,8 @@ async def _replay(
             None, _read_page, events, page_start, page_stop
         )
         for seq, event in page:
-            frame = DurableFrame(seq=seq, event=subscriber._shown(event))
-            if not subscriber.writer.send(frame):
+            shown = hide_llm_headers(event) if reader else event
+            if not writer.send(DurableFrame(seq=seq, event=shown)):
                 return False
             # Per frame, not per page: only the writer task drains pending
             # bytes, and a page of large events can otherwise blow the budget
@@ -513,7 +517,7 @@ async def session_socket(
         replayed = False
         if after_seq is not None and through_seq is not None:
             start = events.index_after_seq(after_seq)
-            if not await _replay(events, start, length, subscriber):
+            if not await _replay(events, start, length, writer, subscriber.reader):
                 return
             replayed = True
 
