@@ -246,6 +246,26 @@ def test_reader_cannot_ask_for_secrets(make_client, reader):
     assert make_client().get("/api/settings", headers=headers).status_code == 403
 
 
+def test_reader_does_not_get_llm_extra_headers(make_client, reader, writer):
+    """Headers can carry account ids (e.g. chatgpt-account-id)."""
+    headers = {"chatgpt-account-id": "acct-synthetic"}
+    llm = {"model": "openai/gpt-4o", "api_key": "sk-x", "extra_headers": headers}
+    client = make_client()
+    saved = client.post("/api/profiles/hdr", headers=writer, json={"llm": llm})
+    assert saved.status_code == 201
+    assert client.post("/api/profiles/hdr/activate", headers=writer).is_success
+
+    for path, llm_of in [
+        ("/api/profiles/hdr", lambda body: body["config"]),
+        ("/api/settings", lambda body: body["agent_settings"]["llm"]),
+    ]:
+        as_writer = llm_of(client.get(path, headers=writer).json())
+        as_reader = llm_of(client.get(path, headers=reader).json())
+        assert as_writer["extra_headers"] == headers, path
+        assert "extra_headers" not in as_reader, path
+        assert as_reader["model"] == "openai/gpt-4o", path
+
+
 def test_openai_routes_stay_write_only(make_client, reader):
     assert make_client().get("/v1/models", headers=reader).status_code == 401
 
