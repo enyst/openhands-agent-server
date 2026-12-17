@@ -16,8 +16,8 @@ from fastapi import (
 )
 from starlette.responses import JSONResponse
 
-from openhands.agent_server.access import reads, shows_llms
-from openhands.agent_server.auth import Principal
+from openhands.agent_server.access import reads
+from openhands.agent_server.auth import Principal, Role
 from openhands.agent_server.conversation_registry import ConversationRegistry
 from openhands.agent_server.conversation_service import ConversationService
 from openhands.agent_server.dependencies import (
@@ -28,7 +28,7 @@ from openhands.agent_server.dependencies import (
     get_settings_store,
 )
 from openhands.agent_server.errors import GatewayTimeout, error_responses
-from openhands.agent_server.event_service import EventService
+from openhands.agent_server.event_service import EventService, hide_llm_headers
 from openhands.agent_server.exceptions import ConversationArchived, ServiceInactive
 from openhands.agent_server.experimental_features import (
     host_experimental_features,
@@ -120,7 +120,6 @@ def normalize_datetime_to_server_timezone(dt: datetime) -> datetime:
     "/search", responses=error_responses({NotFound: "Conversation not found"})
 )
 @reads
-@shows_llms
 async def search_conversation_events(
     page_id: Annotated[
         str | None,
@@ -157,6 +156,7 @@ async def search_conversation_events(
         Query(title="Filter: event timestamp < this datetime"),
     ] = None,
     event_service: EventService = Depends(get_event_service),
+    principal: Principal = Depends(check_api_credential),
 ) -> JSONResponse:
     """Search / List local events"""
 
@@ -179,14 +179,17 @@ async def search_conversation_events(
     else:
         items = page.items
         next_page_id = page.next_page_id
+    items = [
+        dict(event)
+        if isinstance(event, dict)
+        else event.model_dump(mode="json", exclude_none=True)
+        for event in items
+    ]
+    if principal.role is Role.READ:
+        items = [hide_llm_headers(event) for event in items]
     return JSONResponse(
         {
-            "items": [
-                dict(event)
-                if isinstance(event, dict)
-                else event.model_dump(mode="json", exclude_none=True)
-                for event in items
-            ],
+            "items": items,
             "next_page_id": next_page_id,
         }
     )
@@ -243,37 +246,39 @@ async def count_conversation_events(
     "/{event_id}", responses=error_responses({NotFound: "Item not found"})
 )
 @reads
-@shows_llms
 async def get_conversation_event(
     event_id: str,
     event_service: EventService = Depends(get_event_service),
+    principal: Principal = Depends(check_api_credential),
 ) -> Event:
     """Get a local event given an id"""
     event = await event_service.get_event(event_id)
     if event is None:
         raise NotFound()
-    return event
+    return hide_llm_headers(event) if principal.role is Role.READ else event
 
 
 @event_read_router.get("")
 @reads
-@shows_llms
 async def batch_get_conversation_events(
     event_ids: list[str],
     event_service: EventService = Depends(get_event_service),
+    principal: Principal = Depends(check_api_credential),
 ) -> list[Event | None]:
     """Get a batch of local events given their ids, returning null for any
     missing item."""
     events = await event_service.batch_get_events(event_ids)
+    if principal.role is Role.READ:
+        events = [e and hide_llm_headers(e) for e in events]
     return events
 
 
 @event_read_router.post("/batch")
 @reads
-@shows_llms
 async def batch_get_conversation_events_via_post(
     event_ids: list[str],
     event_service: EventService = Depends(get_event_service),
+    principal: Principal = Depends(check_api_credential),
 ) -> list[Event | None]:
     """Browser-safe form of the batch get above.
 
@@ -283,6 +288,8 @@ async def batch_get_conversation_events_via_post(
     ordered list, with null for any missing item. The GET route is unchanged.
     """
     events = await event_service.batch_get_events(event_ids)
+    if principal.role is Role.READ:
+        events = [e and hide_llm_headers(e) for e in events]
     return events
 
 

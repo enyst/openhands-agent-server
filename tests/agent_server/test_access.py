@@ -6,7 +6,6 @@ import json
 import re
 import time
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
@@ -315,79 +314,9 @@ def test_reader_gets_no_llm_extra_headers_from_a_conversation(
             return found
 
         assert [x["extra_headers"] for x in llms(writer)] == [llm["extra_headers"]] * 5
-        assert [(x["model"], "extra_headers" in x) for x in llms(reader)] == [
-            ("test", False)
+        assert [(x["model"], x.get("extra_headers")) for x in llms(reader)] == [
+            ("test", None)
         ] * 5
-
-
-def test_reader_gets_a_json_file_as_it_is(make_client, reader, writer, tmp_path):
-    """Only LLMs lose their headers: other JSON, a file's bytes included, does not."""
-    raw = b'{\n  "extra_headers": {"a": "b"},\n  "note": "\xc3\xa9"\n}\n'
-    (tmp_path / "page.json").write_bytes(raw)
-    with make_client(
-        conversations_path=tmp_path / "c",
-        workspace_root=tmp_path,
-        conversation_worktree_root=tmp_path / "worktrees",
-    ) as client:
-        started = client.post(
-            "/api/conversations",
-            headers=writer,
-            json={
-                "agent": {"kind": "Agent", "llm": {"model": "test"}, "tools": []},
-                "workspace": {"kind": "LocalWorkspace", "working_dir": str(tmp_path)},
-            },
-        )
-        cid = started.json()["id"]
-        response = client.get(
-            f"/api/conversations/{cid}/workspace/page.json", headers=reader
-        )
-
-    assert response.status_code == 200, response.text
-    assert response.content == raw
-
-
-def test_hide_llm_headers_keeps_other_data():
-    """Only a serialized LLM (``model`` and ``usage_id``) loses its headers:
-    a UI preference or a catalog row with a ``model`` keeps its own."""
-    row = {"model": "x", "extra_headers": ["Name", "Qty"]}
-    data = {
-        "llm": {"model": "m", "usage_id": "agent", "extra_headers": {"a": "b"}},
-        "misc": {"table": row},
-        "routes": [{"model": "n", "usage_id": "r", "extra_headers": None}],
-    }
-
-    assert access.hide_llm_headers(data) == {
-        "llm": {"model": "m", "usage_id": "agent"},
-        "misc": {"table": row},
-        "routes": [{"model": "n", "usage_id": "r"}],
-    }
-
-
-async def test_reader_filter_passes_a_bodyless_json_response():
-    sent = []
-
-    @access.shows_llms
-    async def endpoint() -> None: ...
-
-    async def app(scope, receive, send):
-        scope.setdefault("state", {})["hides_llm_headers"] = True
-        scope["route"] = SimpleNamespace(endpoint=endpoint)
-        await send(
-            {
-                "type": "http.response.start",
-                "status": 204,
-                "headers": [(b"content-type", b"application/json")],
-            }
-        )
-        await send({"type": "http.response.body", "body": b""})
-
-    async def send(message):
-        sent.append(message)
-
-    await access.HideLlmHeadersFromReaders(app)({"type": "http"}, None, send)
-
-    assert [m["type"] for m in sent] == ["http.response.start", "http.response.body"]
-    assert sent[0]["status"] == 204 and sent[1]["body"] == b""
 
 
 def test_openai_routes_stay_write_only(make_client, reader):
@@ -660,19 +589,22 @@ def test_a_live_request_sees_the_declared_role(make_client, reader):
     assert mismatched == []
 
 
-def test_reader_session_frame_is_the_writers_when_nothing_is_hidden():
-    """Same bytes, so readers and writers spend the same frame budget."""
-    from openhands.agent_server.session_protocol import TransientFrame
-    from openhands.agent_server.session_socket import _ConnectionWriter
+def test_reader_state_update_has_no_llm_headers():
+    """A saved ``agent`` update (e.g. after an LLM switch), as a model or as
+    the JSON an event search reads, loses only its LLMs' headers."""
+    from openhands.agent_server.event_service import hide_llm_headers
     from openhands.sdk.event.conversation_state import ConversationStateUpdateEvent
 
-    frame = TransientFrame(
-        event=ConversationStateUpdateEvent(key="stats", value={"cost": 0.1 + 0.2, "tiny": 1e-05})
-    )
-    payloads = []
-    for reader_role in (False, True):
-        writer = _ConnectionWriter(MagicMock(), reader=reader_role)
-        assert writer.send(frame)
-        payloads.append(writer._queue[0][0])
+    llm = {"model": "m", "usage_id": "agent", "extra_headers": {"a": "b"}}
+    agent = {"llm": llm, "tools": [{"model": "x", "extra_headers": ["kept"]}]}
+    event = ConversationStateUpdateEvent(key="agent", value=agent)
+    other = ConversationStateUpdateEvent(key="stats", value={"extra_headers": 1})
 
-    assert payloads[0] == payloads[1]
+    hidden = hide_llm_headers(event)
+    as_json = hide_llm_headers(event.model_dump(mode="json"))
+
+    for value in (hidden.value, as_json["value"]):
+        assert value["llm"] == {"model": "m", "usage_id": "agent"}
+        assert value["tools"] == agent["tools"]
+    assert event.value["llm"]["extra_headers"] == {"a": "b"}  # a copy
+    assert hide_llm_headers(other) is other

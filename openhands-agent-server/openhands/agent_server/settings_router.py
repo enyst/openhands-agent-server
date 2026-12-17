@@ -11,9 +11,11 @@ from openhands.agent_server._secrets_exposure import (
     profile_key_mismatch,
     translate_missing_cipher,
 )
-from openhands.agent_server.access import reads, shows_llms
+from openhands.agent_server.access import reads
+from openhands.agent_server.auth import Principal, Role
 from openhands.agent_server.config import Config
 from openhands.agent_server.dependencies import (
+    check_api_credential,
     get_agent_profile_store,
     get_config,
     get_secrets_store,
@@ -141,9 +143,9 @@ def _validate_secret_name(name: str) -> None:
     responses={409: {"description": "settings.json exists but cannot be read"}},
 )
 @reads
-@shows_llms
 async def get_settings(
     request: Request,
+    principal: Principal = Depends(check_api_credential),
     config: Config = Depends(get_config),
     store: FileSettingsStore = Depends(get_settings_store),
 ) -> SettingsResponse:
@@ -195,7 +197,7 @@ async def get_settings(
 
     context = build_expose_context(expose_mode, config.cipher)
     with translate_missing_cipher():
-        return SettingsResponse(
+        response = SettingsResponse(
             agent_settings=settings.agent_settings.model_dump(
                 mode="json", context=context
             ),
@@ -208,6 +210,10 @@ async def get_settings(
             active_meta_profile=settings.active_meta_profile,
             misc_settings=settings.misc_settings,
         )
+    if principal.role is Role.READ:
+        # Headers can carry account ids (e.g. chatgpt-account-id).
+        response.agent_settings.get("llm", {}).pop("extra_headers", None)
+    return response
 
 
 @settings_router.patch(SETTINGS_PATH, response_model=SettingsResponse)
