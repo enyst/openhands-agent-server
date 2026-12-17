@@ -95,6 +95,7 @@ class ServerInfo(BaseModel):
             "subscription_custom_model_ids_v1",
             "conversation_configuration_additions_v1",
             "conversation_mcp_install_v1",
+            "conversation_budget_v1",
         ]
     )
     app_backend_ingress_url: str | None = Field(

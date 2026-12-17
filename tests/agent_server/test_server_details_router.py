@@ -127,6 +127,7 @@ def test_server_info_reports_credential_binding_probe(client):
         "subscription_custom_model_ids_v1",
         "conversation_configuration_additions_v1",
         "conversation_mcp_install_v1",
+        "conversation_budget_v1",
     } <= set(payload["capabilities"])
     assert payload["conversation_runtime"] == "local"
 
