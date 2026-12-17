@@ -223,13 +223,14 @@ async def search_conversations(
         Query(title="Sort order for conversations"),
     ] = ConversationSortOrder.CREATED_AT_DESC,
     include_skills: Annotated[bool, Query(title=INCLUDE_SKILLS_PARAM_TITLE)] = False,
+    archived: Annotated[bool | None, Query(title="Filter by archive state")] = None,
     conversation_service: ConversationService = Depends(get_conversation_service),
     registry: ConversationRegistry = Depends(get_conversation_registry),
     principal: Principal = Depends(check_api_credential),
 ) -> ConversationPage:
     """Search / List conversations"""
     page = await conversation_service.search_conversations(
-        page_id, limit, status, sort_order
+        page_id, limit, status, sort_order, archived=archived
     )
     if not include_skills:
         # ``model_copy`` rather than in-place mutation so we never
@@ -261,10 +262,11 @@ async def count_conversations(
         ConversationExecutionStatus | None,
         Query(title="Optional filter by conversation execution status"),
     ] = None,
+    archived: Annotated[bool | None, Query(title="Filter by archive state")] = None,
     conversation_service: ConversationService = Depends(get_conversation_service),
 ) -> int:
     """Count conversations matching the given filters"""
-    count = await conversation_service.count_conversations(status)
+    count = await conversation_service.count_conversations(status, archived=archived)
     return count
 
 
