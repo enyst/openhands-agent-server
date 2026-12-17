@@ -57,6 +57,7 @@ class TokenUsage(BaseModel):
         default=0, ge=0, description="Per turn tokens must be non-negative"
     )
     response_id: str = Field(default="")
+    attempt_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
     def __add__(self, other: "TokenUsage") -> "TokenUsage":
         """Add two TokenUsage instances together."""
@@ -274,6 +275,7 @@ class Metrics(MetricsSnapshot):
         reasoning_tokens: int = 0,
         *,
         model_name: str | None = None,
+        attempt_id: str | None = None,
     ) -> None:
         """Add a single usage record."""
         # Token each turn for calculating context usage.
@@ -289,6 +291,7 @@ class Metrics(MetricsSnapshot):
             context_window=context_window,
             per_turn_token=per_turn_token,
             response_id=response_id,
+            attempt_id=attempt_id,
         )
         self.token_usages.append(usage)
 
@@ -318,6 +321,7 @@ class Metrics(MetricsSnapshot):
                 cache_write_tokens=cache_write_tokens,
                 context_window=context_window,
                 response_id=response_id,
+                attempt_id=attempt_id,
                 reasoning_tokens=reasoning_tokens,
                 model_name=model_name,
             )
