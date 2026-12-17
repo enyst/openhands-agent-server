@@ -22,7 +22,7 @@ The combined Server ledgers recorded 524 passing, 697 failed, 84 blocked, and 5 
 
 ## Outstanding checks
 
-The [ordinary recipe follow-up](FOLLOW-UP.md) lists the exact IDs and the affected branches for fresh replays.
+The [prioritized recipe follow-up](FOLLOW-UP.md) explains the first checks to replay. The [branch status appendix](RECIPE-STATUS.md) indexes non-pass results by routine recipe ID, including branches that share an ID with a passing check.
 
 - Restore the prescribed model fixture for the Server model-dependent families and the SDK live bullets. Do not select a different provider to fill the gap. These include F03 deferred-init child completion, model-backed F09 branches, F30 gateway behavior, and model-backed F32, F39, F40, and F42 coverage.
 - Recheck F18 agent schema with the `agent_reset` condenser selected. The default summarizing condenser does not carry `warning_thresholds` or `emergency_summary`. Refresh the experimental settings inventory and migration recipes for the retired reactions switch and changed positions. Re-run the released-Server upgrade recipe with GitHub tag access.

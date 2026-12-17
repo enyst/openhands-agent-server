@@ -1,6 +1,6 @@
 # Ordinary recipe follow-up
 
-The recipe IDs below locate the ordinary unresolved behaviors on the 2026-12-17 pinned builds. Some IDs belong to more than one recipe bullet. The table identifies the affected branch so a passing observation elsewhere does not close it. Model-backed work requires the prescribed provider fixture. Sensitive observations are handled in private triage.
+This table prioritizes selected ordinary unresolved behaviors on the 2026-12-17 pinned builds. The [branch status appendix](RECIPE-STATUS.md) indexes the wider set of routine non-pass results. Some IDs belong to more than one recipe bullet. The table identifies the affected branch so a passing observation elsewhere does not close it. Model-backed work requires the prescribed provider fixture. Sensitive observations are handled in private triage.
 
 ## Server
 
