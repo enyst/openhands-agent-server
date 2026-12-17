@@ -1,0 +1,30 @@
+{
+  "recipe": "F40.runtime-env",
+  "sourcePin": "cf225ff663cabecc1b180abe4b7bc9167dd28429dd1813e0ab2602ffb5dd2cca",
+  "fixture": "Fresh idle synthetic conversation per host setting",
+  "checks": [
+    {
+      "hostOverride": "on",
+      "storedDecisionCards": false,
+      "tools": [
+        "ask_user"
+      ],
+      "staleAnswerStatus": 400,
+      "conversationDeleted": true
+    },
+    {
+      "hostOverride": "off",
+      "storedDecisionCards": false,
+      "tools": [],
+      "staleAnswerStatus": 400,
+      "conversationDeleted": true
+    },
+    {
+      "hostOverride": "absent",
+      "storedDecisionCards": false,
+      "tools": [],
+      "staleAnswerStatus": 409,
+      "conversationDeleted": true
+    }
+  ]
+}
