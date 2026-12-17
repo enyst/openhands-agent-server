@@ -27,6 +27,7 @@ from typing import (
     get_args,
     get_origin,
 )
+from uuid import uuid4
 
 from pydantic import (
     BaseModel,
@@ -264,6 +265,10 @@ def __getattr__(name: str) -> Any:
 
         return LLMCallContext
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def _new_attempt_id() -> str:
+    return uuid4().hex
 
 
 class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
@@ -1399,7 +1404,11 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
             yield item
 
     def _build_completion_result(
-        self, resp: ModelResponse, session: LLMSession | None = None
+        self,
+        resp: ModelResponse,
+        session: LLMSession | None = None,
+        *,
+        attempt_id: str | None = None,
     ) -> LLMResponse:
         """Convert a raw :class:`ModelResponse` into an :class:`LLMResponse`."""
         if session is None:
@@ -1410,10 +1419,15 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
             message=message,
             metrics=session.metrics.get_snapshot(),
             raw_response=resp,
+            attempt_id=attempt_id,
         )
 
     def _build_responses_result(
-        self, resp: ResponsesAPIResponse, session: LLMSession | None = None
+        self,
+        resp: ResponsesAPIResponse,
+        session: LLMSession | None = None,
+        *,
+        attempt_id: str | None = None,
     ) -> LLMResponse:
         """Convert a raw :class:`ResponsesAPIResponse` into an :class:`LLMResponse`."""
         if session is None:
@@ -1423,6 +1437,7 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
             message=message,
             metrics=session.metrics.get_snapshot(),
             raw_response=resp,
+            attempt_id=attempt_id,
         )
 
     def _build_responses_call_kwargs(
@@ -1514,6 +1529,7 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
         *,
         stream: object = None,
         transport: ResponsesTransport | None = None,
+        attempt_id: str | None = None,
     ) -> ResponsesAPIResponse:
         """Validate and patch the completed response from a Responses stream.
 
@@ -1544,6 +1560,7 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
         session.telemetry.on_response(
             completed_resp,
             provider_info=self._provider_info,
+            attempt_id=attempt_id,
             wire_cost_header=header,
             wire_usage=wire_usage,
         )
@@ -1852,6 +1869,7 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
         cc_tools: list[ChatCompletionToolParam],
         add_security_risk_prediction: bool,
         session: LLMSession | None = None,
+        attempt_id: str | None = None,
     ) -> ModelResponse:
         """Post-process a chat completion response inside the retry boundary.
 
@@ -1880,6 +1898,7 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
         session.telemetry.on_response(
             resp,
             raw_resp=raw_resp,
+            attempt_id=attempt_id,
             provider_info=self._provider_info,
         )
 
@@ -2049,7 +2068,8 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
         )
 
         @self._make_retry_decorator()
-        def _one_attempt(**retry_kwargs: Any) -> ModelResponse:
+        def _one_attempt(**retry_kwargs: Any) -> tuple[ModelResponse, str]:
+            attempt_id = _new_attempt_id()
             session.telemetry.on_request(telemetry_ctx=telemetry_ctx)
             final_kwargs = {**call_kwargs, **retry_kwargs}
             resp = self._transport_call(
@@ -2065,11 +2085,13 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
                 cc_tools=cc_tools,
                 add_security_risk_prediction=add_security_risk_prediction,
                 session=session,
+                attempt_id=attempt_id,
             )
-            return resp
+            return resp, attempt_id
 
         try:
-            return self._build_completion_result(_one_attempt(), session)
+            result, attempt_id = _one_attempt()
+            return self._build_completion_result(result, session, attempt_id=attempt_id)
         except Exception as e:
             # If the prompt cache content is too small for the provider's
             # minimum token threshold (e.g., Vertex AI requires ≥4096 tokens),
@@ -2172,7 +2194,8 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
 
         @self._make_retry_decorator()
         @self._async_hard_timeout_decorator()
-        async def _one_attempt(**retry_kwargs: Any) -> ModelResponse:
+        async def _one_attempt(**retry_kwargs: Any) -> tuple[ModelResponse, str]:
+            attempt_id = _new_attempt_id()
             session.telemetry.on_request(telemetry_ctx=telemetry_ctx)
             final_kwargs = {**call_kwargs, **retry_kwargs}
             resp = await self._atransport_call(
@@ -2188,11 +2211,13 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
                 cc_tools=cc_tools,
                 add_security_risk_prediction=add_security_risk_prediction,
                 session=session,
+                attempt_id=attempt_id,
             )
-            return resp
+            return resp, attempt_id
 
         try:
-            return self._build_completion_result(await _one_attempt(), session)
+            result, attempt_id = await _one_attempt()
+            return self._build_completion_result(result, session, attempt_id=attempt_id)
         except Exception as e:
             # If the prompt cache content is too small for the provider's
             # minimum token threshold (e.g., Vertex AI requires ≥4096 tokens),
@@ -2317,7 +2342,8 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
         )
 
         @self._make_retry_decorator()
-        def _one_attempt(**retry_kwargs: Any) -> ResponsesAPIResponse:
+        def _one_attempt(**retry_kwargs: Any) -> tuple[ResponsesAPIResponse, str]:
+            attempt_id = _new_attempt_id()
             session.telemetry.on_request(telemetry_ctx=telemetry_ctx)
             final_kwargs = {**call_kwargs, **retry_kwargs}
             litellm_kwargs = self._build_responses_call_kwargs(
@@ -2339,10 +2365,11 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
                 session.telemetry.on_response(
                     ret,
                     provider_info=self._provider_info,
+                    attempt_id=attempt_id,
                     wire_cost_header=transport.buffered_header if wire_usage else None,
                     wire_usage=wire_usage,
                 )
-                return ret
+                return ret, attempt_id
 
             # When stream=True, LiteLLM returns a streaming
             # iterator rather than a single ResponsesAPIResponse.
@@ -2382,12 +2409,14 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
                     session,
                     stream=ret,
                     transport=transport,
-                )
+                    attempt_id=attempt_id,
+                ), attempt_id
 
             raise AssertionError(f"Expected ResponsesAPIResponse, got {type(ret)}")
 
         try:
-            return self._build_responses_result(_one_attempt(), session)
+            result, attempt_id = _one_attempt()
+            return self._build_responses_result(result, session, attempt_id=attempt_id)
         except Exception as e:
             # If the prompt cache content is too small for the provider's
             # minimum token threshold (e.g., Vertex AI requires ≥4096 tokens),
@@ -2501,7 +2530,8 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
         @self._async_hard_timeout_decorator()
         async def _one_attempt(
             **retry_kwargs: Any,
-        ) -> ResponsesAPIResponse:
+        ) -> tuple[ResponsesAPIResponse, str]:
+            attempt_id = _new_attempt_id()
             session.telemetry.on_request(telemetry_ctx=telemetry_ctx)
             final_kwargs = {**call_kwargs, **retry_kwargs}
             auth_values = await self._aget_litellm_auth_values()
@@ -2528,10 +2558,11 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
                 session.telemetry.on_response(
                     ret,
                     provider_info=self._provider_info,
+                    attempt_id=attempt_id,
                     wire_cost_header=transport.buffered_header if wire_usage else None,
                     wire_usage=wire_usage,
                 )
-                return ret
+                return ret, attempt_id
 
             # When stream=True, LiteLLM returns a streaming
             # iterator rather than a single ResponsesAPIResponse.
@@ -2593,12 +2624,14 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
                     session,
                     stream=ret,
                     transport=transport,
-                )
+                    attempt_id=attempt_id,
+                ), attempt_id
 
             raise AssertionError(f"Expected ResponsesAPIResponse, got {type(ret)}")
 
         try:
-            return self._build_responses_result(await _one_attempt(), session)
+            result, attempt_id = await _one_attempt()
+            return self._build_responses_result(result, session, attempt_id=attempt_id)
         except Exception as e:
             # If the prompt cache content is too small for the provider's
             # minimum token threshold (e.g., Vertex AI requires ≥4096 tokens),
