@@ -951,7 +951,6 @@ def test_invalid_container_options_are_rejected(tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     ("feature", "tail", "body"),
     [
-        ("conversation_reactions", "reactions", {"emoji": "+1"}),
         ("ask_user", "ask_user/answer", {"ask_id": "a", "option_index": 0}),
     ],
 )

@@ -27419,10 +27419,6 @@ export type ReactToMessageApiConversationsConversationIdReactionsPostErrors = {
    */
   404: unknown;
   /**
-   * Conversation reactions are turned off
-   */
-  409: unknown;
-  /**
    * Validation Error
    */
   422: HttpValidationError;
