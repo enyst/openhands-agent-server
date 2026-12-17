@@ -348,3 +348,7 @@ Preconditions:
 - With the tmux pane pool, a follow-up (`is_input`, an empty command or a `C-x` key) reaches a command left running by a no-change timeout, but a plain command does not: the pool sends that command Ctrl+C and types `clear` before running the new command, so a REPL that ignores Ctrl+C sees `KeyboardInterrupt` and `NameError: name 'clear' is not defined` ([#6752](https://github.com/OpenHands/software-agent-sdk/issues/6752), open, waiting on a decision of which behavior is intended; `S04.interactive-terminal` carries the known failure). The subprocess backend refuses the plain command instead and tells the model to use `is_input`.
 - `max_observation_wait_seconds` bounds the wait inside one call's output loop only, not the whole tool call: shell setup, pane-pool queueing and blocking backend I/O come on top, so allow some slack over N. A command that is still running when the cap hits keeps running; poll it with `""` or stop it with `C-c`.
 - The closed-terminal observation after `exit` on the subprocess backend carries the whole last screen, including the previous prompt's raw `###PS1JSON###` block and the typed command, not only the command's own output.
+
+## Local terminal dimensions
+
+Run `control-sdk program S14/terminal --arg tmux`. The `size` step reports the rows, columns and terminal capability width from the running shell.
