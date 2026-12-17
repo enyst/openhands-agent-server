@@ -166,6 +166,10 @@ class CanvasExtensionBackend(BaseModel):
     artifacts: dict[BackendPlatform, CanvasExtensionBackendArtifact] = Field(
         min_length=1
     )
+    additional_artifacts: dict[str, CanvasExtensionBackendArtifact] = Field(
+        default_factory=dict,
+        description="Additional platform artifacts; unknown platforms are ignored.",
+    )
     argv: list[str] = Field(min_length=1)
     health: CanvasExtensionBackendHealth = Field(
         default_factory=CanvasExtensionBackendHealth
