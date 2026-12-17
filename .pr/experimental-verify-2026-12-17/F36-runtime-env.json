@@ -1,0 +1,93 @@
+{
+  "ok": true,
+  "file": "F36-projects.md",
+  "summary": {
+    "pass": 10,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "blocked": 0,
+    "skipped": 0,
+    "no-commands": 0
+  },
+  "bullets": [
+    {
+      "bullet": "Preconditions",
+      "ids": [],
+      "status": "pass",
+      "elapsed_ms": 1422
+    },
+    {
+      "bullet": "Create a project (`F36.create`).",
+      "ids": [
+        "F36.create"
+      ],
+      "status": "pass",
+      "elapsed_ms": 940
+    },
+    {
+      "bullet": "Coordinator (`F36.coordinator`).",
+      "ids": [
+        "F36.coordinator"
+      ],
+      "status": "pass",
+      "elapsed_ms": 6392
+    },
+    {
+      "bullet": "Project memory over REST (`F36.memory-rest`).",
+      "ids": [
+        "F36.memory-rest"
+      ],
+      "status": "pass",
+      "elapsed_ms": 2613
+    },
+    {
+      "bullet": "Projects turned off and on (`F36.flag-off`).",
+      "ids": [
+        "F36.flag-off"
+      ],
+      "status": "pass",
+      "elapsed_ms": 3054
+    },
+    {
+      "bullet": "The host's switch wins (`F36.runtime-env`).",
+      "ids": [
+        "F36.runtime-env"
+      ],
+      "status": "pass",
+      "elapsed_ms": 105836
+    },
+    {
+      "bullet": "Delete a project (`F36.delete`).",
+      "ids": [
+        "F36.delete"
+      ],
+      "status": "pass",
+      "elapsed_ms": 7267
+    },
+    {
+      "bullet": "Corrupted file (`F36.corrupted-file`).",
+      "ids": [
+        "F36.corrupted-file"
+      ],
+      "status": "pass",
+      "elapsed_ms": 1560
+    },
+    {
+      "bullet": "Summaries of idle projects (`F36.summaries`).",
+      "ids": [
+        "F36.summaries"
+      ],
+      "status": "pass",
+      "elapsed_ms": 841
+    },
+    {
+      "bullet": "Archive a record and keep its memory (`F36.archive-record`).",
+      "ids": [
+        "F36.archive-record"
+      ],
+      "status": "pass",
+      "elapsed_ms": 1485
+    }
+  ]
+}

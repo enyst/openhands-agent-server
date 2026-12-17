@@ -241,7 +241,8 @@ Preconditions:
   assert.equal(convSchema.model_name, 'ConversationSettings');
   assert.deepEqual(convSchema.sections.flatMap((s) => s.fields.map((f) => f.key)).sort(),
     ['confirmation_mode', 'container_browser', 'container_cpus', 'container_memory', 'default_runtime',
-      'max_iterations', 'security_analyzer', 'worktree_base', 'worktree_base_ref', 'worktree_branch_prefix']);
+      'max_budget_per_run', 'max_iterations', 'security_analyzer', 'worktree_base', 'worktree_base_ref',
+      'worktree_branch_prefix']);
 
   assert.equal((await client.getSettings()).agent_settings.llm.api_key, '**********');
   const plain = await client.getSettings({ exposeSecrets: 'plaintext' });
@@ -646,6 +647,8 @@ Preconditions:
 - **TypeScript client (`F18.ts-client`).** Save an agent profile that scopes
   `QA_F18_TS` (arrange), run the `SettingsClient` program, then read the
   server's own view.
+
+  Requires: `F18.patch-llm`, `F18.secret-put-list-get`
   ```sh
   test -f clients/typescript/dist/clients.js || (cd clients/typescript && npm ci && npm run build)
   control-agent-server api POST /api/agent-profiles/qa-f18-ts --json '{"llm_profile_ref": "qa-f18-llm", "secret_refs": ["QA_F18_TS"]}' --expect 201
