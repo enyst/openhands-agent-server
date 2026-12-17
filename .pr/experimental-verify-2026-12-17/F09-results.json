@@ -2,20 +2,24 @@
   "ok": true,
   "file": "F09-model-switching-plugins.md",
   "summary": {
-    "pass": 2,
+    "pass": 1,
     "fail": 0,
     "xfail": 0,
     "xpass": 0,
-    "blocked": 0,
+    "blocked": 1,
     "skipped": 0,
     "no-commands": 0
   },
   "bullets": [
     {
-      "bullet": "Preconditions",
-      "ids": [],
-      "status": "pass",
-      "missing": null
+      "bullet": "Key required (`F09.auth-required`).",
+      "ids": [
+        "F09.auth-required"
+      ],
+      "status": "blocked",
+      "missing": [
+        "llm"
+      ]
     },
     {
       "bullet": "Native reasoning effort (`F09.reasoning-effort-native`).",

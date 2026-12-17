@@ -168,26 +168,23 @@ The native reasoning-effort recipe supplies its own idle conversation and needs 
   need `node` (`npx` launches the Claude Code adapter) and outbound HTTPS to
   the npm registry and `api.deepseek.com`; the TypeScript bullet needs
   `node` (and `npm` with the network only if `clients/typescript/dist` is
-  missing). The block below saves the
+  missing). The key-required recipe also saves the
   DeepSeek preset (`deepseek-flash` active, `deepseek-pro`), reads the
   `deepseek-flash` key back as a cipher token (`ENC`), creates the local
   marketplace fixture `qa-f09-mkt` (one plugin with a skill, a command and a
   `UserPromptSubmit` hook that prints `QA_PLUGIN_HOOK`), and starts `CID`, an
   idle conversation from the saved settings that never runs.
 
-  ```sh
-  if [ -n "${DEEPSEEK_API_KEY:-}${LLM_API_KEY:-}" ]; then
-    control-agent-server llm preset deepseek
-    ENC=$(control-agent-server api GET /api/profiles/deepseek-flash --header 'X-Expose-Secrets: encrypted' --field config.api_key --unsafe-unredacted)
-    test "${ENC#gAAAAA}" != "$ENC"
-    MKT=$(control-agent-server fixture marketplace --name qa-f09-mkt --print-path)
-    CID=$(control-agent-server conversation start --tools none --no-autotitle --print-id)
-    control-agent-server api GET "/api/conversations/$CID" --check agent.llm.model eq deepseek/deepseek-flash --check agent.llm.usage_id eq default --quiet
-  fi
-  ```
 
 - **Key required (`F09.auth-required`).** Call every route without a key.
+  Needs: `llm`
   ```sh
+  control-agent-server llm preset deepseek
+  ENC=$(control-agent-server api GET /api/profiles/deepseek-flash --header 'X-Expose-Secrets: encrypted' --field config.api_key --unsafe-unredacted)
+  test "${ENC#gAAAAA}" != "$ENC"
+  MKT=$(control-agent-server fixture marketplace --name qa-f09-mkt --print-path)
+  CID=$(control-agent-server conversation start --tools none --no-autotitle --print-id)
+  control-agent-server api GET "/api/conversations/$CID" --check agent.llm.model eq deepseek/deepseek-flash --check agent.llm.usage_id eq default --quiet
   control-agent-server api POST "/api/conversations/$CID/switch_llm" --auth none --json '{"llm": {"model": "openai/qa-f09-noauth", "usage_id": "qa-f09-noauth"}}' --expect 401 --check detail eq Unauthorized --save F09.auth-required/switch-llm
   control-agent-server api POST "/api/conversations/$CID/switch_profile" --auth none --json '{"profile_name": "deepseek-pro"}' --expect 401
   control-agent-server api POST "/api/conversations/$CID/switch_acp_model" --auth bad --json '{"model": "opus"}' --expect 401
@@ -200,6 +197,7 @@ The native reasoning-effort recipe supplies its own idle conversation and needs 
 
 - **Switch to a caller-supplied LLM (`F09.switch-llm`).** Install an
   unreachable placeholder model with its own `usage_id` on the idle `CID`.
+  Requires: `F09.auth-required`
   ```sh
   control-agent-server api POST "/api/conversations/$CID/switch_llm" \
     --json '{"llm": {"model": "openai/qa-f09-switched", "api_key": "sk-qa-f09-switched", "base_url": "http://127.0.0.1:9/v1", "usage_id": "qa-f09-switched"}}' \
@@ -221,6 +219,7 @@ The native reasoning-effort recipe supplies its own idle conversation and needs 
   `meta.json` has no agent, and the plaintext key is nowhere on disk.
 - **Socket view of a switch (`F09.switch-llm-ws`).** Capture the events
   socket while switching again.
+  Requires: `F09.auth-required`
   ```sh
   control-agent-server ws start "/sockets/events/$CID" --name qa-f09-switch --duration 120
   control-agent-server api POST "/api/conversations/$CID/switch_llm" \
@@ -242,6 +241,7 @@ The native reasoning-effort recipe supplies its own idle conversation and needs 
   real check that no frame contains the plaintext key.
 - **Switch errors (`F09.switch-llm-errors`).** Unknown conversation, bad
   bodies and a provider connection that does not exist.
+  Requires: `F09.auth-required`
   ```sh
   control-agent-server api POST /api/conversations/00000000-0000-4000-8000-000000000000/switch_llm \
     --json '{"llm": {"model": "openai/qa-f09-x", "usage_id": "qa-f09-x"}}' --expect 404 --save F09.switch-llm-errors/unknown-conversation
@@ -258,6 +258,7 @@ The native reasoning-effort recipe supplies its own idle conversation and needs 
 - **Mid-conversation switch with a cipher token (`F09.switch-llm-encrypted-key`).**
   Run one turn on `deepseek-flash`, switch to the same model with the `ENC`
   token as key under a new `usage_id`, and run again.
+  Requires: `F09.auth-required`
   ```sh
   RID=$(control-agent-server conversation start --tools none --no-autotitle --prompt 'Reply with the single word: ok' --wait --until finished --timeout 240 --print-id)
   control-agent-server api GET "/api/conversations/$RID" --quiet --check stats.usage_to_metrics.default.model_name eq deepseek/deepseek-flash
@@ -322,6 +323,7 @@ The native reasoning-effort recipe supplies its own idle conversation and needs 
 - **Profile switch errors (`F09.switch-profile-errors`).** Unknown, invalid
   and corrupted profiles, a missing field and an unknown conversation, on
   `CID`.
+  Requires: `F09.auth-required`
   ```sh
   control-agent-server api POST "/api/conversations/$CID/switch_profile" --json '{"profile_name": "qa-f09-missing"}' \
     --expect 404 --check detail eq "Profile 'qa-f09-missing' not found" --save F09.switch-profile-errors/unknown-profile
@@ -392,6 +394,7 @@ The native reasoning-effort recipe supplies its own idle conversation and needs 
 - **Switch before the first run (`F09.switch-llm-before-first-run`), known bug.**
   Start from an agent whose model is unreachable, switch to DeepSeek before
   anything ran, then run.
+  Requires: `F09.auth-required`
   ```sh
   BID=$(control-agent-server conversation start --placeholder-agent --tools none --no-autotitle --print-id)
   control-agent-server api POST "/api/conversations/$BID/switch_llm" \
@@ -413,6 +416,7 @@ The native reasoning-effort recipe supplies its own idle conversation and needs 
 - **Switch during a running turn (`F09.switch-llm-mid-run`).** Start a run
   whose first action is a 20 s command, switch once that action exists,
   and let the run finish.
+  Requires: `F09.auth-required`
   ```sh
   MID=$(control-agent-server conversation start --tools terminal --no-autotitle --prompt 'Run this exact shell command and nothing else: sleep 20' --print-id)
   control-agent-server ws start "/sockets/events/$MID" --name qa-f09-midrun --duration 300
@@ -434,6 +438,7 @@ The native reasoning-effort recipe supplies its own idle conversation and needs 
   `qa-f09-midrun`, so the switch applied inside the same run.
 - **GET right after a mid-run switch (`F09.switch-llm-mid-run-get`), known bug.**
   The same situation, read back at once.
+  Requires: `F09.auth-required`
   ```sh
   GID=$(control-agent-server conversation start --tools terminal --no-autotitle --prompt 'Run this exact shell command and nothing else: sleep 20' --print-id)
   trap 'control-agent-server conversation wait "$GID" --until finished,error --timeout 240 >/dev/null 2>&1 || true; control-agent-server ws stop qa-f09-midget >/dev/null 2>&1 || true' EXIT
@@ -468,6 +473,7 @@ The native reasoning-effort recipe supplies its own idle conversation and needs 
   switch (seen live: `GET` shows `default` after the restart).
 - **ACP switch on a regular conversation (`F09.acp-model-native`).** `CID`
   runs an OpenHands `Agent`.
+  Requires: `F09.auth-required`
   ```sh
   control-agent-server api POST "/api/conversations/$CID/switch_acp_model" --json '{"model": "opus"}' \
     --expect 400 --check detail eq 'switch_acp_model is only supported for ACP conversations.' --save F09.acp-model-native/native
@@ -623,6 +629,7 @@ The native reasoning-effort recipe supplies its own idle conversation and needs 
 
 - **ACP effort on a regular conversation (`F09.acp-effort-native`).** `CID`
   runs an OpenHands `Agent`.
+  Requires: `F09.auth-required`
   ```sh
   control-agent-server api POST "/api/conversations/$CID/switch_acp_effort" --json '{"effort": "high"}' \
     --expect 400 --check detail eq 'switch_acp_effort is only supported for ACP conversations.' --save F09.acp-effort-native/native
@@ -858,6 +865,7 @@ The native reasoning-effort recipe supplies its own idle conversation and needs 
 - **Load a plugin (`F09.load-plugin`).** Start `PID` from the saved settings
   with the `qa-f09-mkt` marketplace registered on its `agent_context` (not
   auto-loaded), then load the plugin while capturing the socket.
+  Requires: `F09.auth-required`
   ```sh
   AS=$(control-agent-server api GET /api/settings --header 'X-Expose-Secrets: encrypted' --field agent_settings --unsafe-unredacted \
     | jq -c --arg m "$MKT" '.tools = [] | .agent_context.registered_marketplaces = [{"name": "qa-f09-mkt", "source": $m}]')
@@ -901,7 +909,7 @@ The native reasoning-effort recipe supplies its own idle conversation and needs 
   conversation with the marketplace registered; a bare name is the positive
   control.
 
-  Requires: `F09.acp-model-deferred`, `F09.load-plugin`
+  Requires: `F09.acp-model-deferred`, `F09.load-plugin`, `F09.auth-required`
   ```sh
   control-agent-server api POST "/api/conversations/$CID/load_plugin" --json '{"plugin_ref": "qa-f09-mkt-plugin"}' \
     --expect 400 --check detail contains 'No marketplaces registered' --save F09.load-plugin-errors/no-marketplaces
@@ -989,7 +997,7 @@ The native reasoning-effort recipe supplies its own idle conversation and needs 
 - **Restart (`F09.restart-persist`).** Restart the server and read every
   switched conversation back; then run a turn on `RID`.
 
-  Requires: `F09.switch-llm-ws`, `F09.switch-profile`, `F09.acp-model-deferred`, `F09.load-plugin`
+  Requires: `F09.switch-llm-ws`, `F09.switch-profile`, `F09.acp-model-deferred`, `F09.load-plugin`, `F09.auth-required`
   ```sh
   control-agent-server restart
   control-agent-server api GET "/api/conversations/$CID" --quiet --check agent.llm.model eq openai/qa-f09-ws --check agent.llm.usage_id eq qa-f09-ws --save F09.restart-persist/cid

@@ -463,7 +463,6 @@ Preconditions:
 - **Child launcher after init (`F03.init-child-launcher`).** A separate pod
   boots without session keys, receives one at init, and uses it internally
   when a real model calls the explicitly attached child-launch tool.
-  Needs: `llm`
   ```sh
   CHILD_RUN=$(control-agent-server launch --new --no-auth --no-secret-key --deferred-init --name f03-child --print-run)
   trap 'control-agent-server stop --run "$CHILD_RUN" >/dev/null' EXIT

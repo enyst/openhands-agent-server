@@ -8,9 +8,8 @@ The source Server doctor confirmed the exact SHA, REST health and WebSocket star
 | --- | --- | --- |
 | F09.reasoning-effort-native | Pass. An idle loopback placeholder started at medium, switched to high, preserved high after a 400 for an unsupported value, and cleared the native override with null. The fixture was deleted successfully. | [Recipe](F09-results.json) · [REST assertions](F09-api-checks.json) |
 | F18.conversation-schema | Pass. The eleven exact keys, including the budget setting, match the persisted defaults. | [Recipe](F18-results.json) |
-| F03.init-child-launcher | Blocked. The model prerequisite now causes the driver to report blocked on a fresh no-key run. | [Recipe](F03-results.json) |
 | S19.settings-roundtrip, S19.schema-migrations | Pass. Current and v0 JSON use schema v11, v12 is rejected, and the v10 log preference migrates. The separate live example remains blocked. | [SDK ledger](S19-results.json) |
 
 Server `map check` and `map coverage` and SDK `sdk-map check` passed for these map changes. The structural SDK repair keeps the existing local-program notes as subsections and refreshes the generated counts.
 
-The bootstrap range still lacks required provider, hosted runtime, and other feature evidence. The Server and SDK baselines both remain at `292b2a83e9cc5752d6e4b433a89f99c0c60dd532a0894fc7172f8c50948b78b3`. There is no dependency PR.
+The bootstrap range still lacks required provider, hosted runtime, and other feature evidence. The deferred-init child-launch recipe needs the real DeepSeek credential and remains outside this change. The Server and SDK baselines both remain at `292b2a83e9cc5752d6e4b433a89f99c0c60dd532a0894fc7172f8c50948b78b3`. There is no dependency PR.
