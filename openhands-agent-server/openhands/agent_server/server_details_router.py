@@ -92,6 +92,7 @@ class ServerInfo(BaseModel):
             "profile_public_skills_v1",
             "skill_catalog_v1",
             "conversation_model_router_routes_v1",
+            "conversation_reactions_v1",
             "subscription_custom_model_ids_v1",
             "conversation_configuration_additions_v1",
             "conversation_mcp_install_v1",
