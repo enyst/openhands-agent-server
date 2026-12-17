@@ -36,9 +36,11 @@ from pydantic import (
     SecretStr,
     TypeAdapter,
     computed_field,
+    model_serializer,
     model_validator,
 )
 from pydantic.json_schema import SkipJsonSchema
+from pydantic_core import PydanticSerializationError
 
 from openhands.sdk.llm._response_stream import (
     OutputItemEvent,
@@ -172,6 +174,14 @@ from openhands.sdk.logger import ENV_LOG_DIR, get_logger
 
 
 logger = get_logger(__name__)
+
+REASONING_EFFORT_LEVELS: tuple[str, ...] = (
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+)
 
 litellm.modify_params = True
 
@@ -2928,6 +2938,17 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
             overrides=self.capability_overrides,
         )
 
+    def supports_reasoning_effort(self) -> bool:
+        return self._model_features().supports_reasoning_effort
+
+    def available_reasoning_efforts(self) -> tuple[str, ...]:
+        if not self.supports_reasoning_effort():
+            return ()
+        current = self.reasoning_effort
+        if current and current not in REASONING_EFFORT_LEVELS:
+            return (*REASONING_EFFORT_LEVELS, current)
+        return REASONING_EFFORT_LEVELS
+
     def _provider_has_joint_token_budget(self) -> bool:
         """Whether the provider enforces input + max_tokens <= context_window.
 
@@ -3599,6 +3620,30 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
                 if isinstance(parsed_arguments, dict):
                     function["arguments"] = parsed_arguments
         return template_messages
+
+    @model_serializer(mode="wrap")
+    def _serialize_explicit_null_reasoning_effort(self, handler, info):
+        try:
+            data = handler(self)
+        except PydanticSerializationError as exc:
+            # Pydantic can drop the original cause across wrap serializers; restore
+            # it so API routes keep translating missing ciphers to 503 responses.
+            if "MissingCipherError:" in str(exc):
+                from openhands.sdk.utils.pydantic_secrets import MissingCipherError
+
+                raise MissingCipherError(
+                    "Cannot encrypt secret: no cipher configured. "
+                    "Set OH_SECRET_KEY environment variable."
+                ) from exc
+            raise
+        if (
+            isinstance(data, dict)
+            and info.exclude_none
+            and self.reasoning_effort is None
+            and "reasoning_effort" in self.model_fields_set
+        ):
+            data["reasoning_effort"] = None
+        return data
 
     @classmethod
     def from_persisted(
