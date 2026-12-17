@@ -256,3 +256,9 @@ Preconditions:
 - `_DEFAULT_PROFILE_DIR` is computed at import time from `OH_PERSISTENCE_DIR`; set it before importing `openhands.sdk`, or pass `AgentProfileStore(base_dir=...)`.
 - `ACPProviderInfo.available_models` is deprecated (removal in 1.59.0); its tests emit `DeprecatedWarning`, which is expected.
 - No failing tests were found in this family's commands at 4cc0582.
+
+## Local regression programs
+
+- Run `control-sdk program S19/agent_settings`. With Server #52, compare the saved log preference before and after migrating a v10 payload.
+- Run `control-sdk program S19/conversation_budget`. Requires the per-run budget from Server #45. Inspect saved defaults, invalid values and the run result.
+- Run `control-sdk program S19/profile_llm_routes`. Inspect the resolved model when a saved profile selects a route.

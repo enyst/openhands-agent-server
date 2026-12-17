@@ -185,3 +185,8 @@ Preconditions:
 - `PostToolUse` hooks with matcher `*` also run for the `finish` tool's observation.
 - `LocalConversation` registers only plain `LLM` objects in its stats registry (`AgentBase.get_all_llms` skips subclasses), so with a scripted `TestLLM` neither `agent` nor `agent-hook:<name>` shows up in `conversation_stats.usage_to_metrics`; prompt-hook metrics are merged directly and do show up. Prove agent-hook spend with a real model.
 - `control-sdk exec --expect-output` looks only at the last 1500 characters of stdout; pick strings the examples print at the end.
+
+## Local regression programs
+
+- Run `control-sdk program S10/blocked_prompt --arg with-context`. Inspect the context delivered to the prompt hook.
+- Run `control-sdk program S10/arun_stop_hook`. Inspect the asynchronous Stop hook and the conversation lock.
