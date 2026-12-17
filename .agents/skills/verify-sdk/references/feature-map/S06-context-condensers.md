@@ -367,7 +367,7 @@ The programs under `programs/S06/` record every scripted LLM call (`recorder.py`
 - `render_template` reports every template load failure as `FileNotFoundError: Prompt file <path> not found`, even when the file exists: a `system_prompt_filename` template with a Jinja syntax error fails at the first `send_message()` with that message (the `TemplateSyntaxError` is only the `__context__`), and when the Jinja bytecode cache (`$OH_PERSISTENCE_DIR/cache/jinja`) cannot be written (disk full) the condenser's `summarizing_system.j2` fails the same way, ending `run()`/`arun()` in ERROR with no LLM call, even for a soft (size) requirement ([#7103](https://github.com/OpenHands/software-agent-sdk/issues/7103), `S06.system-prompt-custom`, `S06.soft-vs-hard`).
 - No failing tests were found in this family's commands at 4cc0582.
 
-## Local regression programs
+### Local regression programs
 
 - Run `control-sdk program S06/summary_only`. Inspect the active history after a summary-only reset.
 - Run `control-sdk program S06/condense --arg summary-input`. Inspect which events reach the condenser on the first and second calls.

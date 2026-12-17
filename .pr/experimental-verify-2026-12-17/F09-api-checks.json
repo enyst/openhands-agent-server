@@ -1,0 +1,51 @@
+[
+  {
+    "request": {
+      "method": "GET"
+    },
+    "status": null,
+    "checks": []
+  },
+  {
+    "request": {
+      "method": "POST"
+    },
+    "status": null,
+    "checks": []
+  },
+  {
+    "request": {
+      "method": "GET"
+    },
+    "status": null,
+    "checks": []
+  },
+  {
+    "request": {
+      "method": "POST"
+    },
+    "status": null,
+    "checks": []
+  },
+  {
+    "request": {
+      "method": "POST"
+    },
+    "status": null,
+    "checks": []
+  },
+  {
+    "request": {
+      "method": "GET"
+    },
+    "status": null,
+    "checks": []
+  },
+  {
+    "request": {
+      "method": "GET"
+    },
+    "status": null,
+    "checks": []
+  }
+]

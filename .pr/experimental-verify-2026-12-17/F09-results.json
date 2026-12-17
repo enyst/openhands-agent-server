@@ -1,0 +1,29 @@
+{
+  "ok": true,
+  "file": "F09-model-switching-plugins.md",
+  "summary": {
+    "pass": 2,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "blocked": 0,
+    "skipped": 0,
+    "no-commands": 0
+  },
+  "bullets": [
+    {
+      "bullet": "Preconditions",
+      "ids": [],
+      "status": "pass",
+      "missing": null
+    },
+    {
+      "bullet": "Native reasoning effort (`F09.reasoning-effort-native`).",
+      "ids": [
+        "F09.reasoning-effort-native"
+      ],
+      "status": "pass",
+      "missing": null
+    }
+  ]
+}

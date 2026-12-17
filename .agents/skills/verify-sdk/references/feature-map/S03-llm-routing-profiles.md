@@ -369,7 +369,7 @@ Every model in the scripted bullets is a real `LLM` answering from its own local
 - `LLMProfileStore.list()` returns file names with the `.json` suffix, while `load`/`delete`/`switch_profile` take the bare name.
 - `prompt_cache_key` is only sent for models LiteLLM marks as supporting it (sent for `gpt-4.1`, not for `gpt-4o-mini`), so a switch between such models changes whether the key appears at all.
 
-## Local regression programs
+### Local regression programs
 
 - Run `control-sdk program S03/switching --arg reasoning-effort`. Requires the native reasoning switch from Server #50. Inspect the available efforts and the choice after a refused value.
 - Run `control-sdk program S03/subscription`. The fixture uses temporary account data and a loopback Responses endpoint. Compare the bare and prefixed custom model IDs, the refused IDs, the submitted model and the restored reasoning effort.

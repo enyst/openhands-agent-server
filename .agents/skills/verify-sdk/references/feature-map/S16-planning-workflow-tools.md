@@ -336,6 +336,6 @@ Preconditions:
 - `find_pending_ask(events)` expects the active branch (`conversation.state.active_branch()`, under the state lock); given the whole `conversation.state.events` it also sees questions on abandoned branches (#6907 in `run_goal`, S04).
 - `AskUserTool.user_selectable` is false: settings UIs that list selectable tools do not offer it; a program adds it by name.
 
-## Local regression programs
+### Local regression programs
 
 - Run `control-sdk program S16/conversation_mentions`. Inspect the catalog entries for find_conversations and read_conversation. Both are selectable and off by default.

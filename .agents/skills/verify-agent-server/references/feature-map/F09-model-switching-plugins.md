@@ -4,7 +4,7 @@ What a consumer changes on a conversation that already exists, without
 recreating it: swap the agent's LLM for a caller-supplied config (inline key,
 a cipher token from an `encrypted` read, or a saved provider connection),
 switch it to a saved LLM profile, change the model and the reasoning
-effort an ACP conversation's subprocess runs, and load a plugin from the conversation's registered
+effort used by the active native model or an ACP session, and load a plugin from the conversation's registered
 marketplaces into the live agent (its skills, commands and hooks). A
 conversation whose LLM is a model router (`RouterLLM`) also exposes the
 router: `GET .../model_router` reports its routes and selection, `POST
@@ -27,6 +27,7 @@ Routes: `POST /api/conversations/{conversation_id}/switch_profile`,
 `POST /api/conversations/{conversation_id}/load_plugin`,
 `POST /api/conversations/{conversation_id}/switch_acp_model`,
 `POST /api/conversations/{conversation_id}/switch_acp_effort`,
+`POST /api/conversations/{conversation_id}/switch_reasoning_effort`,
 `GET /api/conversations/{conversation_id}/model_router`,
 `POST /api/conversations/{conversation_id}/model_router/routes`,
 `PATCH /api/conversations/{conversation_id}/model_router`
@@ -53,6 +54,7 @@ Routes: `POST /api/conversations/{conversation_id}/switch_profile`,
 - `F09.acp-model-live`: on an ACP conversation with a live session, `switch_acp_model` switches the subprocess's model in place (same ACP session) and `current_model_id`, `acp_model` and `base_state.json` follow; a blank model is 400, a model the provider does not offer is refused and changes nothing, and the next turn runs on the switched model in the same session.
 - `F09.acp-model-live-unknown`: a live switch to a model id the provider does not offer (not in `available_models`) is a client error (400, as for a blank model), not a 500.
 - `F09.acp-model-live-timeout`: a live switch whose `session/set_model` round-trip outlasts `acp_prompt_timeout` is 504 with `detail` `Internal Server Error` and leaves the model unchanged.
+- `F09.reasoning-effort-native`: `switch_reasoning_effort` sets or clears the effort on the active native LLM without a model call. The conversation read reports the chosen effort and the LLM configuration agrees. A value outside `available_efforts` returns 400 and preserves the previous override.
 - `F09.acp-effort-native`: `switch_acp_effort` on a regular (non-ACP) conversation is 400 `switch_acp_effort is only supported for ACP conversations.`; a missing `effort` is 422 and an unknown conversation 404.
 - `F09.acp-effort-deferred`: on an ACP conversation that has not run yet, `switch_acp_effort` answers 200 without starting the subprocess and persists the level as `agent.acp_effort`, `agent_state.acp_current_effort` and `current_effort` (no level list exists before a session, so any non-blank level is stored); a blank level is 400.
 - `F09.acp-model-id-bare`: on a live ACP session `current_model_id` is the bare model id: a legacy `<model>/<effort>` `acp_model` (`sonnet/high`) still starts the session, `current_model_id` is `sonnet`, and an explicit `acp_effort` wins over the suffix in `current_effort`.
@@ -158,6 +160,8 @@ Routes: `POST /api/conversations/{conversation_id}/switch_profile`,
 
 Preconditions:
 
+The native reasoning-effort recipe supplies its own idle conversation and needs no provider key.
+
 - A baseline run is live and exported (`launch --new`), `doctor` is ok,
   `$DEEPSEEK_API_KEY` is set, `jq` is on `PATH` and `tmux` is installed (the
   mid-run bullets give the agent the terminal tool). The live ACP bullets
@@ -172,12 +176,14 @@ Preconditions:
   idle conversation from the saved settings that never runs.
 
   ```sh
-  control-agent-server llm preset deepseek
-  ENC=$(control-agent-server api GET /api/profiles/deepseek-flash --header 'X-Expose-Secrets: encrypted' --field config.api_key --unsafe-unredacted)
-  test "${ENC#gAAAAA}" != "$ENC"
-  MKT=$(control-agent-server fixture marketplace --name qa-f09-mkt --print-path)
-  CID=$(control-agent-server conversation start --tools none --no-autotitle --print-id)
-  control-agent-server api GET "/api/conversations/$CID" --check agent.llm.model eq deepseek/deepseek-flash --check agent.llm.usage_id eq default --quiet
+  if [ -n "${DEEPSEEK_API_KEY:-}${LLM_API_KEY:-}" ]; then
+    control-agent-server llm preset deepseek
+    ENC=$(control-agent-server api GET /api/profiles/deepseek-flash --header 'X-Expose-Secrets: encrypted' --field config.api_key --unsafe-unredacted)
+    test "${ENC#gAAAAA}" != "$ENC"
+    MKT=$(control-agent-server fixture marketplace --name qa-f09-mkt --print-path)
+    CID=$(control-agent-server conversation start --tools none --no-autotitle --print-id)
+    control-agent-server api GET "/api/conversations/$CID" --check agent.llm.model eq deepseek/deepseek-flash --check agent.llm.usage_id eq default --quiet
+  fi
   ```
 
 - **Key required (`F09.auth-required`).** Call every route without a key.
@@ -601,6 +607,20 @@ Preconditions:
   answers 504 with `detail` rewritten to `Internal Server Error` (the
   server's 5xx handler; `exception` is `504: `), and the conversation keeps
   `sonnet` everywhere: a timed-out switch changes nothing locally.
+
+- **Native reasoning effort (`F09.reasoning-effort-native`).** No provider is contacted. Use an idle loopback placeholder conversation with reasoning support enabled and an explicit starting effort.
+  ```sh
+  EFFORT_ID=$(control-agent-server conversation start --placeholder-agent --no-autotitle --llm-json '{"model":"openai/qa-reasoning","capability_overrides":{"supports_reasoning_effort":true},"reasoning_effort":"medium"}' --print-id)
+  control-agent-server api GET "/api/conversations/$EFFORT_ID" --expect 200 --check current_effort eq medium --check available_efforts.1.value eq low --check available_efforts.3.value eq high --save F09.reasoning-effort-native/before --quiet
+  control-agent-server api POST "/api/conversations/$EFFORT_ID/switch_reasoning_effort" --json '{"effort":"high"}' --expect 200 --check success eq true --save F09.reasoning-effort-native/set --quiet
+  control-agent-server api GET "/api/conversations/$EFFORT_ID" --expect 200 --check current_effort eq high --check agent.llm.reasoning_effort eq high --save F09.reasoning-effort-native/updated --quiet
+  control-agent-server api POST "/api/conversations/$EFFORT_ID/switch_reasoning_effort" --json '{"effort":"not-a-level"}' --expect 400 --save F09.reasoning-effort-native/invalid --quiet
+  control-agent-server api GET "/api/conversations/$EFFORT_ID" --expect 200 --check current_effort eq high --save F09.reasoning-effort-native/unchanged --quiet
+  control-agent-server api POST "/api/conversations/$EFFORT_ID/switch_reasoning_effort" --json '{"effort":null}' --expect 200 --check success eq true --save F09.reasoning-effort-native/clear --quiet
+  control-agent-server api GET "/api/conversations/$EFFORT_ID" --expect 200 --check current_effort eq null --check agent.llm.reasoning_effort eq null --save F09.reasoning-effort-native/cleared --quiet
+  control-agent-server api DELETE "/api/conversations/$EFFORT_ID" --expect 200 --check success eq true --quiet
+  ```
+
 - **ACP effort on a regular conversation (`F09.acp-effort-native`).** `CID`
   runs an OpenHands `Agent`.
   ```sh

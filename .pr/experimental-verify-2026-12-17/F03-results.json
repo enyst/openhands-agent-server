@@ -1,0 +1,31 @@
+{
+  "ok": true,
+  "file": "F03-deferred-init.md",
+  "summary": {
+    "pass": 1,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "blocked": 1,
+    "skipped": 0,
+    "no-commands": 0
+  },
+  "bullets": [
+    {
+      "bullet": "Preconditions",
+      "ids": [],
+      "status": "pass",
+      "missing": null
+    },
+    {
+      "bullet": "Child launcher after init (`F03.init-child-launcher`).",
+      "ids": [
+        "F03.init-child-launcher"
+      ],
+      "status": "blocked",
+      "missing": [
+        "llm"
+      ]
+    }
+  ]
+}

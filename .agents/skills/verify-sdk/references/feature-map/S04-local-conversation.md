@@ -466,7 +466,7 @@ control-sdk program S04/control --arg pause-during-tool
 - Each terminal starts its own tmux server with a socket under `$TMUX_TMPDIR/tmux-<uid>/`; the socket file stays after `close()` stops the server, so count live servers (`tmux -S <socket> ls`), not files.
 - A full disk (`ENOSPC`) during a run: `run()`/`arun()` raise a raw `OSError`, not `ConversationRunError`; no `ConversationErrorEvent` is recorded; `base_state.json` keeps `running` while the in-memory status is `error`; and until space is freed every `with conversation.state:`, read-only ones too, raises `ENOSPC`. Once space returns the state saves `error`, and a reopened conversation runs on without duplicate events ([#7102](https://github.com/OpenHands/software-agent-sdk/issues/7102), `S04.run-error`).
 
-## Local regression programs
+### Local regression programs
 
 - Run `control-sdk program S04/turn_pickup --arg turns`. Compare event order and conversation IDs over two turns.
 - Run `control-sdk program S04/control --arg pause-during-tool`. Inspect the pause state before and after the active tool returns.
