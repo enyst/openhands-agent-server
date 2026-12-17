@@ -183,22 +183,33 @@ def append_write(
 
 
 def hide_llm_headers(data: object) -> object:
-    """``data`` (JSON) without any ``extra_headers`` key, at any depth.
+    """``data`` (JSON) with ``extra_headers`` taken out of every LLM in it.
 
     An LLM's extra headers can carry account ids (e.g. ``chatgpt-account-id``),
-    so a reader gets no ``extra_headers`` anywhere: settings, profiles,
-    conversations, events, sockets. API keys are already redacted for them.
+    so a reader gets none: settings, profiles, conversations, events, sockets.
+    An LLM is an object with a ``model``; other data is left as it is. API keys
+    are already redacted for readers.
     """
     if isinstance(data, dict):
-        return {k: hide_llm_headers(v) for k, v in data.items() if k != "extra_headers"}
+        return {
+            k: hide_llm_headers(v)
+            for k, v in data.items()
+            if not (k == "extra_headers" and "model" in data)
+        }
     if isinstance(data, list):
         return [hide_llm_headers(v) for v in data]
     return data
 
 
+def compact_json(data: object) -> str:
+    """JSON as FastAPI and pydantic write it (compact UTF-8)."""
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+
+
 class HideLlmHeadersFromReaders:
-    """Takes ``extra_headers`` out of every JSON response to a reader
-    (``authorize`` marks the request), whatever route made it."""
+    """Takes LLM ``extra_headers`` out of every JSON response to a reader
+    (``authorize`` marks the request), whatever route made it. A body with no
+    LLM headers in it, a file's included, goes out byte for byte."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -226,12 +237,22 @@ class HideLlmHeadersFromReaders:
             body.extend(message.get("body", b""))
             if message.get("more_body"):
                 return
-            data = json.dumps(hide_llm_headers(json.loads(body))).encode()
-            headers = [
-                (k, v) for k, v in start["headers"] if k.lower() != b"content-length"
-            ]
-            headers.append((b"content-length", str(len(data)).encode()))
-            await send({**start, "headers": headers})
+            data = bytes(body)
+            try:
+                parsed = json.loads(data)
+            except ValueError:  # no body (HEAD, 204) or not JSON after all
+                parsed = None
+            hidden = hide_llm_headers(parsed)
+            if hidden != parsed:
+                data = compact_json(hidden).encode()
+                headers = [
+                    (k, v)
+                    for k, v in start["headers"]
+                    if k.lower() != b"content-length"
+                ]
+                headers.append((b"content-length", str(len(data)).encode()))
+                start = {**start, "headers": headers}
+            await send(start)
             await send({"type": "http.response.body", "body": data})
 
         await self.app(scope, receive, send_hidden)

@@ -9,7 +9,6 @@ task awaits the socket.
 
 import asyncio
 import contextlib
-import json
 import logging
 from collections import deque
 from dataclasses import dataclass, field
@@ -20,7 +19,11 @@ from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
 from openhands.agent_server import sockets
-from openhands.agent_server.access import authorize, hide_llm_headers
+from openhands.agent_server.access import (
+    authorize,
+    compact_json,
+    hide_llm_headers,
+)
 from openhands.agent_server.auth import Principal, Role
 from openhands.agent_server.config import Config
 from openhands.agent_server.conversation_service import (
@@ -121,7 +124,7 @@ class _ConnectionWriter:
             return False
 
         payload = (
-            json.dumps(
+            compact_json(
                 hide_llm_headers(frame.model_dump(mode="json", exclude_none=True))
             )
             if self.reader

@@ -283,24 +283,103 @@ def test_reader_gets_no_llm_extra_headers_from_a_conversation(
         assert started.status_code == 201, started.text
         cid = started.json()["id"]
 
-        def seen(headers: dict[str, str]) -> list[str]:
-            answers = [
-                client.get(f"/api/conversations/{cid}", headers=headers).text,
-                client.get("/api/conversations/search", headers=headers).text,
-                client.get(f"/api/conversations?ids={cid}", headers=headers).text,
-            ]
+        def llms(headers: dict[str, str]) -> list[dict]:
+            """The conversation's LLM in each answer and socket snapshot."""
+            found = []
+            for path, pick in [
+                (f"/api/conversations/{cid}", lambda b: b),
+                ("/api/conversations/search", lambda b: b["items"][0]),
+                (f"/api/conversations?ids={cid}", lambda b: b[0]),
+            ]:
+                response = client.get(path, headers=headers)
+                assert response.status_code == 200, (path, response.text)
+                info = pick(response.json())
+                assert info["id"] == cid, path
+                found.append(info["agent"]["llm"])
             with client.websocket_connect(
                 f"/sockets/events/{cid}", headers=headers
             ) as ws:
-                answers.append(json.dumps(ws.receive_json()))
+                event = ws.receive_json()
+                assert event["kind"] == "ConversationStateUpdateEvent"
+                found.append(event["value"]["agent"]["llm"])
             with client.websocket_connect(
                 f"/sockets/session/{cid}?after_seq=-1", headers=headers
             ) as ws:
-                answers.append(json.dumps([ws.receive_json() for _ in range(2)]))
-            return answers
+                frame = next(
+                    f
+                    for f in (ws.receive_json() for _ in range(5))
+                    if f.get("event", {}).get("kind") == "ConversationStateUpdateEvent"
+                )
+                found.append(frame["event"]["value"]["agent"]["llm"])
+            return found
 
-        assert all("acct-x" in answer for answer in seen(writer))
-        assert not any("extra_headers" in answer for answer in seen(reader))
+        assert [x["extra_headers"] for x in llms(writer)] == [llm["extra_headers"]] * 5
+        assert [(x["model"], "extra_headers" in x) for x in llms(reader)] == [
+            ("test", False)
+        ] * 5
+
+
+def test_reader_gets_a_json_file_as_it_is(make_client, reader, writer, tmp_path):
+    """Only LLMs lose their headers: other JSON, a file's bytes included, does not."""
+    raw = b'{\n  "extra_headers": {"a": "b"},\n  "note": "\xc3\xa9"\n}\n'
+    (tmp_path / "page.json").write_bytes(raw)
+    with make_client(
+        conversations_path=tmp_path / "c",
+        workspace_root=tmp_path,
+        conversation_worktree_root=tmp_path / "worktrees",
+    ) as client:
+        started = client.post(
+            "/api/conversations",
+            headers=writer,
+            json={
+                "agent": {"kind": "Agent", "llm": {"model": "test"}, "tools": []},
+                "workspace": {"kind": "LocalWorkspace", "working_dir": str(tmp_path)},
+            },
+        )
+        cid = started.json()["id"]
+        response = client.get(
+            f"/api/conversations/{cid}/workspace/page.json", headers=reader
+        )
+
+    assert response.status_code == 200, response.text
+    assert response.content == raw
+
+
+def test_hide_llm_headers_keeps_other_data():
+    data = {
+        "llm": {"model": "m", "extra_headers": {"a": "b"}},
+        "misc": {"extra_headers": "a UI preference"},
+        "routes": [{"model": "n", "extra_headers": None}],
+    }
+
+    assert access.hide_llm_headers(data) == {
+        "llm": {"model": "m"},
+        "misc": {"extra_headers": "a UI preference"},
+        "routes": [{"model": "n"}],
+    }
+
+
+async def test_reader_filter_passes_a_bodyless_json_response():
+    sent = []
+
+    async def app(scope, receive, send):
+        scope.setdefault("state", {})["hides_llm_headers"] = True
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 204,
+                "headers": [(b"content-type", b"application/json")],
+            }
+        )
+        await send({"type": "http.response.body", "body": b""})
+
+    async def send(message):
+        sent.append(message)
+
+    await access.HideLlmHeadersFromReaders(app)({"type": "http"}, None, send)
+
+    assert [m["type"] for m in sent] == ["http.response.start", "http.response.body"]
+    assert sent[0]["status"] == 204 and sent[1]["body"] == b""
 
 
 def test_openai_routes_stay_write_only(make_client, reader):
