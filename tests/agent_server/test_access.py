@@ -603,6 +603,43 @@ def test_a_live_request_sees_the_declared_role(make_client, reader):
     assert mismatched == []
 
 
+def test_reader_searches_a_state_update_that_cleared_a_value(
+    make_client, reader, writer, tmp_path
+):
+    """Search leaves out null fields; a cleared value must not break it."""
+    with make_client(conversations_path=tmp_path / "c") as client:
+        started = client.post(
+            "/api/conversations",
+            headers=writer,
+            json={
+                "agent": {"kind": "Agent", "llm": {"model": "test"}, "tools": []},
+                "workspace": {"kind": "LocalWorkspace", "working_dir": str(tmp_path)},
+            },
+        )
+        cid = started.json()["id"]
+        for analyzer in [{"kind": "LLMSecurityAnalyzer"}, None]:
+            assert client.post(
+                f"/api/conversations/{cid}/security_analyzer",
+                headers=writer,
+                json={"security_analyzer": analyzer},
+            ).is_success
+
+        def updates(headers: dict[str, str]) -> list[str]:
+            page = client.get(
+                f"/api/conversations/{cid}/events/search?limit=100", headers=headers
+            )
+            assert page.status_code == 200, page.text
+            return [
+                e["id"]
+                for e in page.json()["items"]
+                if e.get("key") == "security_analyzer"
+            ]
+
+        ids = updates(writer)
+        assert len(ids) == 2  # set, then cleared
+        assert updates(reader) == ids
+
+
 def test_reader_state_update_has_no_llm_headers():
     """A saved ``agent`` update (e.g. after an LLM switch), as a model or as
     the JSON an event search reads, loses only its LLMs' headers."""
@@ -622,3 +659,5 @@ def test_reader_state_update_has_no_llm_headers():
         assert value["tools"] == agent["tools"]
     assert event.value["llm"]["extra_headers"] == {"a": "b"}  # a copy
     assert hide_llm_headers(other) == other
+    cleared = {"kind": "ConversationStateUpdateEvent", "key": "security_analyzer"}
+    assert hide_llm_headers(cleared) == cleared  # search leaves out a null value

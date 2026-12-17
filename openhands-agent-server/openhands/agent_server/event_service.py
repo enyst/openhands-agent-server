@@ -187,7 +187,9 @@ def hide_llm_headers[E: Event | dict](event: E) -> E:
             value = value.model_dump(mode="json")
         return event.model_copy(update={"value": without_llm_headers(value)})
     if isinstance(event, dict) and event.get("kind") == "ConversationStateUpdateEvent":
-        return cast(E, {**event, "value": without_llm_headers(event["value"])})
+        # A search leaves out null fields, so a cleared value has no "value".
+        if "value" in event:
+            return cast(E, {**event, "value": without_llm_headers(event["value"])})
     return event
 
 
