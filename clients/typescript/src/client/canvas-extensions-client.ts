@@ -12,6 +12,7 @@ import type {
 export interface CanvasExtensionsClientOptions {
   host: string;
   apiKey?: string;
+  bearerProvider?: import('./http-client').BearerProvider;
   timeout?: number;
   appBackendIngressUrl?: string;
 }
@@ -31,6 +32,7 @@ export class CanvasExtensionsClient {
     this.client = new HttpClient({
       baseUrl: this.host,
       apiKey: this.apiKey,
+      bearerProvider: options.bearerProvider,
       timeout,
     });
     if (this.appBackendIngressUrl) {

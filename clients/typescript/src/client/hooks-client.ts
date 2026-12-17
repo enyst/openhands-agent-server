@@ -8,6 +8,7 @@ import type { HooksRequest, HooksResponse } from '../models/api';
 export interface HooksClientOptions {
   host: string;
   apiKey?: string;
+  bearerProvider?: import('./http-client').BearerProvider;
   timeout?: number;
 }
 
@@ -22,6 +23,7 @@ export class HooksClient {
     this.client = new HttpClient({
       baseUrl: this.host,
       apiKey: this.apiKey,
+      bearerProvider: options.bearerProvider,
       timeout: options.timeout || 60000,
     });
   }

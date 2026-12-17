@@ -4,6 +4,7 @@ from openhands.sdk.logger import get_logger
 from openhands.sdk.workspace.base import BaseWorkspace
 from openhands.sdk.workspace.local import LocalWorkspace
 from openhands.sdk.workspace.remote.base import RemoteWorkspace
+from openhands.sdk.workspace.remote.bearer_provider import BearerProvider
 
 
 logger = get_logger(__name__)
@@ -31,6 +32,7 @@ class Workspace:
         host: str,
         working_dir: str = "workspace/project",
         api_key: str | None = None,
+        bearer_provider: BearerProvider | None = None,
     ) -> RemoteWorkspace: ...
 
     def __new__(
@@ -39,11 +41,13 @@ class Workspace:
         host: str | None = None,
         working_dir: str = "workspace/project",
         api_key: str | None = None,
+        bearer_provider: BearerProvider | None = None,
     ) -> BaseWorkspace:
         if host:
             return RemoteWorkspace(
                 working_dir=working_dir,
                 host=host,
                 api_key=api_key,
+                bearer_provider=bearer_provider,
             )
         return LocalWorkspace(working_dir=working_dir)

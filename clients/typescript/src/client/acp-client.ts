@@ -4,6 +4,7 @@ import type { ACPModelDiscovery, ACPModelDiscoveryRequest } from '../models/acp-
 export interface ACPClientOptions {
   host: string;
   apiKey?: string;
+  bearerProvider?: import('./http-client').BearerProvider;
   timeout?: number;
 }
 
@@ -18,6 +19,7 @@ export class ACPClient {
     this.client = new HttpClient({
       baseUrl: this.host,
       apiKey: this.apiKey,
+      bearerProvider: options.bearerProvider,
       timeout: options.timeout || 180000,
     });
   }

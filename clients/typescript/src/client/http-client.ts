@@ -4,7 +4,11 @@
 
 import type { ValidationError as AgentServerValidationError } from '../generated/agent-server-schema';
 
+export type BearerProvider = () => string | Promise<string>;
+
 export interface HttpClientOptions {
+  /** Resolve a host-scoped Bearer credential in a Node process. */
+  bearerProvider?: BearerProvider;
   baseUrl: string;
   apiKey?: string;
   timeout?: number;
@@ -181,12 +185,48 @@ function fieldName(loc: HttpValidationErrorItem['loc']): string | undefined {
 export class HttpClient {
   private baseUrl: string;
   private apiKey?: string;
+  private readonly bearerProvider?: BearerProvider;
   private timeout: number;
 
   constructor(options: HttpClientOptions) {
     this.baseUrl = options.baseUrl.replace(/\/$/, '');
     this.apiKey = options.apiKey;
+    this.bearerProvider = options.bearerProvider;
+    if (this.bearerProvider && this.apiKey) throw new Error('Configure one credential source');
     this.timeout = options.timeout || 60000;
+  }
+
+  private async addBearer(url: URL, headers: Record<string, string>, provider: BearerProvider): Promise<void> {
+    if (
+      typeof window !== 'undefined' ||
+      typeof process === 'undefined' ||
+      !process.versions?.node
+    ) {
+      throw new Error('A workspace credential provider requires a Node process');
+    }
+    const base = new URL(this.baseUrl);
+    const root = base.pathname.replace(/\/+$/, '');
+    if (
+      url.origin !== base.origin ||
+      (url.pathname !== root && !url.pathname.startsWith(root + '/'))
+    ) {
+      throw new Error('Workspace credential provider requires its configured host and path');
+    }
+    if (
+      Object.keys(headers).some((name) =>
+        ['authorization', 'x-session-api-key'].includes(name.toLowerCase())
+      )
+    ) {
+      throw new Error('Configure one credential source');
+    }
+    let token: string;
+    try {
+      token = await provider();
+    } catch {
+      throw new Error('Workspace credential provider failed');
+    }
+    if (typeof token !== 'string' || !token.trim()) throw new Error('Empty workspace credential');
+    headers.Authorization = 'Bearer ' + token;
   }
 
   private buildUrl(path: string, params?: Record<string, unknown>): URL {
@@ -225,7 +265,9 @@ export class HttpClient {
       ...options.headers,
     };
 
-    if (this.apiKey) {
+    if (this.bearerProvider) {
+      await this.addBearer(url, headers, this.bearerProvider);
+    } else if (this.apiKey) {
       headers['X-Session-API-Key'] = this.apiKey;
     }
 
@@ -238,6 +280,7 @@ export class HttpClient {
       ),
     };
 
+    if (this.bearerProvider) requestInit.redirect = 'error';
     if (options.credentials) {
       requestInit.credentials = options.credentials;
     }
@@ -339,7 +382,9 @@ export class HttpClient {
       'Content-Length': String(Buffer.byteLength(body)),
     };
 
-    if (this.apiKey) {
+    if (this.bearerProvider) {
+      await this.addBearer(url, headers, this.bearerProvider);
+    } else if (this.apiKey) {
       headers['X-Session-API-Key'] = this.apiKey;
     }
 

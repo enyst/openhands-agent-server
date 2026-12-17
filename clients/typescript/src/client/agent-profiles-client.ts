@@ -10,6 +10,7 @@ import type { ExposeSecretsMode } from '../models/api';
 export interface AgentProfilesClientOptions {
   host: string;
   apiKey?: string;
+  bearerProvider?: import('./http-client').BearerProvider;
   timeout?: number;
 }
 
@@ -70,6 +71,7 @@ export class AgentProfilesClient {
     this.client = new HttpClient({
       baseUrl: this.host,
       apiKey: this.apiKey,
+      bearerProvider: options.bearerProvider,
       timeout: options.timeout ?? 60000,
     });
   }
