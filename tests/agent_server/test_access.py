@@ -266,6 +266,73 @@ def test_reader_does_not_get_llm_extra_headers(make_client, reader, writer):
         assert as_reader["model"] == "openai/gpt-4o", path
 
 
+def test_no_reader_route_returns_llm_extra_headers(
+    make_client, reader, writer, tmp_path
+):
+    """Seed headers on every LLM a conversation and the settings can hold,
+    then read every reader GET route and both sockets: the marker never
+    comes back to a reader. A new reader route is swept automatically."""
+    marker = "acct-marker-x"
+    llm = {"model": "test", "extra_headers": {"chatgpt-account-id": marker}}
+    with make_client(conversations_path=tmp_path / "c") as client:
+        guard = {**llm, "usage_id": "guard"}
+        started = client.post(
+            "/api/conversations",
+            headers=writer,
+            json={
+                "agent": {"kind": "Agent", "llm": llm, "tools": []},
+                "workspace": {"kind": "LocalWorkspace", "working_dir": str(tmp_path)},
+                "security_analyzer": {
+                    "kind": "ToolShieldLLMSecurityAnalyzer",
+                    "llm": guard,
+                },
+            },
+        )
+        assert started.status_code == 201, started.text
+        cid = started.json()["id"]
+        profile = {**llm, "model": "openai/gpt-4o", "api_key": "sk-x"}
+        assert client.post(
+            "/api/profiles/hdr", headers=writer, json={"llm": profile}
+        ).is_success
+        routed = client.post(
+            f"/api/conversations/{cid}/model_router/routes",
+            headers=writer,
+            json={"profile_name": "hdr"},
+        )
+        assert routed.is_success, routed.text
+        meta = {"x": {**llm, "usage_id": "mx"}}
+        assert client.patch(
+            "/api/settings",
+            headers=writer,
+            json={"agent_settings_diff": {"meta_profile_llms": meta}},
+        ).is_success
+
+        def answers(headers: dict[str, str]) -> dict[str, str]:
+            seen = {}
+            for line in _lines(READER_ROUTES):
+                method, path = line.split(" ", 1)
+                path = path.replace("{conversation_id}", cid)
+                path = path.replace("{runtime_conversation_id}", cid)
+                if method == "GET" and "{" not in path:
+                    seen[path] = client.get(path, headers=headers).text
+            for path in [f"/sockets/events/{cid}", f"/sockets/session/{cid}"]:
+                with client.websocket_connect(
+                    f"{path}?after_seq=-1", headers=headers
+                ) as ws:  # up to the first state update (the full state)
+                    text = ""
+                    while "ConversationStateUpdateEvent" not in text:
+                        text = ws.receive_text()
+                        seen[path] = seen.get(path, "") + text
+            return seen
+
+        as_writer = answers(writer)
+        for path in [f"/api/conversations/{cid}", f"/sockets/events/{cid}"]:
+            assert as_writer[path].count(marker) >= 3, path  # agent, route, guard
+        assert marker in as_writer["/api/settings"]
+        leaks = [path for path, text in answers(reader).items() if marker in text]
+        assert leaks == []
+
+
 def test_openai_routes_stay_write_only(make_client, reader):
     assert make_client().get("/v1/models", headers=reader).status_code == 401
 
@@ -534,3 +601,63 @@ def test_a_live_request_sees_the_declared_role(make_client, reader):
             mismatched.append(f"{method} {route.path}: {response.status_code}")
 
     assert mismatched == []
+
+
+def test_reader_searches_a_state_update_that_cleared_a_value(
+    make_client, reader, writer, tmp_path
+):
+    """Search leaves out null fields; a cleared value must not break it."""
+    with make_client(conversations_path=tmp_path / "c") as client:
+        started = client.post(
+            "/api/conversations",
+            headers=writer,
+            json={
+                "agent": {"kind": "Agent", "llm": {"model": "test"}, "tools": []},
+                "workspace": {"kind": "LocalWorkspace", "working_dir": str(tmp_path)},
+            },
+        )
+        cid = started.json()["id"]
+        for analyzer in [{"kind": "LLMSecurityAnalyzer"}, None]:
+            assert client.post(
+                f"/api/conversations/{cid}/security_analyzer",
+                headers=writer,
+                json={"security_analyzer": analyzer},
+            ).is_success
+
+        def updates(headers: dict[str, str]) -> list[str]:
+            page = client.get(
+                f"/api/conversations/{cid}/events/search?limit=100", headers=headers
+            )
+            assert page.status_code == 200, page.text
+            return [
+                e["id"]
+                for e in page.json()["items"]
+                if e.get("key") == "security_analyzer"
+            ]
+
+        ids = updates(writer)
+        assert len(ids) == 2  # set, then cleared
+        assert updates(reader) == ids
+
+
+def test_reader_state_update_has_no_llm_headers():
+    """A saved ``agent`` update (e.g. after an LLM switch), as a model or as
+    the JSON an event search reads, loses only its LLMs' headers."""
+    from openhands.agent_server.event_service import hide_llm_headers
+    from openhands.sdk.event.conversation_state import ConversationStateUpdateEvent
+
+    llm = {"model": "m", "usage_id": "agent", "extra_headers": {"a": "b"}}
+    agent = {"llm": llm, "tools": [{"model": "x", "extra_headers": ["kept"]}]}
+    event = ConversationStateUpdateEvent(key="agent", value=agent)
+    other = ConversationStateUpdateEvent(key="stats", value={"extra_headers": 1})
+
+    hidden = hide_llm_headers(event)
+    as_json = hide_llm_headers(event.model_dump(mode="json"))
+
+    for value in (hidden.value, as_json["value"]):
+        assert value["llm"] == {"model": "m", "usage_id": "agent"}
+        assert value["tools"] == agent["tools"]
+    assert event.value["llm"]["extra_headers"] == {"a": "b"}  # a copy
+    assert hide_llm_headers(other) == other
+    cleared = {"kind": "ConversationStateUpdateEvent", "key": "security_analyzer"}
+    assert hide_llm_headers(cleared) == cleared  # search leaves out a null value

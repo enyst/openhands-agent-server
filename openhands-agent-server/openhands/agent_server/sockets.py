@@ -47,6 +47,7 @@ from openhands.agent_server.dependencies import (
     get_server_bash_event_service,
 )
 from openhands.agent_server.event_router import normalize_datetime_to_server_timezone
+from openhands.agent_server.event_service import hide_llm_headers
 from openhands.agent_server.exceptions import (
     ConversationArchived,
     CredentialBindingActivationRequired,
@@ -315,7 +316,9 @@ async def events_socket(
         return
 
     subscriber = _WebSocketSubscriber(
-        websocket, buffering=resend_mode is not None or resend_all
+        websocket,
+        buffering=resend_mode is not None or resend_all,
+        reader=principal.role is Role.READ,
     )
     try:
         subscriber_id = await event_service.subscribe_to_events(subscriber)
@@ -604,6 +607,7 @@ class _WebSocketSubscriber(Subscriber):
 
     websocket: WebSocket
     buffering: bool = False
+    reader: bool = False
     _buffer: list[Event] = field(default_factory=list)
     _replayed_ids: set[str] = field(default_factory=set)
 
@@ -619,24 +623,29 @@ class _WebSocketSubscriber(Subscriber):
             return
         if event.id in self._replayed_ids:
             return
-        await _send_event(event, self.websocket)
+        await self._send(event)
+
+    async def _send(self, event: Event) -> None:
+        await _send_event(
+            hide_llm_headers(event) if self.reader else event, self.websocket
+        )
 
     async def close_connection(self, code: int, reason: str) -> None:
         # The handler is parked in receive_json(); closing ends it too.
         await _close_subscribed_websocket(self.websocket, code, reason)
 
     async def on_initial_state(self, event: Event, log_length: int | None) -> None:  # noqa: ARG002
-        await _send_event(event, self.websocket)
+        await self._send(event)
 
     async def send_replayed(self, event: Event) -> None:
         self._replayed_ids.add(event.id)
-        await _send_event(event, self.websocket)
+        await self._send(event)
 
     async def go_live(self) -> None:
         while self._buffer:
             event = self._buffer.pop(0)
             if event.id not in self._replayed_ids:
-                await _send_event(event, self.websocket)
+                await self._send(event)
         self.buffering = False
 
 

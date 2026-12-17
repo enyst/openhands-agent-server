@@ -1015,7 +1015,7 @@ def search_subdirs(
     responses=_FILE_DOWNLOAD_RESPONSES,
     response_class=FileResponse,
 )
-@reads
+# Not @reads: the zip is the raw saved state, LLM extra_headers included.
 async def download_trajectory(
     conversation_id: UUID,
     config: Config = Depends(get_config),

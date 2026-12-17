@@ -27,6 +27,7 @@ from openhands.agent_server.conversation_service import (
     ConversationService,
 )
 from openhands.agent_server.dependencies import get_config, get_conversation_service
+from openhands.agent_server.event_service import hide_llm_headers
 from openhands.agent_server.exceptions import (
     ConversationArchived,
     CredentialBindingActivationRequired,
@@ -204,6 +205,7 @@ class _SessionSubscriber(Subscriber[Event]):
 
     writer: _ConnectionWriter
     events: EventLog
+    reader: bool = False
 
     _buffer: list[Event] | None = field(default_factory=list, init=False)
     _through_seq: int | None = field(default=None, init=False)
@@ -241,11 +243,14 @@ class _SessionSubscriber(Subscriber[Event]):
         ):
             return
         frame: SessionFrameBase = (
-            TransientFrame(event=event)
+            TransientFrame(event=self._shown(event))
             if seq is None
-            else DurableFrame(seq=seq, event=event)
+            else DurableFrame(seq=seq, event=self._shown(event))
         )
         self.writer.send(frame)
+
+    def _shown(self, event: Event) -> Event:
+        return hide_llm_headers(event) if self.reader else event
 
     def _seq_of(self, event: Event) -> int | None:
         """The event's seq (its on-disk index), or None if it is not persisted.
@@ -367,7 +372,11 @@ def _read_page(events: EventLog, start: int, stop: int) -> list[tuple[int, Event
 
 
 async def _replay(
-    events: EventLog, start: int, stop: int, writer: _ConnectionWriter
+    events: EventLog,
+    start: int,
+    stop: int,
+    writer: _ConnectionWriter,
+    reader: bool = False,
 ) -> bool:
     """Send ``[start, stop)`` from disk, in pages, yielding between them."""
     loop = asyncio.get_running_loop()
@@ -377,7 +386,8 @@ async def _replay(
             None, _read_page, events, page_start, page_stop
         )
         for seq, event in page:
-            if not writer.send(DurableFrame(seq=seq, event=event)):
+            shown = hide_llm_headers(event) if reader else event
+            if not writer.send(DurableFrame(seq=seq, event=shown)):
                 return False
             # Per frame, not per page: only the writer task drains pending
             # bytes, and a page of large events can otherwise blow the budget
@@ -449,7 +459,9 @@ async def session_socket(
 
     writer = _ConnectionWriter(websocket)
     writer.start()
-    subscriber = _SessionSubscriber(writer=writer, events=events)
+    subscriber = _SessionSubscriber(
+        writer=writer, events=events, reader=principal.role is Role.READ
+    )
 
     # Read the client's frames from the start. Subscribing waits for the
     # conversation's state lock, which a running step holds until it ends:
@@ -505,7 +517,7 @@ async def session_socket(
         replayed = False
         if after_seq is not None and through_seq is not None:
             start = events.index_after_seq(after_seq)
-            if not await _replay(events, start, length, writer):
+            if not await _replay(events, start, length, writer, subscriber.reader):
                 return
             replayed = True
 

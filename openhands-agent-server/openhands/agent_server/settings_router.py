@@ -22,6 +22,7 @@ from openhands.agent_server.dependencies import (
     get_settings_store,
     get_stores,
 )
+from openhands.agent_server.event_service import without_llm_headers
 from openhands.agent_server.persistence import (
     SECRET_NAME_PATTERN,
     FileSecretsStore,
@@ -212,7 +213,7 @@ async def get_settings(
         )
     if principal.role is Role.READ:
         # Headers can carry account ids (e.g. chatgpt-account-id).
-        response.agent_settings.get("llm", {}).pop("extra_headers", None)
+        response.agent_settings = without_llm_headers(response.agent_settings)
     return response
 
 

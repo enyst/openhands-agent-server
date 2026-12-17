@@ -62,6 +62,7 @@ from openhands.agent_server.models import (
     Success,
     UpdateConversationRequest,
     UpdateSecretsRequest,
+    hide_llm_headers,
     trim_conversation_response_skills,
 )
 from openhands.agent_server.persistence import run_store
@@ -224,6 +225,7 @@ async def search_conversations(
     include_skills: Annotated[bool, Query(title=INCLUDE_SKILLS_PARAM_TITLE)] = False,
     conversation_service: ConversationService = Depends(get_conversation_service),
     registry: ConversationRegistry = Depends(get_conversation_registry),
+    principal: Principal = Depends(check_api_credential),
 ) -> ConversationPage:
     """Search / List conversations"""
     page = await conversation_service.search_conversations(
@@ -240,6 +242,10 @@ async def search_conversations(
                     trim_conversation_response_skills(item) for item in page.items
                 ]
             }
+        )
+    if principal.role is Role.READ:
+        page = page.model_copy(
+            update={"items": [hide_llm_headers(item) for item in page.items]}
         )
     page = page.model_copy(
         update={"items": [_with_runtime_info(registry, item) for item in page.items]}
@@ -271,6 +277,7 @@ async def get_conversation(
     include_skills: Annotated[bool, Query(title=INCLUDE_SKILLS_PARAM_TITLE)] = False,
     conversation_service: ConversationService = Depends(get_conversation_service),
     registry: ConversationRegistry = Depends(get_conversation_registry),
+    principal: Principal = Depends(check_api_credential),
 ) -> ConversationInfo:
     """Given an id, get a conversation"""
     conversation = await conversation_service.get_conversation(conversation_id)
@@ -278,6 +285,8 @@ async def get_conversation(
         raise NotFound()
     if not include_skills:
         conversation = trim_conversation_response_skills(conversation)
+    if principal.role is Role.READ:
+        conversation = hide_llm_headers(conversation)
     return _with_runtime_info(registry, conversation)
 
 
@@ -344,10 +353,13 @@ async def batch_get_conversations(
     include_skills: Annotated[bool, Query(title=INCLUDE_SKILLS_PARAM_TITLE)] = False,
     conversation_service: ConversationService = Depends(get_conversation_service),
     registry: ConversationRegistry = Depends(get_conversation_registry),
+    principal: Principal = Depends(check_api_credential),
 ) -> list[ConversationInfo | None]:
     """Get a batch of up to 99 conversations given their ids, returning null
     for any missing item"""
     conversations = await conversation_service.batch_get_conversations(ids)
+    if principal.role is Role.READ:
+        conversations = [c and hide_llm_headers(c) for c in conversations]
     conversations = [
         _with_runtime_info(registry, conversation) if conversation is not None else None
         for conversation in conversations
