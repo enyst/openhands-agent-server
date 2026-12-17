@@ -192,5 +192,6 @@ def test_server_info_advertises_profile_secret_enforcement(client):
 
 def test_server_info_advertises_tool_catalog_and_draft_materialize(client):
     capabilities = client.get("/server_info").json()["capabilities"]
+    assert "conversation_reactions_v1" in capabilities
     assert "tool_catalog_v1" in capabilities
     assert "agent_profile_draft_materialize_v1" in capabilities
