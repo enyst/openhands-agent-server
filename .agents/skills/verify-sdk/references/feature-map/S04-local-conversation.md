@@ -435,6 +435,15 @@ Scripted bullets use the SDK's `TestLLM` (`--script`, or `make_llm(script=...)` 
     --check answer.callback_matches_storage eq true --check finish.callback_matches_storage eq true
   ```
 
+### Turn pickup and pause
+
+Run these scripted fixtures with a local workspace. The first sends a second message while the conversation is running. The second pauses during a slow tool step.
+
+```sh
+control-sdk program S04/turn_pickup --arg turns
+control-sdk program S04/control --arg pause-during-tool
+```
+
 ## Gotchas
 
 - `RemoteConversation.send_message(..., sender=...)` does not record the sender: the server saves the message with `sender: null` ([#7004](https://github.com/OpenHands/software-agent-sdk/issues/7004)); `S04.conversation-sender` holds for local conversations only. Over REST only a conversation sender is recorded (agent-server `F06.send-sender-conversation`).
