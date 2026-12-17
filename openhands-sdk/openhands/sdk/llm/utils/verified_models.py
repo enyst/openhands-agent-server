@@ -88,8 +88,9 @@ VERIFIED_MINIMAX_MODELS = [
     "minimax-m2.7",
 ]
 
-# GLM 5.3 and 5.2.
+# GLM 5.4, 5.3 and 5.2.
 VERIFIED_GLM_MODELS = [
+    "glm-5.4",
     "glm-5.3",
     "glm-5.3-flash",
     "glm-5.3-flashx",
@@ -158,6 +159,7 @@ VERIFIED_OPENROUTER_MODELS = [
     "moonshotai/kimi-k3",
     "moonshotai/kimi-k2.7-code",
     "mistralai/devstral-2512",
+    "qwen/qwen3.8-2.4t-a95b",
     "z-ai/glm-5.3",
     "z-ai/glm-5.3-flash",
     "z-ai/glm-5.3-flashx",
@@ -222,9 +224,9 @@ VERIFIED_OPENHANDS_MODELS = [
     "kimi-k2.7-code",
     "devstral-2512",
     "devstral-medium-2512",
-    "glm-5.3",
+    # The proxy does not serve ``glm-5.3`` or ``glm-5.3-flashx``; they stay in
+    # the GLM, OpenRouter and DigitalOcean lists.
     "glm-5.3-flash",
-    "glm-5.3-flashx",
     "glm-5.2",
     "nemotron-3.5-lightning-30b-a3b",
     "nemotron-3-nano",
