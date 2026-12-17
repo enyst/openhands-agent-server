@@ -162,18 +162,18 @@ def _without_skill_bodies(
     return event
 
 
-def _without_headers(data: Any) -> Any:
+def without_llm_headers(data: Any) -> Any:
     """JSON without ``extra_headers`` on its LLMs (``model`` and
     ``usage_id`` mark a serialized LLM)."""
     if isinstance(data, dict):
         is_llm = "model" in data and "usage_id" in data
         return {
-            k: _without_headers(v)
+            k: without_llm_headers(v)
             for k, v in data.items()
             if not (is_llm and k == "extra_headers")
         }
     if isinstance(data, list):
-        return [_without_headers(v) for v in data]
+        return [without_llm_headers(v) for v in data]
     return data
 
 
@@ -185,9 +185,9 @@ def hide_llm_headers[E: Event | dict](event: E) -> E:
         value = event.value
         if isinstance(value, BaseModel):
             value = value.model_dump(mode="json")
-        return event.model_copy(update={"value": _without_headers(value)})
+        return event.model_copy(update={"value": without_llm_headers(value)})
     if isinstance(event, dict) and event.get("kind") == "ConversationStateUpdateEvent":
-        return cast(E, {**event, "value": _without_headers(event["value"])})
+        return cast(E, {**event, "value": without_llm_headers(event["value"])})
     return event
 
 

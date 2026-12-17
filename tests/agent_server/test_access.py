@@ -266,57 +266,71 @@ def test_reader_does_not_get_llm_extra_headers(make_client, reader, writer):
         assert as_reader["model"] == "openai/gpt-4o", path
 
 
-def test_reader_gets_no_llm_extra_headers_from_a_conversation(
+def test_no_reader_route_returns_llm_extra_headers(
     make_client, reader, writer, tmp_path
 ):
-    """Every answer and socket message a reader gets leaves them out."""
-    llm = {"model": "test", "extra_headers": {"chatgpt-account-id": "acct-x"}}
+    """Seed headers on every LLM a conversation and the settings can hold,
+    then read every reader GET route and both sockets: the marker never
+    comes back to a reader. A new reader route is swept automatically."""
+    marker = "acct-marker-x"
+    llm = {"model": "test", "extra_headers": {"chatgpt-account-id": marker}}
     with make_client(conversations_path=tmp_path / "c") as client:
+        guard = {**llm, "usage_id": "guard"}
         started = client.post(
             "/api/conversations",
             headers=writer,
             json={
                 "agent": {"kind": "Agent", "llm": llm, "tools": []},
                 "workspace": {"kind": "LocalWorkspace", "working_dir": str(tmp_path)},
+                "security_analyzer": {
+                    "kind": "ToolShieldLLMSecurityAnalyzer",
+                    "llm": guard,
+                },
             },
         )
         assert started.status_code == 201, started.text
         cid = started.json()["id"]
+        profile = {**llm, "model": "openai/gpt-4o", "api_key": "sk-x"}
+        assert client.post(
+            "/api/profiles/hdr", headers=writer, json={"llm": profile}
+        ).is_success
+        routed = client.post(
+            f"/api/conversations/{cid}/model_router/routes",
+            headers=writer,
+            json={"profile_name": "hdr"},
+        )
+        assert routed.is_success, routed.text
+        meta = {"x": {**llm, "usage_id": "mx"}}
+        assert client.patch(
+            "/api/settings",
+            headers=writer,
+            json={"agent_settings_diff": {"meta_profile_llms": meta}},
+        ).is_success
 
-        def llms(headers: dict[str, str]) -> list[dict]:
-            """The conversation's LLM in each answer and socket snapshot."""
-            found = []
-            for path, pick in [
-                (f"/api/conversations/{cid}", lambda b: b),
-                ("/api/conversations/search", lambda b: b["items"][0]),
-                (f"/api/conversations?ids={cid}", lambda b: b[0]),
-            ]:
-                response = client.get(path, headers=headers)
-                assert response.status_code == 200, (path, response.text)
-                info = pick(response.json())
-                assert info["id"] == cid, path
-                found.append(info["agent"]["llm"])
-            with client.websocket_connect(
-                f"/sockets/events/{cid}", headers=headers
-            ) as ws:
-                event = ws.receive_json()
-                assert event["kind"] == "ConversationStateUpdateEvent"
-                found.append(event["value"]["agent"]["llm"])
-            with client.websocket_connect(
-                f"/sockets/session/{cid}?after_seq=-1", headers=headers
-            ) as ws:
-                frame = next(
-                    f
-                    for f in (ws.receive_json() for _ in range(5))
-                    if f.get("event", {}).get("kind") == "ConversationStateUpdateEvent"
-                )
-                found.append(frame["event"]["value"]["agent"]["llm"])
-            return found
+        def answers(headers: dict[str, str]) -> dict[str, str]:
+            seen = {}
+            for line in _lines(READER_ROUTES):
+                method, path = line.split(" ", 1)
+                path = path.replace("{conversation_id}", cid)
+                path = path.replace("{runtime_conversation_id}", cid)
+                if method == "GET" and "{" not in path:
+                    seen[path] = client.get(path, headers=headers).text
+            for path in [f"/sockets/events/{cid}", f"/sockets/session/{cid}"]:
+                with client.websocket_connect(
+                    f"{path}?after_seq=-1", headers=headers
+                ) as ws:  # up to the first state update (the full state)
+                    text = ""
+                    while "ConversationStateUpdateEvent" not in text:
+                        text = ws.receive_text()
+                        seen[path] = seen.get(path, "") + text
+            return seen
 
-        assert [x["extra_headers"] for x in llms(writer)] == [llm["extra_headers"]] * 5
-        assert [(x["model"], x.get("extra_headers")) for x in llms(reader)] == [
-            ("test", None)
-        ] * 5
+        as_writer = answers(writer)
+        for path in [f"/api/conversations/{cid}", f"/sockets/events/{cid}"]:
+            assert as_writer[path].count(marker) >= 3, path  # agent, route, guard
+        assert marker in as_writer["/api/settings"]
+        leaks = [path for path, text in answers(reader).items() if marker in text]
+        assert leaks == []
 
 
 def test_openai_routes_stay_write_only(make_client, reader):

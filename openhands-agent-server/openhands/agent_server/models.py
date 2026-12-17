@@ -502,14 +502,17 @@ def _without_llm_headers(obj: Any) -> Any:
         new = [_without_llm_headers(item) for item in obj]
         changed = any(a is not b for a, b in zip(new, obj))
         return type(obj)(new) if changed else obj
+    if isinstance(obj, dict):
+        new = {k: _without_llm_headers(v) for k, v in obj.items()}
+        return new if any(new[k] is not v for k, v in obj.items()) else obj
     return obj
 
 
 def hide_llm_headers(info: ConversationInfo) -> ConversationInfo:
     """``info`` for a reader: its LLMs without ``extra_headers``, which can
-    carry account ids (e.g. ``chatgpt-account-id``). The running agent is
-    untouched."""
-    return info.model_copy(update={"agent": _without_llm_headers(info.agent)})
+    carry account ids (e.g. ``chatgpt-account-id``), in the agent, its router
+    routes and the security analyzer. The running conversation is untouched."""
+    return _without_llm_headers(info)
 
 
 class ReactionRequest(BaseModel):
