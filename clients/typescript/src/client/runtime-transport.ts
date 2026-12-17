@@ -1,10 +1,11 @@
 import { HttpClient, HttpError } from './http-client';
-import type { HttpResponse, RequestOptions } from './http-client';
+import type { BearerProvider, HttpResponse, RequestOptions } from './http-client';
 import { clearAgentServerInfoCache, getCachedAgentServerInfo } from './agent-server-compatibility';
 
 export interface RuntimeServiceClientOptions {
   host: string;
   apiKey?: string;
+  bearerProvider?: BearerProvider;
   timeout?: number;
   /** Owning conversation. Omit for host-level use before a conversation exists. */
   conversationId?: string;
@@ -58,6 +59,7 @@ export function createRuntimeHttpClients(options: RuntimeServiceClientOptions): 
   const serverClient = new HttpClient({
     baseUrl: options.host,
     apiKey: options.apiKey,
+    bearerProvider: options.bearerProvider,
     timeout: options.timeout,
   });
   return {

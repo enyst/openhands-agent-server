@@ -132,7 +132,7 @@ def test_websocket_client_callback_invocation(mock_event):
 
 
 @pytest.mark.parametrize(
-    ("api_key", "expected_messages", "expected_headers"),
+    ("api_key", "expected_messages", "expected_headers", "provider"),
     [
         pytest.param(
             "sk-oh-" + "a" * 64,
@@ -145,19 +145,28 @@ def test_websocket_client_callback_invocation(mock_event):
                 )
             ],
             None,
+            None,
             id="with-api-key",
         ),
         pytest.param(
             "ohk_" + "b" * 43,
             [],
             {"Authorization": "Bearer ohk_" + "b" * 43},
+            None,
             id="with-agent-key",
         ),
-        pytest.param(None, [], None, id="without-api-key"),
+        pytest.param(None, [], None, None, id="without-api-key"),
+        pytest.param(
+            None,
+            [],
+            {"Authorization": "Bearer fixture-one"},
+            lambda: "fixture-one",
+            id="refreshable-upgrade",
+        ),
     ],
 )
 def test_websocket_client_authenticates_outside_url(
-    api_key, expected_messages, expected_headers
+    api_key, expected_messages, expected_headers, provider
 ):
     captured_urls = []
     captured_headers = []
@@ -195,11 +204,12 @@ def test_websocket_client_authenticates_outside_url(
         conversation_id="test-conv-id",
         callback=lambda event: None,
         api_key=api_key,
+        bearer_provider=provider,
     )
 
+    target = "_ScopedSocketConnect" if provider else "websockets.connect"
     with patch(
-        "openhands.sdk.conversation.impl.remote_conversation.websockets.connect",
-        _MockConnect(),
+        f"openhands.sdk.conversation.impl.remote_conversation.{target}", _MockConnect()
     ):
         asyncio.run(client._client_loop())
 
@@ -357,6 +367,8 @@ def test_websocket_client_stops_after_fatal_connection_closed(close_code):
 def test_websocket_client_calls_on_reconnect_after_subscription_restored():
     """Test reconnect callback runs after the replacement subscription is ready."""
     connect_calls = 0
+    headers = []
+    fixtures = iter(["fixture-one", "fixture-two"])
     reconnect = MagicMock()
     callback_events = []
 
@@ -369,6 +381,7 @@ def test_websocket_client_calls_on_reconnect_after_subscription_restored():
         def __call__(self, url, *args, **kwargs):
             nonlocal connect_calls
             connect_calls += 1
+            headers.append(kwargs.get("additional_headers"))
             return _MockWebSocketContext(
                 _MockWebSocket(
                     [_state_update_payload(f"state-{connect_calls}")],
@@ -381,6 +394,7 @@ def test_websocket_client_calls_on_reconnect_after_subscription_restored():
         conversation_id="test-conv-id",
         callback=callback,
         on_reconnect=reconnect,
+        bearer_provider=fixtures.__next__,
     )
 
     async def no_sleep(delay):
@@ -389,11 +403,44 @@ def test_websocket_client_calls_on_reconnect_after_subscription_restored():
     client._sleep_before_retry = no_sleep
 
     with patch(
-        "openhands.sdk.conversation.impl.remote_conversation.websockets.connect",
+        "openhands.sdk.conversation.impl.remote_conversation._ScopedSocketConnect",
         _MockConnect(),
     ):
         asyncio.run(client._client_loop())
 
+    assert headers == [
+        {"Authorization": "Bearer fixture-one"},
+        {"Authorization": "Bearer fixture-two"},
+    ]
     assert connect_calls == 2
     assert [event.id for event in callback_events] == ["state-1", "state-2"]
     reconnect.assert_called_once_with()
+
+
+@pytest.mark.asyncio
+async def test_provider_reconnects_on_the_same_workspace_socket():
+    from websockets.asyncio.server import serve
+
+    received = []
+    credentials = iter(["fixture-one", "fixture-two"])
+
+    async def handler(socket):
+        received.append((socket.request.path, socket.request.headers["Authorization"]))
+        await socket.send(_state_update_payload(f"state-{len(received)}"))
+
+    def callback(event):
+        if event.id == "state-2":
+            client._stop.set()
+
+    async with serve(handler, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        client = WebSocketCallbackClient(
+            host=f"http://127.0.0.1:{port}/workspace",
+            conversation_id="fixture",
+            callback=callback,
+            bearer_provider=credentials.__next__,
+        )
+        await asyncio.wait_for(client._client_loop(), timeout=5)
+
+    path = "/workspace/sockets/events/fixture"
+    assert received == [(path, "Bearer fixture-one"), (path, "Bearer fixture-two")]

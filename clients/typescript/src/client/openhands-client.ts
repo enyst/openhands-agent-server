@@ -6,7 +6,7 @@ import { FileClient } from './file-client';
 import { GitClient } from './git-client';
 import { HooksClient } from './hooks-client';
 import { InitClient } from './init-client';
-import { HttpClient, type ResponseType } from './http-client';
+import { HttpClient, type ResponseType, type BearerProvider } from './http-client';
 import { LLMMetadataClient } from './llm-client';
 import { MCPClient } from './mcp-client';
 import { MetaProfilesClient } from './meta-profiles-client';
@@ -148,18 +148,22 @@ export class AgentServerClient extends OpenHandsClient {
   readonly init: InitClient;
 
   private readonly client: HttpClient;
+  private readonly bearerProvider?: BearerProvider;
 
-  constructor(options: OpenHandsClientOptions) {
+  constructor(options: OpenHandsClientOptions & { bearerProvider?: BearerProvider }) {
     super(options);
+    this.bearerProvider = options.bearerProvider;
     const clientOptions = {
       host: this.host,
       apiKey: this.apiKey,
+      bearerProvider: this.bearerProvider,
       timeout: this.timeout,
     };
 
     this.client = new HttpClient({
       baseUrl: this.host,
       apiKey: this.apiKey,
+      bearerProvider: this.bearerProvider,
       timeout: this.timeout,
     });
     this.server = new ServerClient(clientOptions);
@@ -194,8 +198,14 @@ export class AgentServerClient extends OpenHandsClient {
         : options.authMode === 'session-api-key'
           ? (options.sessionApiKey ?? undefined)
           : this.apiKey;
+    const useProvider =
+      !!this.bearerProvider &&
+      options.authMode !== 'none' &&
+      options.authMode !== 'session-api-key';
+    if (useProvider && host !== this.host)
+      throw new Error('Workspace credential provider requires its configured host');
     const client =
-      host === this.host && apiKey === this.apiKey
+      host === this.host && apiKey === this.apiKey && (!this.bearerProvider || useProvider)
         ? this.client
         : new HttpClient({
             baseUrl: host,

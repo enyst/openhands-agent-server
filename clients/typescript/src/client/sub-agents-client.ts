@@ -4,6 +4,7 @@ import type { SubAgentsRequest, SubAgentsResponse } from '../models/api';
 export interface SubAgentsClientOptions {
   host: string;
   apiKey?: string;
+  bearerProvider?: import('./http-client').BearerProvider;
   timeout?: number;
 }
 
@@ -25,6 +26,7 @@ export class SubAgentsClient {
     this.client = new HttpClient({
       baseUrl: this.host,
       apiKey: this.apiKey,
+      bearerProvider: options.bearerProvider,
       timeout: options.timeout || 60000,
     });
   }

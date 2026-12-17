@@ -7,6 +7,7 @@ from uuid import UUID
 
 import httpx
 from pydantic import BaseModel, BeforeValidator, Field, TypeAdapter
+from pydantic.json_schema import SkipJsonSchema
 
 from openhands.sdk.git.models import GitChange, GitDiff
 from openhands.sdk.observability.laminar import observability_headers_from_env
@@ -14,6 +15,10 @@ from openhands.sdk.utils.agent_key import api_key_headers
 from openhands.sdk.utils.path import to_posix_path
 from openhands.sdk.workspace.base import _convert_path_to_str
 from openhands.sdk.workspace.models import CommandResult, FileOperationResult
+from openhands.sdk.workspace.remote.bearer_provider import (
+    BearerProvider,
+    WorkspaceBearerAuth,
+)
 
 
 _logger = logging.getLogger(__name__)
@@ -42,6 +47,12 @@ class RemoteWorkspaceMixin(BaseModel):
     host: str = Field(description="The remote host URL for the workspace.")
     api_key: str | None = Field(
         default=None, description="API key for authenticating with the remote host."
+    )
+    bearer_provider: SkipJsonSchema[BearerProvider | None] = Field(
+        default=None,
+        exclude=True,
+        repr=False,
+        description="Resolve a Bearer credential for each same-host request or socket upgrade.",
     )
     working_dir: Annotated[str, BeforeValidator(_convert_path_to_str)] = Field(
         description=(
@@ -74,6 +85,8 @@ class RemoteWorkspaceMixin(BaseModel):
         return f"/api/conversations/{self.runtime_conversation_id}"
 
     def model_post_init(self, context: Any) -> None:
+        if self.api_key and self.bearer_provider is not None:
+            raise ValueError("Configure one workspace credential source")
         # Set up remote host
         self.host = self.host.rstrip("/")
         return super().model_post_init(context)
@@ -81,8 +94,15 @@ class RemoteWorkspaceMixin(BaseModel):
     @property
     def _headers(self):
         headers = observability_headers_from_env()
-        headers.update(api_key_headers(self.api_key))
+        if self.bearer_provider is None:
+            headers.update(api_key_headers(self.api_key))
         return headers
+
+    @property
+    def _client_auth(self) -> WorkspaceBearerAuth | None:
+        if self.bearer_provider is None:
+            return None
+        return WorkspaceBearerAuth(self.host, self.bearer_provider)
 
     def _start_command_generator(
         self,

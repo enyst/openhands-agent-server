@@ -11,6 +11,7 @@ import type {
 export interface MarketplacesClientOptions {
   host: string;
   apiKey?: string;
+  bearerProvider?: import('./http-client').BearerProvider;
   timeout?: number;
 }
 
@@ -26,6 +27,7 @@ export class MarketplacesClient {
     this.client = new HttpClient({
       baseUrl: this.host,
       apiKey: this.apiKey,
+      bearerProvider: options.bearerProvider,
       // Adding or refreshing a marketplace clones its repository.
       timeout: options.timeout || 120000,
     });

@@ -14,12 +14,17 @@ from urllib.parse import urlparse
 import httpx
 import websockets
 from litellm.types.utils import Delta, ModelResponseStream, StreamingChoices
+from websockets.asyncio.client import connect as WebSocketConnect
 from websockets.exceptions import ConnectionClosed
 
 from openhands.sdk.agent.base import AgentBase
 from openhands.sdk.conversation.base import BaseConversation, ConversationStateProtocol
-from openhands.sdk.utils.agent_key import api_key_headers, is_agent_key
+from openhands.sdk.utils.agent_key import is_agent_key
 from openhands.sdk.utils.pydantic_secrets import client_context
+from openhands.sdk.workspace.remote.bearer_provider import (
+    BearerProvider,
+    current_bearer,
+)
 
 
 if TYPE_CHECKING:
@@ -182,6 +187,13 @@ def _send_request(
         raise e
 
 
+class _ScopedSocketConnect(WebSocketConnect):
+    """Ask the credential provider again on retry at the original endpoint."""
+
+    def process_redirect(self, exc: Exception) -> Exception:
+        return exc
+
+
 class WebSocketCallbackClient:
     """Minimal WS client: connects, forwards events, retries on error."""
 
@@ -201,11 +213,13 @@ class WebSocketCallbackClient:
         callback: ConversationCallbackType,
         api_key: str | None = None,
         on_reconnect: Callable[[], object] | None = None,
+        bearer_provider: BearerProvider | None = None,
     ):
         self.host = host
         self.conversation_id = conversation_id
         self.callback = callback
         self.api_key = api_key
+        self.bearer_provider = bearer_provider
         self.on_reconnect = on_reconnect
         self._thread = None
         self._stop = threading.Event()
@@ -279,15 +293,24 @@ class WebSocketCallbackClient:
         has_connected = False
         while not self._stop.is_set():
             try:
-                agent_key = is_agent_key(self.api_key)
-                async with websockets.connect(
+                bearer = (
+                    current_bearer(self.bearer_provider)
+                    if self.bearer_provider is not None
+                    else self.api_key
+                    if is_agent_key(self.api_key)
+                    else None
+                )
+                connect = (
+                    _ScopedSocketConnect if self.bearer_provider else websockets.connect
+                )
+                async with connect(
                     ws_url,
                     max_size=_WEBSOCKET_MAX_MESSAGE_SIZE,
                     additional_headers=(
-                        api_key_headers(self.api_key) if agent_key else None
+                        {"Authorization": f"Bearer {bearer}"} if bearer else None
                     ),
                 ) as ws:
-                    if self.api_key and not agent_key:
+                    if self.api_key and not bearer:
                         await ws.send(
                             json.dumps(
                                 {
@@ -1311,6 +1334,7 @@ class RemoteConversation(BaseConversation):
             callback=socket_callback,
             api_key=self.workspace.api_key,
             on_reconnect=replay_missed_events,
+            bearer_provider=self.workspace.bearer_provider,
         )
         self._ws_client.start()
 

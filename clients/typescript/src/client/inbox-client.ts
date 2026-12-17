@@ -13,6 +13,7 @@ import { HttpClient } from './http-client';
 export interface InboxClientOptions {
   host: string;
   apiKey?: string;
+  bearerProvider?: import('./http-client').BearerProvider;
   timeout?: number;
 }
 
@@ -87,6 +88,7 @@ export class InboxClient {
     this.client = new HttpClient({
       baseUrl: this.host,
       apiKey: this.apiKey,
+      bearerProvider: options.bearerProvider,
       timeout: options.timeout || 60000,
     });
   }

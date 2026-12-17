@@ -101,6 +101,7 @@ class RemoteWorkspace(RemoteWorkspaceMixin, BaseWorkspace):
             client = httpx.Client(
                 base_url=self.host,
                 timeout=timeout,
+                auth=self._client_auth,
                 headers=self._headers,
                 limits=httpx.Limits(max_connections=self.max_connections),
             )
@@ -510,6 +511,11 @@ class RemoteWorkspace(RemoteWorkspaceMixin, BaseWorkspace):
             ...     conversation.update_secrets(gh)
         """
         from openhands.sdk.secret import LookupSecret
+
+        if self.bearer_provider is not None:
+            raise ValueError(
+                "Deferred secret lookups cannot serialize a workspace credential provider."
+            )
 
         if not self.host or self.host == "undefined":
             raise RuntimeError("Workspace host is not set")
