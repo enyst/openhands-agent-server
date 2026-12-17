@@ -17,6 +17,8 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if not args.journal.is_file():
         parser.error(f"No journal at {args.journal}")
+    if args.output and args.output.exists() and args.output.samefile(args.journal):
+        parser.error("Choose an output file different from the journal")
     output = args.output.open("wb") if args.output else sys.stdout.buffer
     try:
         for row in iter_rows(args.journal):

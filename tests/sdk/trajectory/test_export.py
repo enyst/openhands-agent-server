@@ -1,5 +1,7 @@
 import json
 import sqlite3
+import subprocess
+import sys
 from uuid import uuid4
 
 import pytest
@@ -102,3 +104,34 @@ def test_writer_moves_to_new_journal_when_open_file_is_removed(tmp_path):
     recovered = [json.loads(row) for row in iter_rows(replacement)]
     assert any(row["kind"] == "capture_gap" for row in recovered)
     assert any(row["data"].get("word") == "second" for row in recovered)
+
+
+@pytest.mark.parametrize("alias", ["original", "symlink", "hardlink"])
+def test_cli_preserves_journal_when_output_refers_to_input(journal, tmp_path, alias):
+    destination = journal
+    if alias == "symlink":
+        destination = tmp_path / "export-link"
+        destination.symlink_to(journal)
+    elif alias == "hardlink":
+        destination = tmp_path / "export-hardlink"
+        destination.hardlink_to(journal)
+
+    original = journal.read_bytes()
+    rows = list(iter_rows(journal))
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "openhands.sdk.trajectory",
+            "export",
+            str(journal),
+            "-o",
+            str(destination),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 2
+    assert "different from the journal" in result.stderr
+    assert journal.read_bytes() == original
+    assert list(iter_rows(journal)) == rows
