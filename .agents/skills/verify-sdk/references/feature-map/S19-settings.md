@@ -155,7 +155,7 @@ Preconditions:
   ```sh
   export SDK_VERIFY_RUN=$(control-sdk new --field run)
   control-sdk program S19/persisted_baselines \
-    --check fixtures ge 23 --check versions len-eq 10 --check loaded.agent_settings ge 12 --check loaded.agent_profile ge 5 \
+    --check fixtures ge 23 --check versions len-eq 11 --check versions.10 eq 11 --check loaded.agent_settings ge 12 --check loaded.agent_profile ge 5 \
     --check loaded.conversation_settings ge 1 --check load_failures len-eq 0 --check gate_error missing \
     --check missing_version_refused eq true --check sentinel_refused eq PersistedSettingsCompatError
   ```
