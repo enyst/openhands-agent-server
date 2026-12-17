@@ -591,7 +591,7 @@ Preconditions:
   control-agent-server api POST /api/auth/workspace-session --run "$ROLES" --auth jwt-read --jar f02-roles --expect 204
   control-agent-server api GET "/api/conversations/$RCID/workspace/qa-f02.html" --run "$ROLES" --auth none --jar f02-roles --expect 200 --save F02.role-read-routes/workspace-cookie
   control-agent-server ws listen /sockets/bash-events --run "$ROLES" --auth jwt-frame --send '{"command":"echo qa-f02-write"}' --until-kind BashOutput --duration 20
-  jq -s -e '(map(.method + " " + .route) | map(select(. != "GET /api/settings"))) == ["PUT /api/settings/secrets", "POST /api/conversations", "WS /sockets/bash-events"] and all(.credential == "jwt" and .name == "QA Member") and (tostring | contains("qa-f02") | not)' "$LOG"
+  jq -s -e '(map(.method + " " + .route) | map(select(. != "GET /api/settings"))) == ["PUT /api/settings/secrets", "POST /api/profiles/{name}", "POST /api/profiles/{name}/activate", "POST /api/conversations", "WS /sockets/bash-events"] and all(.credential == "jwt" and .name == "QA Member") and (tostring | contains("qa-f02") | not)' "$LOG"
   control-agent-server api POST "/api/conversations/$RCID/events" --run "$ROLES" --auth jwt --json '{"role":"user","content":[{"type":"text","text":"qa-f02-idle-history"}],"run":false}' --expect 2xx
   control-agent-server restart --run "$ROLES"
   LOADS=$(control-agent-server logs --run "$ROLES" --grep 'Confirmation policy set' | jq .total_matching)
@@ -615,7 +615,7 @@ Preconditions:
   workspace files, live events) and is refused at the role check on every
   write, sockets included, without the socket closing. The write log holds
   exactly the writes that passed, all the writer token's: the secret,
-  conversation start (with its `GET /api/settings` and `X-Expose-Secrets`,
+  the `qa-hdr` profile's save and activation, conversation start (with its `GET /api/settings` and `X-Expose-Secrets`,
   if the CLI makes it) and the socket frame, with no body or secret value in any line. After a
   restart the conversation is idle: the reader still reads its history and
   files but wakes nothing (the "Confirmation policy set" log line, written
