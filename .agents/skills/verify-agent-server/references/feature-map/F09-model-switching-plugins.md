@@ -34,7 +34,7 @@ Routes: `POST /api/conversations/{conversation_id}/switch_profile`,
 
 ## Sub-features
 
-- `F09.auth-required`: all five routes answer 401 without a valid session key and change nothing.
+- `F09.auth-required`: the five LLM, profile, plugin, and legacy ACP switching routes answer 401 without a valid session key and change nothing. Authentication for the native reasoning-effort route is outside this recipe.
 - `F09.switch-llm`: `switch_llm` with a fresh `usage_id` answers 200 `{"success": true}`; `GET` and `base_state.json` show the new model and `usage_id`, the condenser LLM that mirrored the old one follows, and the key is never echoed or stored in plaintext.
 - `F09.switch-llm-ws`: a switch pushes a `ConversationStateUpdateEvent` with key `agent` and the new model on the events socket, with the key masked.
 - `F09.switch-llm-errors`: an unknown conversation is 404, a body without `llm` or without `llm.model` is 422, and a dangling `provider_connection_id` is 422; the installed LLM is unchanged.
@@ -175,8 +175,7 @@ The native reasoning-effort recipe supplies its own idle conversation and needs 
   `UserPromptSubmit` hook that prints `QA_PLUGIN_HOOK`), and starts `CID`, an
   idle conversation from the saved settings that never runs.
 
-
-- **Key required (`F09.auth-required`).** Call every route without a key.
+- **Key required (`F09.auth-required`).** Call the LLM, profile, plugin, and legacy ACP model and effort routes without a valid key.
   Needs: `llm`
   ```sh
   control-agent-server llm preset deepseek
