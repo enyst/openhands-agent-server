@@ -781,6 +781,7 @@ Preconditions:
   installed-skill lifecycle on its own git source, then REST reads the result.
 
   Needs: `node`
+  Requires: `F25.marketplace-catalog`
   ```sh
   test -f clients/typescript/dist/clients.js || (cd clients/typescript && npm ci && npm run build)
   G3=$(control-agent-server fixture git-source --name qa-f25-ts --print-path)

@@ -1,0 +1,45 @@
+{
+  "ok": true,
+  "file": "F18-settings-and-secrets.md",
+  "summary": {
+    "pass": 4,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "blocked": 0,
+    "skipped": 0,
+    "no-commands": 0
+  },
+  "bullets": [
+    {
+      "bullet": "Preconditions",
+      "ids": [],
+      "status": "pass",
+      "elapsed_ms": 5
+    },
+    {
+      "bullet": "Set the LLM (`F18.patch-llm`).",
+      "ids": [
+        "F18.patch-llm"
+      ],
+      "status": "pass",
+      "elapsed_ms": 654
+    },
+    {
+      "bullet": "Upsert, list and read a secret (`F18.secret-put-list-get`).",
+      "ids": [
+        "F18.secret-put-list-get"
+      ],
+      "status": "pass",
+      "elapsed_ms": 2388
+    },
+    {
+      "bullet": "TypeScript client (`F18.ts-client`).",
+      "ids": [
+        "F18.ts-client"
+      ],
+      "status": "pass",
+      "elapsed_ms": 3069
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "ok": true,
+  "exit": 0,
+  "validation": [
+    "Validated 36 persisted settings fixture(s) under tests/sdk/persisted_settings_baselines",
+    "Validated 8 baseline payload(s) from PyPI release openhands-sdk==1.67.0, openhands-agent-server==1.67.0"
+  ]
+}

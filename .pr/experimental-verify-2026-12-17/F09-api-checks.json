@@ -1,0 +1,89 @@
+[
+  {
+    "step": "before",
+    "method": "GET",
+    "status": 200,
+    "effort": "medium",
+    "storedEffort": "medium",
+    "availableEfforts": [
+      "none",
+      "low",
+      "medium",
+      "high",
+      "xhigh"
+    ],
+    "success": null
+  },
+  {
+    "step": "set",
+    "method": "POST",
+    "status": 200,
+    "effort": null,
+    "storedEffort": null,
+    "availableEfforts": [],
+    "success": true
+  },
+  {
+    "step": "updated",
+    "method": "GET",
+    "status": 200,
+    "effort": "high",
+    "storedEffort": "high",
+    "availableEfforts": [
+      "none",
+      "low",
+      "medium",
+      "high",
+      "xhigh"
+    ],
+    "success": null
+  },
+  {
+    "step": "invalid",
+    "method": "POST",
+    "status": 400,
+    "effort": null,
+    "storedEffort": null,
+    "availableEfforts": [],
+    "success": null
+  },
+  {
+    "step": "unchanged",
+    "method": "GET",
+    "status": 200,
+    "effort": "high",
+    "storedEffort": "high",
+    "availableEfforts": [
+      "none",
+      "low",
+      "medium",
+      "high",
+      "xhigh"
+    ],
+    "success": null
+  },
+  {
+    "step": "clear",
+    "method": "POST",
+    "status": 200,
+    "effort": null,
+    "storedEffort": null,
+    "availableEfforts": [],
+    "success": true
+  },
+  {
+    "step": "cleared",
+    "method": "GET",
+    "status": 200,
+    "effort": null,
+    "storedEffort": null,
+    "availableEfforts": [
+      "none",
+      "low",
+      "medium",
+      "high",
+      "xhigh"
+    ],
+    "success": null
+  }
+]

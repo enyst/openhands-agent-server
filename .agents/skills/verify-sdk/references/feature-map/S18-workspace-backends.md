@@ -71,10 +71,10 @@ Preconditions:
     --check posts_after_unset eq 0 --check unreachable_error missing
   ```
   An exception inside the workspace context posts `FAILED` with a classified `error`; without the URL nothing is posted; an unreachable URL is logged, not raised.
-- **Remote workspace against a local agent server (`S18.remote-client`, `S18.remote-command-exec`, `S18.remote-files-git`, `S18.remote-alive`, `S18.async-remote`).** The server requires a session key; the program uses the workspace's direct calls, then `AsyncRemoteWorkspace`, then stops the server.
+- **Remote workspace against a local agent server (`S18.remote-client`, `S18.remote-command-exec`, `S18.remote-files-git`, `S18.remote-alive`, `S18.async-remote`).** The server requires a session key. Set its served workspace root to the disposable directory the program creates. The program uses the workspace's direct calls, then `AsyncRemoteWorkspace`, then stops the server.
   ```sh
   export SDK_VERIFY_RUN=$(control-sdk new --field run)
-  control-sdk program S18/remote_workspace --arg ops \
+  control-sdk program S18/remote_workspace --arg ops --env "OH_WORKSPACE_ROOT=$SDK_VERIFY_RUN/remote-workspace" \
     --check type eq RemoteWorkspace --check host_normalized eq true --check client_lazy eq true \
     --check client_base_url eq true --check sends_session_key eq true --check reset_client_cleared eq true \
     --check wrong_key.exit eq -1 --check wrong_key.stderr contains 401 \

@@ -1,0 +1,37 @@
+{
+  "ok": true,
+  "file": "F18-settings-and-secrets.md",
+  "summary": {
+    "pass": 3,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "blocked": 0,
+    "skipped": 0,
+    "no-commands": 0
+  },
+  "bullets": [
+    {
+      "bullet": "Preconditions",
+      "ids": [],
+      "status": "pass",
+      "missing": null
+    },
+    {
+      "bullet": "Fresh defaults (`F18.get-defaults`).",
+      "ids": [
+        "F18.get-defaults"
+      ],
+      "status": "pass",
+      "missing": null
+    },
+    {
+      "bullet": "Conversation settings schema (`F18.conversation-schema`).",
+      "ids": [
+        "F18.conversation-schema"
+      ],
+      "status": "pass",
+      "missing": null
+    }
+  ]
+}

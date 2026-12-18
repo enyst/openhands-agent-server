@@ -1,0 +1,45 @@
+{
+  "ok": true,
+  "file": "F25-skills.md",
+  "summary": {
+    "pass": 4,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "blocked": 0,
+    "skipped": 0,
+    "no-commands": 0
+  },
+  "bullets": [
+    {
+      "bullet": "Preconditions",
+      "ids": [],
+      "status": "pass",
+      "elapsed_ms": 1271
+    },
+    {
+      "bullet": "Sync the public repository (`F25.sync`).",
+      "ids": [
+        "F25.sync"
+      ],
+      "status": "pass",
+      "elapsed_ms": 1647
+    },
+    {
+      "bullet": "Marketplace catalog (`F25.marketplace-catalog`).",
+      "ids": [
+        "F25.marketplace-catalog"
+      ],
+      "status": "pass",
+      "elapsed_ms": 1004
+    },
+    {
+      "bullet": "TypeScript client (`F25.ts-client`).",
+      "ids": [
+        "F25.ts-client"
+      ],
+      "status": "pass",
+      "elapsed_ms": 1099
+    }
+  ]
+}

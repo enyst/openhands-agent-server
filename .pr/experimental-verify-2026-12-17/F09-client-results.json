@@ -1,0 +1,40 @@
+{
+  "recipe": "F09.reasoning-effort-native",
+  "sourcePin": "cf225ff663cabecc1b180abe4b7bc9167dd28429dd1813e0ab2602ffb5dd2cca",
+  "fixture": "Idle native reasoning conversation with a synthetic loopback model",
+  "initialEffort": "medium",
+  "publicTypeScriptTransitions": [
+    {
+      "entryPoint": "ConversationClient.switchReasoningEffort",
+      "requested": "high",
+      "readBack": "high"
+    },
+    {
+      "entryPoint": "ConversationManager.switchReasoningEffort",
+      "requested": "low",
+      "readBack": "low"
+    },
+    {
+      "entryPoint": "ConversationManager.switchReasoningEffort",
+      "requested": "not-a-level",
+      "status": 400,
+      "readBack": "low"
+    },
+    {
+      "entryPoint": "RemoteConversation.switchReasoningEffort",
+      "requested": null,
+      "readBack": null
+    }
+  ],
+  "sdkAndCross": {
+    "passed": 4,
+    "tests": [
+      "test_switch_reasoning_effort_updates_only_the_pinned_route",
+      "test_switch_reasoning_effort_clear_survives_persisted_reload",
+      "test_reasoning_effort_switch_on_pinned_route_over_http",
+      "test_unified_reasoning_effort_switch_on_acp_over_http"
+    ]
+  },
+  "typescriptUnitTestsPassed": 2,
+  "result": "pass"
+}

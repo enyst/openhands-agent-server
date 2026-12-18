@@ -1,0 +1,20 @@
+[
+  {
+    "feature": "S19.settings-roundtrip",
+    "result": "pass",
+    "proof": [
+      "scripted"
+    ],
+    "note": "bullet 1: pass; bullet 12: blocked (1 model-backed block(s) skipped (no DEEPSEEK_API_KEY or LLM_API_KEY))",
+    "revision": "cf225ff663cabecc1b180abe4b7bc9167dd28429dd1813e0ab2602ffb5dd2cca"
+  },
+  {
+    "feature": "S19.schema-migrations",
+    "result": "pass",
+    "proof": [
+      "scripted"
+    ],
+    "note": "bullet 2: pass",
+    "revision": "cf225ff663cabecc1b180abe4b7bc9167dd28429dd1813e0ab2602ffb5dd2cca"
+  }
+]

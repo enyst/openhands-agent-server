@@ -4,7 +4,7 @@ What a consumer changes on a conversation that already exists, without
 recreating it: swap the agent's LLM for a caller-supplied config (inline key,
 a cipher token from an `encrypted` read, or a saved provider connection),
 switch it to a saved LLM profile, change the model and the reasoning
-effort an ACP conversation's subprocess runs, and load a plugin from the conversation's registered
+effort used by the active native model or an ACP session, and load a plugin from the conversation's registered
 marketplaces into the live agent (its skills, commands and hooks). A
 conversation whose LLM is a model router (`RouterLLM`) also exposes the
 router: `GET .../model_router` reports its routes and selection, `POST
@@ -27,13 +27,14 @@ Routes: `POST /api/conversations/{conversation_id}/switch_profile`,
 `POST /api/conversations/{conversation_id}/load_plugin`,
 `POST /api/conversations/{conversation_id}/switch_acp_model`,
 `POST /api/conversations/{conversation_id}/switch_acp_effort`,
+`POST /api/conversations/{conversation_id}/switch_reasoning_effort`,
 `GET /api/conversations/{conversation_id}/model_router`,
 `POST /api/conversations/{conversation_id}/model_router/routes`,
 `PATCH /api/conversations/{conversation_id}/model_router`
 
 ## Sub-features
 
-- `F09.auth-required`: all five routes answer 401 without a valid session key and change nothing.
+- `F09.auth-required`: the five LLM, profile, plugin, and legacy ACP switching routes answer 401 without a valid session key and change nothing. Authentication for the native reasoning-effort route is outside this recipe.
 - `F09.switch-llm`: `switch_llm` with a fresh `usage_id` answers 200 `{"success": true}`; `GET` and `base_state.json` show the new model and `usage_id`, the condenser LLM that mirrored the old one follows, and the key is never echoed or stored in plaintext.
 - `F09.switch-llm-ws`: a switch pushes a `ConversationStateUpdateEvent` with key `agent` and the new model on the events socket, with the key masked.
 - `F09.switch-llm-errors`: an unknown conversation is 404, a body without `llm` or without `llm.model` is 422, and a dangling `provider_connection_id` is 422; the installed LLM is unchanged.
@@ -53,6 +54,7 @@ Routes: `POST /api/conversations/{conversation_id}/switch_profile`,
 - `F09.acp-model-live`: on an ACP conversation with a live session, `switch_acp_model` switches the subprocess's model in place (same ACP session) and `current_model_id`, `acp_model` and `base_state.json` follow; a blank model is 400, a model the provider does not offer is refused and changes nothing, and the next turn runs on the switched model in the same session.
 - `F09.acp-model-live-unknown`: a live switch to a model id the provider does not offer (not in `available_models`) is a client error (400, as for a blank model), not a 500.
 - `F09.acp-model-live-timeout`: a live switch whose `session/set_model` round-trip outlasts `acp_prompt_timeout` is 504 with `detail` `Internal Server Error` and leaves the model unchanged.
+- `F09.reasoning-effort-native`: `switch_reasoning_effort` sets or clears the effort on the active native LLM without a model call. The conversation read reports the chosen effort and the LLM configuration agrees. A value outside `available_efforts` returns 400 and preserves the previous override.
 - `F09.acp-effort-native`: `switch_acp_effort` on a regular (non-ACP) conversation is 400 `switch_acp_effort is only supported for ACP conversations.`; a missing `effort` is 422 and an unknown conversation 404.
 - `F09.acp-effort-deferred`: on an ACP conversation that has not run yet, `switch_acp_effort` answers 200 without starting the subprocess and persists the level as `agent.acp_effort`, `agent_state.acp_current_effort` and `current_effort` (no level list exists before a session, so any non-blank level is stored); a blank level is 400.
 - `F09.acp-model-id-bare`: on a live ACP session `current_model_id` is the bare model id: a legacy `<model>/<effort>` `acp_model` (`sonnet/high`) still starts the session, `current_model_id` is `sonnet`, and an explicit `acp_effort` wins over the suffix in `current_effort`.
@@ -158,19 +160,23 @@ Routes: `POST /api/conversations/{conversation_id}/switch_profile`,
 
 Preconditions:
 
+The native reasoning-effort recipe supplies its own idle conversation and needs no provider key.
+
 - A baseline run is live and exported (`launch --new`), `doctor` is ok,
   `$DEEPSEEK_API_KEY` is set, `jq` is on `PATH` and `tmux` is installed (the
   mid-run bullets give the agent the terminal tool). The live ACP bullets
   need `node` (`npx` launches the Claude Code adapter) and outbound HTTPS to
   the npm registry and `api.deepseek.com`; the TypeScript bullet needs
   `node` (and `npm` with the network only if `clients/typescript/dist` is
-  missing). The block below saves the
+  missing). The key-required recipe also saves the
   DeepSeek preset (`deepseek-flash` active, `deepseek-pro`), reads the
   `deepseek-flash` key back as a cipher token (`ENC`), creates the local
   marketplace fixture `qa-f09-mkt` (one plugin with a skill, a command and a
   `UserPromptSubmit` hook that prints `QA_PLUGIN_HOOK`), and starts `CID`, an
   idle conversation from the saved settings that never runs.
 
+- **Key required (`F09.auth-required`).** Call the LLM, profile, plugin, and legacy ACP model and effort routes without a valid key.
+  Needs: `llm`
   ```sh
   control-agent-server llm preset deepseek
   ENC=$(control-agent-server api GET /api/profiles/deepseek-flash --header 'X-Expose-Secrets: encrypted' --field config.api_key --unsafe-unredacted)
@@ -178,10 +184,6 @@ Preconditions:
   MKT=$(control-agent-server fixture marketplace --name qa-f09-mkt --print-path)
   CID=$(control-agent-server conversation start --tools none --no-autotitle --print-id)
   control-agent-server api GET "/api/conversations/$CID" --check agent.llm.model eq deepseek/deepseek-flash --check agent.llm.usage_id eq default --quiet
-  ```
-
-- **Key required (`F09.auth-required`).** Call every route without a key.
-  ```sh
   control-agent-server api POST "/api/conversations/$CID/switch_llm" --auth none --json '{"llm": {"model": "openai/qa-f09-noauth", "usage_id": "qa-f09-noauth"}}' --expect 401 --check detail eq Unauthorized --save F09.auth-required/switch-llm
   control-agent-server api POST "/api/conversations/$CID/switch_profile" --auth none --json '{"profile_name": "deepseek-pro"}' --expect 401
   control-agent-server api POST "/api/conversations/$CID/switch_acp_model" --auth bad --json '{"model": "opus"}' --expect 401
@@ -194,6 +196,7 @@ Preconditions:
 
 - **Switch to a caller-supplied LLM (`F09.switch-llm`).** Install an
   unreachable placeholder model with its own `usage_id` on the idle `CID`.
+  Requires: `F09.auth-required`
   ```sh
   control-agent-server api POST "/api/conversations/$CID/switch_llm" \
     --json '{"llm": {"model": "openai/qa-f09-switched", "api_key": "sk-qa-f09-switched", "base_url": "http://127.0.0.1:9/v1", "usage_id": "qa-f09-switched"}}' \
@@ -215,6 +218,7 @@ Preconditions:
   `meta.json` has no agent, and the plaintext key is nowhere on disk.
 - **Socket view of a switch (`F09.switch-llm-ws`).** Capture the events
   socket while switching again.
+  Requires: `F09.auth-required`
   ```sh
   control-agent-server ws start "/sockets/events/$CID" --name qa-f09-switch --duration 120
   control-agent-server api POST "/api/conversations/$CID/switch_llm" \
@@ -236,6 +240,7 @@ Preconditions:
   real check that no frame contains the plaintext key.
 - **Switch errors (`F09.switch-llm-errors`).** Unknown conversation, bad
   bodies and a provider connection that does not exist.
+  Requires: `F09.switch-llm-ws`
   ```sh
   control-agent-server api POST /api/conversations/00000000-0000-4000-8000-000000000000/switch_llm \
     --json '{"llm": {"model": "openai/qa-f09-x", "usage_id": "qa-f09-x"}}' --expect 404 --save F09.switch-llm-errors/unknown-conversation
@@ -252,6 +257,7 @@ Preconditions:
 - **Mid-conversation switch with a cipher token (`F09.switch-llm-encrypted-key`).**
   Run one turn on `deepseek-flash`, switch to the same model with the `ENC`
   token as key under a new `usage_id`, and run again.
+  Requires: `F09.auth-required`
   ```sh
   RID=$(control-agent-server conversation start --tools none --no-autotitle --prompt 'Reply with the single word: ok' --wait --until finished --timeout 240 --print-id)
   control-agent-server api GET "/api/conversations/$RID" --quiet --check stats.usage_to_metrics.default.model_name eq deepseek/deepseek-flash
@@ -316,6 +322,7 @@ Preconditions:
 - **Profile switch errors (`F09.switch-profile-errors`).** Unknown, invalid
   and corrupted profiles, a missing field and an unknown conversation, on
   `CID`.
+  Requires: `F09.switch-llm-ws`
   ```sh
   control-agent-server api POST "/api/conversations/$CID/switch_profile" --json '{"profile_name": "qa-f09-missing"}' \
     --expect 404 --check detail eq "Profile 'qa-f09-missing' not found" --save F09.switch-profile-errors/unknown-profile
@@ -364,6 +371,7 @@ Preconditions:
   `X-Expose-Secrets: encrypted` (the per-conversation model switch the
   route's docstring describes), to two offline conversations: one fresh, one
   whose agent was initialized by a queued message.
+  Requires: `F09.auth-required`
   ```sh
   PRO=$(control-agent-server api GET /api/profiles/deepseek-pro --header 'X-Expose-Secrets: encrypted' --check config.usage_id eq default --field config --unsafe-unredacted)
   FID=$(control-agent-server conversation start --placeholder-agent --tools none --no-autotitle --print-id)
@@ -386,6 +394,7 @@ Preconditions:
 - **Switch before the first run (`F09.switch-llm-before-first-run`), known bug.**
   Start from an agent whose model is unreachable, switch to DeepSeek before
   anything ran, then run.
+  Requires: `F09.auth-required`
   ```sh
   BID=$(control-agent-server conversation start --placeholder-agent --tools none --no-autotitle --print-id)
   control-agent-server api POST "/api/conversations/$BID/switch_llm" \
@@ -407,6 +416,7 @@ Preconditions:
 - **Switch during a running turn (`F09.switch-llm-mid-run`).** Start a run
   whose first action is a 20 s command, switch once that action exists,
   and let the run finish.
+  Requires: `F09.auth-required`
   ```sh
   MID=$(control-agent-server conversation start --tools terminal --no-autotitle --prompt 'Run this exact shell command and nothing else: sleep 20' --print-id)
   control-agent-server ws start "/sockets/events/$MID" --name qa-f09-midrun --duration 300
@@ -428,6 +438,7 @@ Preconditions:
   `qa-f09-midrun`, so the switch applied inside the same run.
 - **GET right after a mid-run switch (`F09.switch-llm-mid-run-get`), known bug.**
   The same situation, read back at once.
+  Requires: `F09.auth-required`
   ```sh
   GID=$(control-agent-server conversation start --tools terminal --no-autotitle --prompt 'Run this exact shell command and nothing else: sleep 20' --print-id)
   trap 'control-agent-server conversation wait "$GID" --until finished,error --timeout 240 >/dev/null 2>&1 || true; control-agent-server ws stop qa-f09-midget >/dev/null 2>&1 || true' EXIT
@@ -462,6 +473,7 @@ Preconditions:
   switch (seen live: `GET` shows `default` after the restart).
 - **ACP switch on a regular conversation (`F09.acp-model-native`).** `CID`
   runs an OpenHands `Agent`.
+  Requires: `F09.switch-llm-ws`
   ```sh
   control-agent-server api POST "/api/conversations/$CID/switch_acp_model" --json '{"model": "opus"}' \
     --expect 400 --check detail eq 'switch_acp_model is only supported for ACP conversations.' --save F09.acp-model-native/native
@@ -601,8 +613,23 @@ Preconditions:
   answers 504 with `detail` rewritten to `Internal Server Error` (the
   server's 5xx handler; `exception` is `504: `), and the conversation keeps
   `sonnet` everywhere: a timed-out switch changes nothing locally.
+
+- **Native reasoning effort (`F09.reasoning-effort-native`).** No provider is contacted. Use an idle loopback placeholder conversation with reasoning support enabled and an explicit starting effort.
+  ```sh
+  EFFORT_ID=$(control-agent-server conversation start --placeholder-agent --no-autotitle --llm-json '{"model":"openai/qa-reasoning","capability_overrides":{"supports_reasoning_effort":true},"reasoning_effort":"medium"}' --print-id)
+  control-agent-server api GET "/api/conversations/$EFFORT_ID" --expect 200 --check current_effort eq medium --check available_efforts.1.value eq low --check available_efforts.3.value eq high --save F09.reasoning-effort-native/before --quiet
+  control-agent-server api POST "/api/conversations/$EFFORT_ID/switch_reasoning_effort" --json '{"effort":"high"}' --expect 200 --check success eq true --save F09.reasoning-effort-native/set --quiet
+  control-agent-server api GET "/api/conversations/$EFFORT_ID" --expect 200 --check current_effort eq high --check agent.llm.reasoning_effort eq high --save F09.reasoning-effort-native/updated --quiet
+  control-agent-server api POST "/api/conversations/$EFFORT_ID/switch_reasoning_effort" --json '{"effort":"not-a-level"}' --expect 400 --save F09.reasoning-effort-native/invalid --quiet
+  control-agent-server api GET "/api/conversations/$EFFORT_ID" --expect 200 --check current_effort eq high --save F09.reasoning-effort-native/unchanged --quiet
+  control-agent-server api POST "/api/conversations/$EFFORT_ID/switch_reasoning_effort" --json '{"effort":null}' --expect 200 --check success eq true --save F09.reasoning-effort-native/clear --quiet
+  control-agent-server api GET "/api/conversations/$EFFORT_ID" --expect 200 --check current_effort eq null --check agent.llm.reasoning_effort eq null --save F09.reasoning-effort-native/cleared --quiet
+  control-agent-server api DELETE "/api/conversations/$EFFORT_ID" --expect 200 --check success eq true --quiet
+  ```
+
 - **ACP effort on a regular conversation (`F09.acp-effort-native`).** `CID`
   runs an OpenHands `Agent`.
+  Requires: `F09.auth-required`
   ```sh
   control-agent-server api POST "/api/conversations/$CID/switch_acp_effort" --json '{"effort": "high"}' \
     --expect 400 --check detail eq 'switch_acp_effort is only supported for ACP conversations.' --save F09.acp-effort-native/native
@@ -737,6 +764,7 @@ Preconditions:
   (built here when missing, which needs `npm` and the network), on a fresh
   placeholder conversation `TID` and a fresh ACP conversation `AID4` that
   never runs.
+  Requires: `F09.auth-required`
   ```sh
   test -f clients/typescript/dist/clients.js || (cd clients/typescript && npm ci && npm run build)
   TID=$(control-agent-server conversation start --placeholder-agent --tools none --no-autotitle --print-id)
@@ -838,6 +866,7 @@ Preconditions:
 - **Load a plugin (`F09.load-plugin`).** Start `PID` from the saved settings
   with the `qa-f09-mkt` marketplace registered on its `agent_context` (not
   auto-loaded), then load the plugin while capturing the socket.
+  Requires: `F09.auth-required`
   ```sh
   AS=$(control-agent-server api GET /api/settings --header 'X-Expose-Secrets: encrypted' --field agent_settings --unsafe-unredacted \
     | jq -c --arg m "$MKT" '.tools = [] | .agent_context.registered_marketplaces = [{"name": "qa-f09-mkt", "source": $m}]')
@@ -881,7 +910,7 @@ Preconditions:
   conversation with the marketplace registered; a bare name is the positive
   control.
 
-  Requires: `F09.acp-model-deferred`, `F09.load-plugin`
+  Requires: `F09.acp-model-deferred`, `F09.load-plugin`, `F09.auth-required`
   ```sh
   control-agent-server api POST "/api/conversations/$CID/load_plugin" --json '{"plugin_ref": "qa-f09-mkt-plugin"}' \
     --expect 400 --check detail contains 'No marketplaces registered' --save F09.load-plugin-errors/no-marketplaces
@@ -969,7 +998,7 @@ Preconditions:
 - **Restart (`F09.restart-persist`).** Restart the server and read every
   switched conversation back; then run a turn on `RID`.
 
-  Requires: `F09.switch-llm-ws`, `F09.switch-profile`, `F09.acp-model-deferred`, `F09.load-plugin`
+  Requires: `F09.switch-llm-ws`, `F09.switch-profile`, `F09.acp-model-deferred`, `F09.load-plugin`, `F09.auth-required`
   ```sh
   control-agent-server restart
   control-agent-server api GET "/api/conversations/$CID" --quiet --check agent.llm.model eq openai/qa-f09-ws --check agent.llm.usage_id eq qa-f09-ws --save F09.restart-persist/cid

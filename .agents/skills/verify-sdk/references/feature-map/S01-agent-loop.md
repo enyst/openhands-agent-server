@@ -313,7 +313,7 @@ Scripted bullets use the SDK's `TestLLM` (`--script`, or `make_llm(script=...)` 
 - `TestLLM` skips the LLM's response validation, so a scripted reply with empty text and no tool call still reaches the agent and gets the corrective nudge; only a real `LLM` (here against the local endpoint) shows a content-free reply being retried.
 - Tool-call markup in the reply text is not parsed: a DeepSeek V4 reply that puts a DSML block (`<｜DSML｜tool_calls>…`) in `content` with no structured `tool_calls` is a content reply, so the conversation goes FINISHED after that one LLM call with the markup as the agent's message, and the tool never runs (`S01.response-dispatch`; reproduced with a scripted provider). The SDK does not plan to parse it: [#7124](https://github.com/OpenHands/software-agent-sdk/issues/7124) is closed as not planned, leaving DSML conversion to the serving software.
 
-## Local regression programs
+### Local regression programs
 
 - Run `control-sdk program S01/loop --arg overflow-wordings`. Compare condensation and final status for each local provider fixture. The OpenAI wording triggers condensation. The DashScope and DeepInfra wordings currently end the run with an error.
 - Run `control-sdk program S01/loop --arg multiline-args`. Check the typed action and the path separately. The compact and valid pretty forms work. The pretty form with a literal newline currently produces no typed action.

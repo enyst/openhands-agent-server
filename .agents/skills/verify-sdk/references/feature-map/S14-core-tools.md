@@ -349,6 +349,6 @@ Preconditions:
 - `max_observation_wait_seconds` bounds the wait inside one call's output loop only, not the whole tool call: shell setup, pane-pool queueing and blocking backend I/O come on top, so allow some slack over N. A command that is still running when the cap hits keeps running; poll it with `""` or stop it with `C-c`.
 - The closed-terminal observation after `exit` on the subprocess backend carries the whole last screen, including the previous prompt's raw `###PS1JSON###` block and the typed command, not only the command's own output.
 
-## Local terminal dimensions
+### Local terminal dimensions
 
 Run `control-sdk program S14/terminal --arg tmux`. The `size` step reports the rows, columns and terminal capability width from the running shell.
