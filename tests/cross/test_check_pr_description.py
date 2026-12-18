@@ -165,6 +165,112 @@ def test_body_from_event_reads_pull_request_body(tmp_path: Path):
     assert repo == "org/repo"
 
 
+@pytest.mark.parametrize("hash_length", [40, 64])
+def test_experimental_verifier_cli(monkeypatch, tmp_path: Path, capsys, hash_length):
+    repo = "enyst/openhands-agent-server"
+    base_sha, head_sha, canvas_sha = (char * hash_length for char in "abc")
+    evidence = ".pr/experimental-verify-2026-12-17/README.md"
+    body = (
+        "Experimental Verify nightly: verifier-only\n\nAGENT:\n\n"
+        "Run date 2026-12-17.\n\n"
+        f"- Exact base main `{base_sha}`\n"
+        f"- Canvas source pin `{canvas_sha}`\n"
+        f"- Server and SDK source pin `{base_sha}`\n\n"
+        "## Why\n\nRefresh the verification map.\n\n"
+        "## Summary\n\nUpdate a focused recipe.\n\n"
+        "## How to Test\n\nRun the pinned recipe.\n\n"
+        f"[Evidence](https://github.com/{repo}/blob/{head_sha}/{evidence})\n"
+    )
+    pr = {
+        "number": 59,
+        "body": body,
+        "user": {"login": "enyst"},
+        "base": {"repo": {"full_name": repo}, "ref": "main", "sha": base_sha},
+        "head": {
+            "repo": {"full_name": repo},
+            "ref": "verify/nightly-2026-12-17",
+            "sha": head_sha,
+        },
+        "changed_files": 2,
+    }
+    files = [
+        {"filename": ".agents/skills/verify-sdk/SKILL.md", "status": "modified"},
+        {"filename": evidence, "status": "added"},
+    ]
+    event_path = tmp_path / "event.json"
+    files_path = tmp_path / "files.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["validator", "--event-path", str(event_path), "--files-file", str(files_path)],
+    )
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+
+    def run(pr=pr, files=files, repo=repo):
+        event_path.write_text(
+            json.dumps({"repository": {"full_name": repo}, "pull_request": pr})
+        )
+        files_path.write_text(json.dumps(files))
+        result = _prod.main()
+        return result, capsys.readouterr().out
+
+    assert run() == (0, "PR description validation passed.\n")
+    next_evidence = ".pr/experimental-verify-2026-12-18/README.md"
+    next_body = body.replace("Run date 2026-12-17.", "Run date 2026-12-18.").replace(
+        evidence, next_evidence
+    )
+    next_pr = {**pr, "body": next_body, "changed_files": 3}
+    next_file = {"filename": next_evidence, "status": "added"}
+    assert run(pr=next_pr, files=[*files, next_file]) == (
+        0,
+        "PR description validation passed.\n",
+    )
+    unrelated = {**next_file, "filename": next_evidence.replace("18/", "18-copy/")}
+    assert (
+        "dated evidence for this rolling PR"
+        in run(pr=next_pr, files=[*files, unrelated])[1]
+    )
+    assert (
+        "exact PR head SHA"
+        in run(
+            pr={**next_pr, "body": next_body.replace(next_evidence, evidence)},
+            files=[*files, next_file],
+        )[1]
+    )
+    other_author = {**pr, "user": {"login": "other-user"}}
+    assert "owned Experimental nightly PR" in run(pr=other_author)[1]
+    fork_head = {**pr, "head": {**pr["head"], "repo": {"full_name": "fork/repo"}}}
+    assert "owned Experimental nightly PR" in run(pr=fork_head)[1]
+    assert "complete, nonempty PR file list" in run(files=files[:1])[1]
+    renamed_product = {
+        **files[0],
+        "status": "renamed",
+        "previous_filename": "openhands-sdk/product.py",
+    }
+    assert (
+        "permits only Server/SDK Verify files"
+        in run(files=[renamed_product, files[1]])[1]
+    )
+    stale = {
+        **pr,
+        "base": {**pr["base"], "sha": "d" * hash_length},
+        "head": {**pr["head"], "sha": "e" * hash_length},
+    }
+    code, output = run(pr=stale)
+    assert code == 1 and "Exact base main" in output and "exact PR head SHA" in output
+    code, output = run(repo="OpenHands/software-agent-sdk")
+    assert code == 1 and "first visible line" in output and "Link an issue" in output
+    product_fix = {**pr, "body": body.replace("verifier-only", "product-fix", 1)}
+    code, output = run(pr=product_fix)
+    assert code == 1 and "Link an issue" in output
+
+    monkeypatch.setattr(sys, "argv", ["validator"])
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event_path))
+    monkeypatch.setenv("GITHUB_TOKEN", "test-token")
+    monkeypatch.setattr(_prod, "fetch_pr_files", lambda number, token: files)
+    assert run() == (0, "PR description validation passed.\n")
+
+
 def test_extract_linked_issue_numbers_keyword_and_bare_ref():
     body = (
         "Fixes #12\n"

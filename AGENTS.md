@@ -232,7 +232,19 @@ mkdir -p .pr
 <PR_DESCRIPTION_HUMAN_CHECK>
 # Human-only PR description fields in PR template
 
-When opening a PR, use the repository's PR template for the description. The
+In `enyst/openhands-agent-server`, an automation-owned Experimental Verify
+nightly verifier-only PR uses `Experimental Verify nightly: verifier-only` on
+its first visible line. The description validator checks the PR author, the
+same-repository `verify/nightly-YYYY-MM-DD` branch to `main`, verifier paths and
+dated evidence from the rolling PR, exact base and paired source pins, and a
+link to the current run's evidence README at the PR head. Use `--event-path`
+with a GitHub PR payload wrapped in
+`pull_request` and `repository` and `--files-file` with the complete GitHub PR
+files JSON array to run that check locally. The verifier format omits the human
+note and issue requirement. Existing review, merge guard, and baseline rules
+still apply.
+
+For ordinary and product-fix PRs, use the repository's PR template. The
 `HUMAN:` section in PR descriptions is reserved for human contributors only. AI
 agents MUST NOT edit, move, or remove this field, only set the placeholder. If
 the PR description CI fails because this field is missing
