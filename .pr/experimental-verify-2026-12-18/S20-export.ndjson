@@ -1,0 +1,4 @@
+{"v":1,"seq":1,"id":"807b730900e148be86e54c85ab0a7c3d","kind":"capture_start","time":"2026-12-18T22:09:28.237609Z","run_id":null,"data":{"capture_id":"71810d274cb14cfc9889b2418ba9f2ac","scenario":"synthetic-order"},"payloads":{}}
+{"v":1,"seq":2,"id":"172eaed581bd4c718c8051311694405a","kind":"event","time":"2026-12-18T22:09:28.309684Z","run_id":null,"data":{"number":13,"word":"first"},"payloads":{}}
+{"v":1,"seq":3,"id":"887f19f205004ca7ad0fe44e8954f716","kind":"event","time":"2026-12-18T22:09:28.309913Z","run_id":null,"data":{"number":29,"word":"second"},"payloads":{}}
+{"v":1,"seq":4,"id":"137439bd442f452da5b8cbff085b289d","kind":"capture_end","time":"2026-12-18T22:09:28.309928Z","run_id":null,"data":{"reason":"completed"},"payloads":{}}

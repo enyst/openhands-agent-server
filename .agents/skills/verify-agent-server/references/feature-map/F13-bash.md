@@ -531,8 +531,11 @@ Preconditions:
   SLP=600.$RANDOM
   BODY="{\"command\": \"sleep $SLP; echo QA_F13_NOT_REACHED\"}"
   STOP_CMD=$(control-agent-server api POST /api/bash/start_bash_command --json "$BODY" --field id)
-  OTHER_CMD=$(control-agent-server api POST /api/bash/start_bash_command \
-    --json '{"command": "sleep 5; echo QA_F13_OTHER"}' --field id)
+  STOP_GATE="$SERVER_CWD/.qa-f13-release-other-$RANDOM"
+  OTHER_BODY=$(jq -nc --arg cwd "$SERVER_CWD" --arg gate "${STOP_GATE##*/}" \
+    '{cwd:$cwd,command:("while ! test -f " + $gate + "; do sleep 0.1; done; echo QA_F13_OTHER")}')
+  OTHER_CMD=$(control-agent-server api POST /api/bash/start_bash_command --json "$OTHER_BODY" --field id)
+  trap 'touch "$STOP_GATE"' EXIT
   for i in $(seq 1 40); do pgrep -fx "sleep $SLP" > /dev/null && break; sleep 0.1; done
   pgrep -fx "sleep $SLP"
   control-agent-server api POST "/api/bash/bash_commands/$STOP_CMD/stop" --expect 200 \
@@ -543,14 +546,16 @@ Preconditions:
     --check items len-eq 1 --check items.0.exit_code eq -15 --check items.0.stdout missing \
     --save F13.stop/stopped-output
   test -z "$(pgrep -fx "sleep $SLP" || true)"
+  touch "$STOP_GATE"
+  trap - EXIT
   control-agent-server api GET /api/bash/bash_events/search --query command_id__eq="$OTHER_CMD" --until-ok 15 \
     --check items len-eq 1 --check items.0.exit_code eq 0 --check items.0.stdout eq $'QA_F13_OTHER\n' \
     --save F13.stop/other-output
   ```
   The stopped command's only output has `exit_code` -15 (SIGTERM to its
-  process group) and no stdout, and its child `sleep` is gone; the other
-  command, still running right after the stop, prints `QA_F13_OTHER` with
-  `exit_code` 0.
+  process group) and no stdout, and its child `sleep` is gone; the gated command
+  has no output after the stop and prints `QA_F13_OTHER` with `exit_code` 0
+  when the run releases its gate.
 - **Stop is idempotent (`F13.stop-idempotent`).** Finished, dashed, unknown
   and malformed ids.
 

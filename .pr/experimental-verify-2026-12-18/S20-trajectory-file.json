@@ -1,0 +1,31 @@
+{
+  "server_pin": "bcbd73d6abfba35cfedb12d8f928d9ee19631f118246fabeecbeb60a3b929d15",
+  "canvas_pin": "9a04e5dc9b17eed2f907acc1bb0d3a16465dcb295cb171f375c52e743afe503f",
+  "product_entry_point": "python -m openhands.sdk.trajectory export <journal> --output <file>",
+  "run_id": "20261218-220822-a7b594",
+  "artifact": "S20-export.ndjson",
+  "artifact_sha256": "b1de271cb748527a2bf504b07f945ec99f70862ccdaea57797cc9bdb0579fadd",
+  "row_kinds": [
+    "capture_start",
+    "event",
+    "event",
+    "capture_end"
+  ],
+  "row_sequences": [
+    1,
+    2,
+    3,
+    4
+  ],
+  "ordered_event_payloads": [
+    {
+      "number": 13,
+      "word": "first"
+    },
+    {
+      "number": 29,
+      "word": "second"
+    }
+  ],
+  "file_matches_sqlite_rows": true
+}
