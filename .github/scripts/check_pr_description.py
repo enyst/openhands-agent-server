@@ -28,6 +28,13 @@ READY_FOR_DEV_LABEL = "ready-for-dev"
 # The cutoff is the UTC day after deployment (2026-08-12), so issues opened
 # earlier on deployment day are also exempt. Issues from 2026-08-13 need the label.
 READY_FOR_DEV_ROLLOUT_ISO = "2026-08-13"
+EXPERIMENTAL_REPO = "enyst/openhands-agent-server"
+VERIFIER_MARKER = "Experimental Verify nightly: verifier-only"
+RUN_DATE = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
+VERIFIER_BRANCH = re.compile(rf"verify/nightly-({RUN_DATE})")
+VERIFIER_PATHS = (".agents/skills/verify-agent-server/", ".agents/skills/verify-sdk/")
+VERIFIER_EVIDENCE = re.compile(rf"\.pr/experimental-verify-({RUN_DATE})/.+")
+COMMIT_SHA = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 
 
 def visible_text(text: str) -> str:
@@ -159,14 +166,16 @@ def validate_linked_issue_ready(
     return []
 
 
-def validate_pr_body(body: str) -> list[str]:
+def validate_pr_body(body: str, *, experimental_verifier: bool = False) -> list[str]:
     errors: list[str] = []
 
-    if first_visible_line(body) != "HUMAN:":
+    if not experimental_verifier and first_visible_line(body) != "HUMAN:":
         errors.append("The first visible line of the PR description must be `HUMAN:`.")
 
-    human_note = extract_human_note(body)
-    if len(human_note) < MIN_HUMAN_NOTE_CHARS:
+    if (
+        not experimental_verifier
+        and len(extract_human_note(body)) < MIN_HUMAN_NOTE_CHARS
+    ):
         errors.append("Add a short human-written note between `HUMAN:` and `AGENT:`.")
 
     if AGENT_HEADING_RE.search(without_fenced_code_blocks(body)) is None:
@@ -179,6 +188,101 @@ def validate_pr_body(body: str) -> list[str]:
         elif not visible_text(sections[section]):
             errors.append(f"Fill in the `## {section}` section of the PR template.")
 
+    return errors
+
+
+def fetch_pr_files(number: int, token: str) -> list[dict]:
+    files: list[dict] = []
+    for page in range(1, 31):  # GitHub returns at most 3,000 PR files.
+        request = urllib.request.Request(
+            f"https://api.github.com/repos/{EXPERIMENTAL_REPO}/pulls/{number}/files"
+            f"?per_page=100&page={page}",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        with urllib.request.urlopen(request, timeout=10) as response:  # noqa: S310 - trusted HTTPS API
+            batch = json.load(response)
+        files.extend(batch)
+        if len(batch) < 100:
+            break
+    return files
+
+
+def validate_experimental_verifier(
+    body: str, pr: dict, files_file: Path | None, token: str | None
+) -> list[str]:
+    """Validate the Experimental verifier format from trusted GitHub metadata."""
+    head, base = pr.get("head", {}), pr.get("base", {})
+    branch = VERIFIER_BRANCH.fullmatch(head.get("ref", ""))
+    if (
+        pr.get("user", {}).get("login") not in {"enyst", "smolpaws"}
+        or (head.get("repo") or {}).get("full_name") != EXPERIMENTAL_REPO
+        or (base.get("repo") or {}).get("full_name") != EXPERIMENTAL_REPO
+        or base.get("ref") != "main"
+        or not branch
+    ):
+        return [
+            "The verifier-only format requires an owned Experimental nightly PR "
+            "to main."
+        ]
+
+    if files_file is not None:
+        files = json.loads(files_file.read_text())
+    elif token and isinstance(pr.get("number"), int):
+        files = fetch_pr_files(pr["number"], token)
+    else:
+        return ["Supply the GitHub PR file list to validate verifier-only scope."]
+    if (
+        not isinstance(files, list)
+        or not files
+        or len(files) != pr.get("changed_files")
+    ):
+        return [
+            "The verifier-only format requires the complete, nonempty PR file list."
+        ]
+
+    visible_body = without_fenced_code_blocks(HTML_COMMENT_RE.sub("", body))
+    run_dates = re.findall(rf"(?m)^Run date ({RUN_DATE})\.[ \t]*\r?$", visible_body)
+    if len(run_dates) != 1 or run_dates[0] < branch[1]:
+        return ["Record the current run date on or after the nightly branch date."]
+    run_date = run_dates[0]
+    evidence_index = f".pr/experimental-verify-{run_date}/README.md"
+    for file in files:
+        paths = [file["filename"]]
+        if file.get("status") == "renamed":
+            paths.append(file.get("previous_filename", ""))
+        for path in paths:
+            if path.startswith(VERIFIER_PATHS):
+                continue
+            evidence = VERIFIER_EVIDENCE.fullmatch(path)
+            if not evidence or not branch[1] <= evidence[1] <= run_date:
+                return [
+                    "The verifier-only format permits only Server/SDK Verify files "
+                    "and dated evidence for this rolling PR."
+                ]
+
+    errors = validate_pr_body(body, experimental_verifier=True)
+    for label in ("Exact base main", "Canvas source pin", "Server and SDK source pin"):
+        pin = re.search(
+            rf"(?m)^- {label} `({COMMIT_SHA.pattern})`(?:\s|$)", visible_body
+        )
+        if not pin or (label == "Exact base main" and pin[1] != base.get("sha")):
+            errors.append(
+                f"Record the full commit SHA for {label} in the verifier description."
+            )
+
+    head_sha = head.get("sha", "")
+    evidence_url = (
+        f"https://github.com/{EXPERIMENTAL_REPO}/blob/{head_sha}/{evidence_index}"
+    )
+    if (
+        not COMMIT_SHA.fullmatch(head_sha)
+        or f"]({evidence_url})" not in visible_body
+        or not any(
+            file["filename"] == evidence_index and file.get("status") != "removed"
+            for file in files
+        )
+    ):
+        errors.append("Link this run's evidence README at the exact PR head SHA.")
     return errors
 
 
@@ -212,6 +316,11 @@ def parse_args() -> argparse.Namespace:
         else None,
         help="Read the PR description body from a GitHub event payload.",
     )
+    parser.add_argument(
+        "--files-file",
+        type=Path,
+        help="Read the complete GitHub PR files JSON array for a local verifier check.",
+    )
     return parser.parse_args()
 
 
@@ -225,10 +334,13 @@ def main() -> int:
     else:
         raise SystemExit("Pass --body-file or set GITHUB_EVENT_PATH.")
 
-    errors = validate_pr_body(body)
-
     token = os.environ.get("GITHUB_TOKEN")
-    errors.extend(validate_linked_issue_ready(body, repo, token))
+    if repo == EXPERIMENTAL_REPO and first_visible_line(body) == VERIFIER_MARKER:
+        pr = json.loads(args.event_path.read_text())["pull_request"]
+        errors = validate_experimental_verifier(body, pr, args.files_file, token)
+    else:
+        errors = validate_pr_body(body)
+        errors.extend(validate_linked_issue_ready(body, repo, token))
 
     for error in errors:
         print(f"::error::{error}")
