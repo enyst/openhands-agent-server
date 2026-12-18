@@ -2,7 +2,7 @@
 
 A Python program gets OpenTelemetry traces of its conversations by setting environment variables before it imports the SDK: `LMNR_PROJECT_API_KEY` sends them to Laminar, and `OTEL_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_ENDPOINT` send them to any OTLP collector through Laminar's exporter. With none of these set (and no user-side `Laminar.initialize()`), every `@observe` decorator is a pass-through and `lmnr` is not even imported. When enabled, each `Conversation` owns a long-lived root span named `conversation` whose trace session id is the conversation id, with `user_id`, `observability_metadata` (also as span attributes), `observability_tags`, `conversation.tags.*` attributes and an optional named child span; `conversation.send_message` / `run` / `arun`, `agent.step`, tool calls (one TOOL span per call with `tool_call_id` metadata), MCP calls, condenser and hook calls, and LLM calls (an `LLM` span carrying the request and response messages, token totals, cost and cache buckets) nest under it, across threads and parallel tool workers. Sub-agent conversations start their own trace linked back to the parent. The `openhands.sdk.automation` helpers turn the generic `OPENHANDS_OBSERVABILITY_*` env vars an automation runner sets into `Conversation(...)` kwargs and HTTP headers. Separately, `get_logger(__name__)` returns standard loggers under a root configured on import from `LOG_*` env vars (Rich console, or JSON in CI or with `LOG_JSON`, optional rotating file), with LiteLLM, OpenAI, httpx and libtmux loggers quieted. With `OH_LLM_GATEWAY_ATTRIBUTION` set, LLM calls to an allowlisted OpenAI-compatible or native Anthropic Messages gateway carry the root conversation id and allowlisted conversation tags as `x-openhands-*` headers, so a gateway can attribute a whole delegation tree. Every failed attempt of an LLM call logs one `LLM request failed:` warning that says what failed and what the retry policy decided, without the provider's message.
 
-Source: `openhands-sdk/openhands/sdk/observability/`, `openhands-sdk/openhands/sdk/automation/`, `openhands-sdk/openhands/sdk/logger/`, `openhands-sdk/openhands/sdk/conversation/base.py`, `openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py`, `openhands-sdk/openhands/sdk/agent/agent.py`, `openhands-sdk/openhands/sdk/agent/parallel_executor.py`, `openhands-sdk/openhands/sdk/llm/`
+Source: `openhands-sdk/openhands/sdk/observability/`, `openhands-sdk/openhands/sdk/automation/`, `openhands-sdk/openhands/sdk/logger/`, `openhands-sdk/openhands/sdk/trajectory/`, `openhands-sdk/openhands/sdk/conversation/base.py`, `openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py`, `openhands-sdk/openhands/sdk/agent/agent.py`, `openhands-sdk/openhands/sdk/agent/parallel_executor.py`, `openhands-sdk/openhands/sdk/llm/`
 
 Needs: `llm`, `network`
 
@@ -34,6 +34,8 @@ Examples: `examples/01_standalone_sdk/27_observability_laminar.py`
 - `S20.gateway-attribution`: with `OH_LLM_GATEWAY_ATTRIBUTION` set in the process to a JSON object mapping gateway base URLs to allowed tag keys (`{"https://gateway.example/v1": ["ticket", "team"]}`), every LLM call whose provider is `openai`, `openai_like`, `litellm_proxy` or `anthropic` (native Messages, `<base_url>/v1/messages`) and whose `base_url` matches an allowlisted base (scheme, host, port and path) sends `x-openhands-root-session-id: <root conversation id>` and one `x-openhands-tag-<key>` per conversation tag whose key is allowlisted (values with control characters are dropped); a sub-agent started by the task tool sends the root's id and the root's tags, while each conversation keeps its own `x-litellm-session-id`. Nothing is sent when the variable is unset, the base URL is not listed, the provider is another one, or the value is invalid (a warning `Ignoring invalid OH_LLM_GATEWAY_ATTRIBUTION configuration`, then ignored). Unit: `tests/tools/task/test_gateway_attribution.py` (`test_nested_profiles_gateway_headers`, `test_gateway_attribution_reserved_profile_headers`, `test_native_anthropic_messages_gateway_headers`). Example: none. Real-LLM: none. The agent-server twin is `F32.gateway-attribution`.
 - `S20.rolling-log-view`: `rolling_log_view(logger, max_lines=...)` shows a live last-N-lines panel on a TTY, plain lines in CI, and one buffered JSON record on exit in JSON mode. Unit: **none (untested)**. Example: none. Real-LLM: none.
 
+- `S20.trajectory-export`: `python -m openhands.sdk.trajectory export <journal>` reads a local SQLite journal as NDJSON, in sequence order. `--output` writes those same rows to a file. Missing input exits with status 2. Unit: `tests/sdk/trajectory/test_export.py`. Example: none. Real-LLM: none.
+
 ## How to get to it (agent POV)
 
 - Env vars, set before `import openhands.sdk`: `LMNR_PROJECT_API_KEY`, `LMNR_BASE_URL`, `LMNR_HTTP_PORT`, `LMNR_GRPC_PORT`, `LMNR_FORCE_HTTP`, `LMNR_INSTRUMENTS`, `LMNR_SPAN_CONTEXT`; `OTEL_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_HEADERS`, `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL`, `OTEL_EXPORTER`. Covers `S20.enable-gate`, `S20.laminar-init`, `S20.otel-backend`.
@@ -44,6 +46,8 @@ Examples: `examples/01_standalone_sdk/27_observability_laminar.py`
 - `OH_LLM_GATEWAY_ATTRIBUTION` (JSON: gateway base URL -> list of lowercase alphanumeric tag keys) in the environment of the process that makes the LLM calls, with `Conversation(tags={...})` (`S20.gateway-attribution`).
 - A `logging.Handler` on the root logger (or `openhands.sdk.llm.utils.retry_mixin`) receives the retry lines (`S20.llm-retry-log`).
 
+- `python -m openhands.sdk.trajectory export <journal> [--output <file>]` exports a local trajectory journal (`S20.trajectory-export`).
+
 ## Driving it
 
 Preconditions:
@@ -51,6 +55,13 @@ Preconditions:
 - `tmux` on `PATH`. No external service: traces go to a local OTLP/HTTP collector the program runs (`programs/S20/otlp.py`, decoding `ExportTraceServiceRequest`), and the program sets the endpoint variables before it imports the SDK, as a user's program must. The `model` mode borrows the scripted OpenAI-compatible endpoint from `programs/S18/servers.py`.
 - Live bullets: `DEEPSEEK_API_KEY`; example 27 also needs `LMNR_PROJECT_API_KEY`.
 
+- **Export a local journal (`S20.trajectory-export`).** A disposable journal contains two synthetic events between capture start and end. The program runs the installed CLI for stdout, `--output`, and missing input. The first two outputs contain the same NDJSON bytes with the original payloads in sequence order. Missing input exits with status 2 and no stdout. The input database is byte-identical after export.
+  ```sh
+  export SDK_VERIFY_RUN=$(control-sdk new --field run)
+  control-sdk program S20/trajectory_export --timeout 360 \
+    --check sequence eq '[1, 2, 3, 4]' --check output_matches_stdout eq true \
+    --check missing_input_exit eq 2 --check journal_unchanged eq true
+  ```
 - **Traces of a conversation, settings passed to `Conversation(...)` (`S20.enable-gate`, `S20.otel-backend`, `S20.root-span`, `S20.conversation-args`, `S20.step-and-tool-spans`, `S20.parallel-span-context`).** `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` points at the local collector (generic OTLP backend, no Laminar key); a scripted agent runs one terminal call, then two in parallel (`tool_concurrency_limit=2`), then finishes.
   ```sh
   export SDK_VERIFY_RUN=$(control-sdk new --field run)

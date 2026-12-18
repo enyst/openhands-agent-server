@@ -1,0 +1,35 @@
+[
+  {
+    "feature": "S04.pause-during-tool",
+    "result": "pass",
+    "proof": [
+      "scripted"
+    ],
+    "entry": "**Pause during an active tool (`S04.pause-during-tool`).** A scripted agent enters a slow tool. Pause returns within a second while the run is still in progress. After the tool yields, its observation precedes the pause event. Resume advances the model exactly once and adds no pause event.",
+    "note": "bullet 39: pass",
+    "revision": "bcbd73d6abfba35cfedb12d8f928d9ee19631f118246fabeecbeb60a3b929d15",
+    "at": "2026-12-18T22:11:53+00:00"
+  },
+  {
+    "feature": "S04.turn-pickup",
+    "result": "pass",
+    "proof": [
+      "scripted"
+    ],
+    "entry": "**Host turn pickup (`S04.turn-pickup`).** A local Unix socket records the host signals from a scripted conversation. Queue two messages before the first run, send one more from its first model call, and start a second run with one new message. The first run emits two pickups and one finish; the next emits one of each. Verify the exact grouping and order, conversation ID, unique pickup IDs and timestamp range.",
+    "note": "bullet 38: pass",
+    "revision": "bcbd73d6abfba35cfedb12d8f928d9ee19631f118246fabeecbeb60a3b929d15",
+    "at": "2026-12-18T22:13:46+00:00"
+  },
+  {
+    "feature": "S20.trajectory-export",
+    "result": "pass",
+    "proof": [
+      "scripted"
+    ],
+    "entry": "**Export a local journal (`S20.trajectory-export`).** A disposable journal contains two synthetic events between capture start and end. The program runs the installed CLI for stdout, `--output`, and missing input. The first two outputs contain the same NDJSON bytes with the original payloads in sequence order. Missing input exits with status 2 and no stdout. The input database is byte-identical after export.",
+    "note": "bullet 1: pass",
+    "revision": "bcbd73d6abfba35cfedb12d8f928d9ee19631f118246fabeecbeb60a3b929d15",
+    "at": "2026-12-18T22:17:29+00:00"
+  }
+]

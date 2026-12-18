@@ -1,0 +1,77 @@
+{
+  "first_run_signals": 3,
+  "ops": [
+    "turn_pickup",
+    "turn_pickup",
+    "turn_finished",
+    "turn_pickup",
+    "turn_finished"
+  ],
+  "pickup_texts": [
+    [
+      "QA_S04_FIRST",
+      "QA_S04_SECOND"
+    ],
+    [
+      "QA_S04_SENT_MID_CALL"
+    ],
+    [
+      "QA_S04_NEXT_TURN"
+    ]
+  ],
+  "all_conversation_ids_match": true,
+  "pickup_keys": [
+    "conversation_id",
+    "message_ids",
+    "op",
+    "pickup_id",
+    "pickup_realtime_ns"
+  ],
+  "pickup_ids_hex32_unique": true,
+  "pickup_times_in_window": true,
+  "finished_keys": [
+    "conversation_id",
+    "op"
+  ],
+  "first_run_done": true,
+  "ok": true,
+  "_exit": 0,
+  "_seconds": 114.4,
+  "checks": [
+    {
+      "check": "first_run_signals eq 3",
+      "ok": true,
+      "actual": "3"
+    },
+    {
+      "check": "ops eq [\"turn_pickup\", \"turn_pickup\", \"turn_finished\", \"turn_pickup\", \"turn_finished\"]",
+      "ok": true,
+      "actual": "[\"turn_pickup\", \"turn_pickup\", \"turn_finished\", \"turn_pickup\", \"turn_finished\"]"
+    },
+    {
+      "check": "pickup_texts eq [[\"QA_S04_FIRST\", \"QA_S04_SECOND\"], [\"QA_S04_SENT_MID_CALL\"], [\"QA_S04_NEXT_TURN\"]]",
+      "ok": true,
+      "actual": "[[\"QA_S04_FIRST\", \"QA_S04_SECOND\"], [\"QA_S04_SENT_MID_CALL\"], [\"QA_S04_NEXT_TURN\"]]"
+    },
+    {
+      "check": "all_conversation_ids_match eq true",
+      "ok": true,
+      "actual": "true"
+    },
+    {
+      "check": "pickup_ids_hex32_unique eq true",
+      "ok": true,
+      "actual": "true"
+    },
+    {
+      "check": "pickup_times_in_window eq true",
+      "ok": true,
+      "actual": "true"
+    },
+    {
+      "check": "first_run_done eq true",
+      "ok": true,
+      "actual": "true"
+    }
+  ]
+}

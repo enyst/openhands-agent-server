@@ -2,7 +2,7 @@
 
 A Python program calls `Conversation(agent=..., workspace=...)` with a local workspace (a path string or `LocalWorkspace`) and gets a `LocalConversation` that runs the agent in the same process. Around the step loop (family S01) it owns the conversation's lifecycle: a stable `conversation.id`, optional on-disk persistence under `persistence_dir/<id.hex>/` (`base_state.json` plus one `events/event-NNNNN-<event_id>.json` per event) that a second `Conversation(..., persistence_dir=..., conversation_id=same_id)` reloads and continues, `pause()` from another thread, `arun()` on an asyncio loop with `interrupt()` cancelling mid-LLM-call, `update_secrets(...)` that inject values as environment variables into terminal commands and mask them in output, a pluggable visualizer (Rich console output by default, `visualizer=None` for silence), `fork()` into an independent copy or a branch from a chosen event, and `close()`. Helpers next to it read results out of a finished conversation: `get_agent_final_response(events)`, `conversation.conversation_stats` (per-`usage_id` LLM metrics), `generate_title()`, and `run_goal(...)`, which re-prompts the agent until a second judge LLM agrees an objective is complete, and stops with `GoalAsked` when the agent's `ask_user` question awaits the user.
 
-Source: `openhands-sdk/openhands/sdk/conversation/outward_text.py`, `openhands-sdk/openhands/sdk/conversation/conversation.py`, `openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py`, `openhands-sdk/openhands/sdk/conversation/base.py`, `openhands-sdk/openhands/sdk/conversation/state.py`, `openhands-sdk/openhands/sdk/conversation/persistence_const.py`, `openhands-sdk/openhands/sdk/conversation/cancellation.py`, `openhands-sdk/openhands/sdk/conversation/secret_registry.py`, `openhands-sdk/openhands/sdk/conversation/visualizer/`, `openhands-sdk/openhands/sdk/conversation/goal/`, `openhands-sdk/openhands/sdk/conversation/resolution.py`, `openhands-sdk/openhands/sdk/conversation/response_utils.py`, `openhands-sdk/openhands/sdk/conversation/conversation_stats.py`, `openhands-sdk/openhands/sdk/conversation/title_utils.py`, `openhands-sdk/openhands/sdk/conversation/types.py`, `openhands-sdk/openhands/sdk/secret/`, `openhands-sdk/openhands/sdk/utils/async_utils.py`
+Source: `openhands-sdk/openhands/sdk/conversation/outward_text.py`, `openhands-sdk/openhands/sdk/conversation/turn_pickup.py`, `openhands-sdk/openhands/sdk/conversation/conversation.py`, `openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py`, `openhands-sdk/openhands/sdk/conversation/base.py`, `openhands-sdk/openhands/sdk/conversation/state.py`, `openhands-sdk/openhands/sdk/conversation/persistence_const.py`, `openhands-sdk/openhands/sdk/conversation/cancellation.py`, `openhands-sdk/openhands/sdk/conversation/secret_registry.py`, `openhands-sdk/openhands/sdk/conversation/visualizer/`, `openhands-sdk/openhands/sdk/conversation/goal/`, `openhands-sdk/openhands/sdk/conversation/resolution.py`, `openhands-sdk/openhands/sdk/conversation/response_utils.py`, `openhands-sdk/openhands/sdk/conversation/conversation_stats.py`, `openhands-sdk/openhands/sdk/conversation/title_utils.py`, `openhands-sdk/openhands/sdk/conversation/types.py`, `openhands-sdk/openhands/sdk/secret/`, `openhands-sdk/openhands/sdk/utils/async_utils.py`
 
 Needs: `llm`, `tmux`, `network`, `uvx`
 
@@ -47,6 +47,9 @@ Examples: `examples/01_standalone_sdk/06_interactive_terminal_w_reasoning.py`, `
 - `S04.resolution-judge`: `resolution_judge(fallback_llm, LLMProfileStore(...), cipher=None)` loads the saved LLM profile `resolution_judge`, first saving a copy of the fallback LLM under that name (with its key, encrypted on disk when a cipher is given) when the store has none; an existing profile wins over a later fallback. The returned `LLMDecisionModel` runs on that profile with a 60 s timeout and no LLM-level retries (`usage_id` `resolution_judge`), and `await judge_resolution(judge, ResolutionState(...))` sends the turn and every question in one chat request and returns the verdict with the profile's model; a reply that is not JSON raises `ValueError` after one request. Unit: `tests/sdk/conversation/test_resolution.py`. Example: none. Real-LLM: none.
 
 - `S04.outward-text-filter`: `LocalConversation.set_outward_text_filter()` applies the supplied callable to terminal agent text before a user callback sees it or a persisted conversation reloads it. User messages keep their original text. Unit: `tests/sdk/conversation/test_outward_text_filter.py`. Example: none. Real-LLM: none.
+
+- `S04.turn-pickup`: a local conversation reports which user messages it picks up over the host's `OH_TURN_PICKUP_SOCKET`. Messages sent before a run share a pickup. A message sent during a model call gets a distinct pickup before that run finishes, and the next run has its own pickup and finish signals. Unit: `tests/sdk/conversation/test_turn_pickup.py`. Example: none. Real-LLM: none.
+- `S04.pause-during-tool`: `pause()` returns with the pause pending while a tool is still running. Its observation is written before the single pause event, and a subsequent `run()` resumes to completion. Unit: `tests/sdk/conversation/local/test_pause_during_step.py`. Example: none. Real-LLM: none.
 
 ## How to get to it (agent POV)
 
@@ -435,14 +438,28 @@ Scripted bullets use the SDK's `TestLLM` (`--script`, or `make_llm(script=...)` 
     --check answer.callback_matches_storage eq true --check finish.callback_matches_storage eq true
   ```
 
-### Turn pickup and pause
-
-Run these scripted fixtures with a local workspace. The first sends a second message while the conversation is running. The second pauses during a slow tool step.
-
-```sh
-control-sdk program S04/turn_pickup --arg turns
-control-sdk program S04/control --arg pause-during-tool
-```
+- **Host turn pickup (`S04.turn-pickup`).** A local Unix socket records the host signals from a scripted conversation. Send two messages before the first run, send one more from its first model call, and start a second run with one new message. The first run emits two pickups and one finish; the next emits one of each. Verify the exact grouping and order, conversation ID, unique pickup IDs and timestamp range.
+  ```sh
+  export SDK_VERIFY_RUN=$(control-sdk new --field run)
+  control-sdk program S04/turn_pickup --arg turns \
+    --check first_run_signals eq 3 \
+    --check ops eq '["turn_pickup", "turn_pickup", "turn_finished", "turn_pickup", "turn_finished"]' \
+    --check pickup_texts eq '[["QA_S04_FIRST", "QA_S04_SECOND"], ["QA_S04_SENT_MID_CALL"], ["QA_S04_NEXT_TURN"]]' \
+    --check all_conversation_ids_match eq true --check pickup_ids_hex32_unique eq true \
+    --check pickup_times_in_window eq true --check first_run_done eq true
+  ```
+- **Pause during an active tool (`S04.pause-during-tool`).** A scripted agent enters a slow tool. Pause returns within a second while the run is still in progress. After the tool yields, its observation precedes the pause event. Resume advances the model exactly once and adds no pause event.
+  ```sh
+  export SDK_VERIFY_RUN=$(control-sdk new --field run)
+  control-sdk program S04/control --arg pause-during-tool \
+    --check pause_returned_after_s lt 1 --check pause_pending_after_pause eq true \
+    --check status_after_pause eq running --check observations_after_pause eq 0 \
+    --check pause_events_after_pause eq 0 --check status eq paused \
+    --check pause_pending eq false --check llm_calls eq 1 --check observations eq 1 \
+    --check pause_events eq 1 --check pause_after_observation eq true \
+    --check status_after_resume eq finished --check llm_calls_after_resume eq 2 \
+    --check pause_events_after_resume eq 1
+  ```
 
 ## Gotchas
 

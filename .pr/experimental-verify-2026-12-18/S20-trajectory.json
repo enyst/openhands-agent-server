@@ -1,0 +1,33 @@
+{
+  "exit": 0,
+  "seconds": 314.9,
+  "result": {
+    "entry": "python -m openhands.sdk.trajectory export",
+    "sequence": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "kinds": [
+      "capture_start",
+      "event",
+      "event",
+      "capture_end"
+    ],
+    "event_data": [
+      {
+        "number": 13,
+        "word": "first"
+      },
+      {
+        "number": 29,
+        "word": "second"
+      }
+    ],
+    "output_matches_stdout": true,
+    "missing_input_exit": 2,
+    "journal_unchanged": true
+  },
+  "ok": true
+}

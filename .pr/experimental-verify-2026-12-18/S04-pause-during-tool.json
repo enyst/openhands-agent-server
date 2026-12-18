@@ -1,0 +1,92 @@
+{
+  "ok": true,
+  "mode": "pause-during-tool",
+  "pause_returned_after_s": 0.0,
+  "pause_pending_after_pause": true,
+  "status_after_pause": "running",
+  "observations_after_pause": 0,
+  "pause_events_after_pause": 0,
+  "status": "paused",
+  "pause_pending": false,
+  "llm_calls": 1,
+  "observations": 1,
+  "pause_events": 1,
+  "pause_after_observation": true,
+  "status_after_resume": "finished",
+  "llm_calls_after_resume": 2,
+  "pause_events_after_resume": 1,
+  "_exit": 0,
+  "_seconds": 72.4,
+  "checks": [
+    {
+      "check": "pause_returned_after_s lt 1",
+      "ok": true,
+      "actual": "0.0"
+    },
+    {
+      "check": "pause_pending_after_pause eq true",
+      "ok": true,
+      "actual": "true"
+    },
+    {
+      "check": "status_after_pause eq running",
+      "ok": true,
+      "actual": "running"
+    },
+    {
+      "check": "observations_after_pause eq 0",
+      "ok": true,
+      "actual": "0"
+    },
+    {
+      "check": "pause_events_after_pause eq 0",
+      "ok": true,
+      "actual": "0"
+    },
+    {
+      "check": "status eq paused",
+      "ok": true,
+      "actual": "paused"
+    },
+    {
+      "check": "pause_pending eq false",
+      "ok": true,
+      "actual": "false"
+    },
+    {
+      "check": "llm_calls eq 1",
+      "ok": true,
+      "actual": "1"
+    },
+    {
+      "check": "observations eq 1",
+      "ok": true,
+      "actual": "1"
+    },
+    {
+      "check": "pause_events eq 1",
+      "ok": true,
+      "actual": "1"
+    },
+    {
+      "check": "pause_after_observation eq true",
+      "ok": true,
+      "actual": "true"
+    },
+    {
+      "check": "status_after_resume eq finished",
+      "ok": true,
+      "actual": "finished"
+    },
+    {
+      "check": "llm_calls_after_resume eq 2",
+      "ok": true,
+      "actual": "2"
+    },
+    {
+      "check": "pause_events_after_resume eq 1",
+      "ok": true,
+      "actual": "1"
+    }
+  ]
+}

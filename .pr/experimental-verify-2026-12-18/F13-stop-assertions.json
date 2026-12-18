@@ -1,0 +1,73 @@
+{
+  "server_sdk_pin": "bcbd73d6abfba35cfedb12d8f928d9ee19631f118246fabeecbeb60a3b929d15",
+  "canvas_pin": "9a04e5dc9b17eed2f907acc1bb0d3a16465dcb295cb171f375c52e743afe503f",
+  "original": {
+    "run": "20261218-220427-479c-map-f13",
+    "result": "harness timing failure",
+    "failed_check": "companion output count is zero while it is still pending",
+    "observed_outputs": 1,
+    "observed_companion_exit_code": 0,
+    "observed_companion_stdout": "QA_F13_OTHER\n",
+    "recipe_elapsed_ms": 29202
+  },
+  "candidate_replays": [
+    {
+      "run": "20261218-221159-0f16-f13-gate-warm",
+      "source_runtime_version": "1.67.0",
+      "cold_openapi": {
+        "status": 200,
+        "elapsed_ms": 6627
+      },
+      "doctor": "pass",
+      "recipes": {
+        "F13.execute-sync": "pass",
+        "F13.stop": "pass",
+        "F13.stop-idempotent": "pass"
+      },
+      "command_outputs": {
+        "stopped-output": [
+          {
+            "exit_code": -15,
+            "stdout": null
+          }
+        ],
+        "other-output": [
+          {
+            "exit_code": 0,
+            "stdout": "QA_F13_OTHER\n"
+          }
+        ]
+      },
+      "cleanup": "pass"
+    },
+    {
+      "run": "20261218-221501-1ae5-f13-gate-warm",
+      "source_runtime_version": "1.67.0",
+      "cold_openapi": {
+        "status": 200,
+        "elapsed_ms": 9430
+      },
+      "doctor": "pass",
+      "recipes": {
+        "F13.execute-sync": "pass",
+        "F13.stop": "pass",
+        "F13.stop-idempotent": "pass"
+      },
+      "command_outputs": {
+        "stopped-output": [
+          {
+            "exit_code": -15,
+            "stdout": null
+          }
+        ],
+        "other-output": [
+          {
+            "exit_code": 0,
+            "stdout": "QA_F13_OTHER\n"
+          }
+        ]
+      },
+      "cleanup": "pass"
+    }
+  ]
+}
