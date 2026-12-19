@@ -1,0 +1,554 @@
+{
+  "pinnedServerSource": "0758853691cceeb5c4b2495b1de1b72ab332dbb95c3beb05e026a69ffb720062",
+  "previousRecipe": {
+    "summary": {
+      "pass": 1,
+      "fail": 1,
+      "xfail": 0,
+      "xpass": 0,
+      "blocked": 0,
+      "skipped": 2,
+      "no-commands": 0
+    },
+    "expectedFlags": 9,
+    "observedFlags": 8
+  },
+  "candidateAttempts": [
+    {
+      "run": "20261219-221208-4152-map-f18",
+      "summary": {
+        "pass": 4,
+        "fail": 0,
+        "xfail": 0,
+        "xpass": 0,
+        "blocked": 0,
+        "skipped": 0,
+        "no-commands": 0
+      },
+      "statuses": {
+        "Preconditions": "pass",
+        "Experimental features (`F18.experimental-features`).": "pass",
+        "Switch every feature (`F18.experimental-switch`).": "pass",
+        "Edits on disk (`F18.experimental-file-changes`).": "pass"
+      },
+      "probes": {
+        "F18.experimental-features/list": {
+          "status": 200,
+          "body": [
+            {
+              "key": "ask_user",
+              "label": "Decision cards",
+              "description": "When a choice is yours to make, the agent can ask you one question with a few options and a recommendation, shown as a card you answer in one tap or in your own words. Applies to conversations started after you turn it on.",
+              "enabled": false
+            },
+            {
+              "key": "message_edits",
+              "label": "Message edits",
+              "description": "The agent can edit its earlier messages when they got answered or became wrong: it strikes the outdated part and adds a short note, and the message shows as edited. Applies to conversations started after you turn it on.",
+              "enabled": false
+            },
+            {
+              "key": "factories",
+              "label": "Factories",
+              "description": "Shows Factories in the sidebar: named groups of automations that together run a software development process. Needs an automation service that supports factories.",
+              "enabled": false
+            },
+            {
+              "key": "projects",
+              "label": "Projects",
+              "description": "Group conversations into projects: a coordinator conversation hands work to other conversations, hears back from them, and keeps project files and memory. Turned off, the projects API is unavailable and project tools refuse to run; existing projects are kept.",
+              "enabled": false
+            },
+            {
+              "key": "inbox",
+              "label": "Inbox",
+              "description": "Groups your conversations by what they need from you: Needs you, Working, Idle and Resolved. After each turn, the resolution judge model reads the agent's last reply to tell whether it waits on you or is done: one extra model call per turn. Applies to conversations that run after you turn it on.",
+              "enabled": false
+            },
+            {
+              "key": "marketplace",
+              "label": "Marketplace",
+              "description": "Shows the Marketplace under Customize: one page to browse and install MCP servers, skills, plugins, Apps and automation templates, from the OpenHands extensions catalog and marketplaces you add.",
+              "enabled": false
+            },
+            {
+              "key": "intelligent_ui",
+              "label": "Intelligent interface",
+              "description": "A small helper model does little things for you: sums up what each project conversation is doing, suggests a reply, and tidies garbled answers from GLM models. It runs on a model you pick here, usually a fraction of a cent per use. You see what it spent, and a daily limit pauses these niceties when reached. Your agents keep working as before.",
+              "enabled": false
+            },
+            {
+              "key": "message_queue",
+              "label": "Queue messages",
+              "description": "While the agent works, choose when your message reaches it: now, after its current step (the default), or once it finishes the turn. Queued messages wait above the message box, where you can edit, send or remove them.",
+              "enabled": false
+            }
+          ]
+        },
+        "F18.experimental-features/unknown": {
+          "status": 404,
+          "body": {
+            "detail": "Unknown experimental feature: qa_f18_unknown"
+          }
+        },
+        "F18.experimental-features/retired": {
+          "status": 404,
+          "body": {
+            "detail": "Unknown experimental feature: conversation_reactions"
+          }
+        },
+        "F18.experimental-switch/all-on": {
+          "status": 200,
+          "body": [
+            {
+              "key": "ask_user",
+              "label": "Decision cards",
+              "description": "When a choice is yours to make, the agent can ask you one question with a few options and a recommendation, shown as a card you answer in one tap or in your own words. Applies to conversations started after you turn it on.",
+              "enabled": true
+            },
+            {
+              "key": "message_edits",
+              "label": "Message edits",
+              "description": "The agent can edit its earlier messages when they got answered or became wrong: it strikes the outdated part and adds a short note, and the message shows as edited. Applies to conversations started after you turn it on.",
+              "enabled": true
+            },
+            {
+              "key": "factories",
+              "label": "Factories",
+              "description": "Shows Factories in the sidebar: named groups of automations that together run a software development process. Needs an automation service that supports factories.",
+              "enabled": true
+            },
+            {
+              "key": "projects",
+              "label": "Projects",
+              "description": "Group conversations into projects: a coordinator conversation hands work to other conversations, hears back from them, and keeps project files and memory. Turned off, the projects API is unavailable and project tools refuse to run; existing projects are kept.",
+              "enabled": true
+            },
+            {
+              "key": "inbox",
+              "label": "Inbox",
+              "description": "Groups your conversations by what they need from you: Needs you, Working, Idle and Resolved. After each turn, the resolution judge model reads the agent's last reply to tell whether it waits on you or is done: one extra model call per turn. Applies to conversations that run after you turn it on.",
+              "enabled": true
+            },
+            {
+              "key": "marketplace",
+              "label": "Marketplace",
+              "description": "Shows the Marketplace under Customize: one page to browse and install MCP servers, skills, plugins, Apps and automation templates, from the OpenHands extensions catalog and marketplaces you add.",
+              "enabled": true
+            },
+            {
+              "key": "intelligent_ui",
+              "label": "Intelligent interface",
+              "description": "A small helper model does little things for you: sums up what each project conversation is doing, suggests a reply, and tidies garbled answers from GLM models. It runs on a model you pick here, usually a fraction of a cent per use. You see what it spent, and a daily limit pauses these niceties when reached. Your agents keep working as before.",
+              "enabled": true
+            },
+            {
+              "key": "message_queue",
+              "label": "Queue messages",
+              "description": "While the agent works, choose when your message reaches it: now, after its current step (the default), or once it finishes the turn. Queued messages wait above the message box, where you can edit, send or remove them.",
+              "enabled": true
+            }
+          ]
+        },
+        "F18.experimental-switch/after-restart": {
+          "status": 200,
+          "body": [
+            {
+              "key": "ask_user",
+              "label": "Decision cards",
+              "description": "When a choice is yours to make, the agent can ask you one question with a few options and a recommendation, shown as a card you answer in one tap or in your own words. Applies to conversations started after you turn it on.",
+              "enabled": true
+            },
+            {
+              "key": "message_edits",
+              "label": "Message edits",
+              "description": "The agent can edit its earlier messages when they got answered or became wrong: it strikes the outdated part and adds a short note, and the message shows as edited. Applies to conversations started after you turn it on.",
+              "enabled": true
+            },
+            {
+              "key": "factories",
+              "label": "Factories",
+              "description": "Shows Factories in the sidebar: named groups of automations that together run a software development process. Needs an automation service that supports factories.",
+              "enabled": true
+            },
+            {
+              "key": "projects",
+              "label": "Projects",
+              "description": "Group conversations into projects: a coordinator conversation hands work to other conversations, hears back from them, and keeps project files and memory. Turned off, the projects API is unavailable and project tools refuse to run; existing projects are kept.",
+              "enabled": true
+            },
+            {
+              "key": "inbox",
+              "label": "Inbox",
+              "description": "Groups your conversations by what they need from you: Needs you, Working, Idle and Resolved. After each turn, the resolution judge model reads the agent's last reply to tell whether it waits on you or is done: one extra model call per turn. Applies to conversations that run after you turn it on.",
+              "enabled": true
+            },
+            {
+              "key": "marketplace",
+              "label": "Marketplace",
+              "description": "Shows the Marketplace under Customize: one page to browse and install MCP servers, skills, plugins, Apps and automation templates, from the OpenHands extensions catalog and marketplaces you add.",
+              "enabled": true
+            },
+            {
+              "key": "intelligent_ui",
+              "label": "Intelligent interface",
+              "description": "A small helper model does little things for you: sums up what each project conversation is doing, suggests a reply, and tidies garbled answers from GLM models. It runs on a model you pick here, usually a fraction of a cent per use. You see what it spent, and a daily limit pauses these niceties when reached. Your agents keep working as before.",
+              "enabled": true
+            },
+            {
+              "key": "message_queue",
+              "label": "Queue messages",
+              "description": "While the agent works, choose when your message reaches it: now, after its current step (the default), or once it finishes the turn. Queued messages wait above the message box, where you can edit, send or remove them.",
+              "enabled": true
+            }
+          ]
+        },
+        "F18.experimental-switch/all-off": {
+          "status": 200,
+          "body": [
+            {
+              "key": "ask_user",
+              "label": "Decision cards",
+              "description": "When a choice is yours to make, the agent can ask you one question with a few options and a recommendation, shown as a card you answer in one tap or in your own words. Applies to conversations started after you turn it on.",
+              "enabled": false
+            },
+            {
+              "key": "message_edits",
+              "label": "Message edits",
+              "description": "The agent can edit its earlier messages when they got answered or became wrong: it strikes the outdated part and adds a short note, and the message shows as edited. Applies to conversations started after you turn it on.",
+              "enabled": false
+            },
+            {
+              "key": "factories",
+              "label": "Factories",
+              "description": "Shows Factories in the sidebar: named groups of automations that together run a software development process. Needs an automation service that supports factories.",
+              "enabled": false
+            },
+            {
+              "key": "projects",
+              "label": "Projects",
+              "description": "Group conversations into projects: a coordinator conversation hands work to other conversations, hears back from them, and keeps project files and memory. Turned off, the projects API is unavailable and project tools refuse to run; existing projects are kept.",
+              "enabled": false
+            },
+            {
+              "key": "inbox",
+              "label": "Inbox",
+              "description": "Groups your conversations by what they need from you: Needs you, Working, Idle and Resolved. After each turn, the resolution judge model reads the agent's last reply to tell whether it waits on you or is done: one extra model call per turn. Applies to conversations that run after you turn it on.",
+              "enabled": false
+            },
+            {
+              "key": "marketplace",
+              "label": "Marketplace",
+              "description": "Shows the Marketplace under Customize: one page to browse and install MCP servers, skills, plugins, Apps and automation templates, from the OpenHands extensions catalog and marketplaces you add.",
+              "enabled": false
+            },
+            {
+              "key": "intelligent_ui",
+              "label": "Intelligent interface",
+              "description": "A small helper model does little things for you: sums up what each project conversation is doing, suggests a reply, and tidies garbled answers from GLM models. It runs on a model you pick here, usually a fraction of a cent per use. You see what it spent, and a daily limit pauses these niceties when reached. Your agents keep working as before.",
+              "enabled": false
+            },
+            {
+              "key": "message_queue",
+              "label": "Queue messages",
+              "description": "While the agent works, choose when your message reaches it: now, after its current step (the default), or once it finishes the turn. Queued messages wait above the message box, where you can edit, send or remove them.",
+              "enabled": false
+            }
+          ]
+        },
+        "F18.experimental-file-changes/edited-off": {
+          "status": 404,
+          "body": {
+            "detail": "Projects are turned off"
+          }
+        },
+        "F18.experimental-file-changes/edited-on": {
+          "status": 200,
+          "body": {
+            "projects": []
+          }
+        },
+        "F18.experimental-file-changes/corrupted": {
+          "status": 404,
+          "body": {
+            "detail": "Projects are turned off"
+          }
+        },
+        "F18.experimental-file-changes/restored": {
+          "status": 200,
+          "body": {
+            "projects": []
+          }
+        }
+      }
+    },
+    {
+      "run": "20261219-221259-40a4-map-f18",
+      "summary": {
+        "pass": 4,
+        "fail": 0,
+        "xfail": 0,
+        "xpass": 0,
+        "blocked": 0,
+        "skipped": 0,
+        "no-commands": 0
+      },
+      "statuses": {
+        "Preconditions": "pass",
+        "Experimental features (`F18.experimental-features`).": "pass",
+        "Switch every feature (`F18.experimental-switch`).": "pass",
+        "Edits on disk (`F18.experimental-file-changes`).": "pass"
+      },
+      "probes": {
+        "F18.experimental-features/list": {
+          "status": 200,
+          "body": [
+            {
+              "key": "ask_user",
+              "label": "Decision cards",
+              "description": "When a choice is yours to make, the agent can ask you one question with a few options and a recommendation, shown as a card you answer in one tap or in your own words. Applies to conversations started after you turn it on.",
+              "enabled": false
+            },
+            {
+              "key": "message_edits",
+              "label": "Message edits",
+              "description": "The agent can edit its earlier messages when they got answered or became wrong: it strikes the outdated part and adds a short note, and the message shows as edited. Applies to conversations started after you turn it on.",
+              "enabled": false
+            },
+            {
+              "key": "factories",
+              "label": "Factories",
+              "description": "Shows Factories in the sidebar: named groups of automations that together run a software development process. Needs an automation service that supports factories.",
+              "enabled": false
+            },
+            {
+              "key": "projects",
+              "label": "Projects",
+              "description": "Group conversations into projects: a coordinator conversation hands work to other conversations, hears back from them, and keeps project files and memory. Turned off, the projects API is unavailable and project tools refuse to run; existing projects are kept.",
+              "enabled": false
+            },
+            {
+              "key": "inbox",
+              "label": "Inbox",
+              "description": "Groups your conversations by what they need from you: Needs you, Working, Idle and Resolved. After each turn, the resolution judge model reads the agent's last reply to tell whether it waits on you or is done: one extra model call per turn. Applies to conversations that run after you turn it on.",
+              "enabled": false
+            },
+            {
+              "key": "marketplace",
+              "label": "Marketplace",
+              "description": "Shows the Marketplace under Customize: one page to browse and install MCP servers, skills, plugins, Apps and automation templates, from the OpenHands extensions catalog and marketplaces you add.",
+              "enabled": false
+            },
+            {
+              "key": "intelligent_ui",
+              "label": "Intelligent interface",
+              "description": "A small helper model does little things for you: sums up what each project conversation is doing, suggests a reply, and tidies garbled answers from GLM models. It runs on a model you pick here, usually a fraction of a cent per use. You see what it spent, and a daily limit pauses these niceties when reached. Your agents keep working as before.",
+              "enabled": false
+            },
+            {
+              "key": "message_queue",
+              "label": "Queue messages",
+              "description": "While the agent works, choose when your message reaches it: now, after its current step (the default), or once it finishes the turn. Queued messages wait above the message box, where you can edit, send or remove them.",
+              "enabled": false
+            }
+          ]
+        },
+        "F18.experimental-features/unknown": {
+          "status": 404,
+          "body": {
+            "detail": "Unknown experimental feature: qa_f18_unknown"
+          }
+        },
+        "F18.experimental-features/retired": {
+          "status": 404,
+          "body": {
+            "detail": "Unknown experimental feature: conversation_reactions"
+          }
+        },
+        "F18.experimental-switch/all-on": {
+          "status": 200,
+          "body": [
+            {
+              "key": "ask_user",
+              "label": "Decision cards",
+              "description": "When a choice is yours to make, the agent can ask you one question with a few options and a recommendation, shown as a card you answer in one tap or in your own words. Applies to conversations started after you turn it on.",
+              "enabled": true
+            },
+            {
+              "key": "message_edits",
+              "label": "Message edits",
+              "description": "The agent can edit its earlier messages when they got answered or became wrong: it strikes the outdated part and adds a short note, and the message shows as edited. Applies to conversations started after you turn it on.",
+              "enabled": true
+            },
+            {
+              "key": "factories",
+              "label": "Factories",
+              "description": "Shows Factories in the sidebar: named groups of automations that together run a software development process. Needs an automation service that supports factories.",
+              "enabled": true
+            },
+            {
+              "key": "projects",
+              "label": "Projects",
+              "description": "Group conversations into projects: a coordinator conversation hands work to other conversations, hears back from them, and keeps project files and memory. Turned off, the projects API is unavailable and project tools refuse to run; existing projects are kept.",
+              "enabled": true
+            },
+            {
+              "key": "inbox",
+              "label": "Inbox",
+              "description": "Groups your conversations by what they need from you: Needs you, Working, Idle and Resolved. After each turn, the resolution judge model reads the agent's last reply to tell whether it waits on you or is done: one extra model call per turn. Applies to conversations that run after you turn it on.",
+              "enabled": true
+            },
+            {
+              "key": "marketplace",
+              "label": "Marketplace",
+              "description": "Shows the Marketplace under Customize: one page to browse and install MCP servers, skills, plugins, Apps and automation templates, from the OpenHands extensions catalog and marketplaces you add.",
+              "enabled": true
+            },
+            {
+              "key": "intelligent_ui",
+              "label": "Intelligent interface",
+              "description": "A small helper model does little things for you: sums up what each project conversation is doing, suggests a reply, and tidies garbled answers from GLM models. It runs on a model you pick here, usually a fraction of a cent per use. You see what it spent, and a daily limit pauses these niceties when reached. Your agents keep working as before.",
+              "enabled": true
+            },
+            {
+              "key": "message_queue",
+              "label": "Queue messages",
+              "description": "While the agent works, choose when your message reaches it: now, after its current step (the default), or once it finishes the turn. Queued messages wait above the message box, where you can edit, send or remove them.",
+              "enabled": true
+            }
+          ]
+        },
+        "F18.experimental-switch/after-restart": {
+          "status": 200,
+          "body": [
+            {
+              "key": "ask_user",
+              "label": "Decision cards",
+              "description": "When a choice is yours to make, the agent can ask you one question with a few options and a recommendation, shown as a card you answer in one tap or in your own words. Applies to conversations started after you turn it on.",
+              "enabled": true
+            },
+            {
+              "key": "message_edits",
+              "label": "Message edits",
+              "description": "The agent can edit its earlier messages when they got answered or became wrong: it strikes the outdated part and adds a short note, and the message shows as edited. Applies to conversations started after you turn it on.",
+              "enabled": true
+            },
+            {
+              "key": "factories",
+              "label": "Factories",
+              "description": "Shows Factories in the sidebar: named groups of automations that together run a software development process. Needs an automation service that supports factories.",
+              "enabled": true
+            },
+            {
+              "key": "projects",
+              "label": "Projects",
+              "description": "Group conversations into projects: a coordinator conversation hands work to other conversations, hears back from them, and keeps project files and memory. Turned off, the projects API is unavailable and project tools refuse to run; existing projects are kept.",
+              "enabled": true
+            },
+            {
+              "key": "inbox",
+              "label": "Inbox",
+              "description": "Groups your conversations by what they need from you: Needs you, Working, Idle and Resolved. After each turn, the resolution judge model reads the agent's last reply to tell whether it waits on you or is done: one extra model call per turn. Applies to conversations that run after you turn it on.",
+              "enabled": true
+            },
+            {
+              "key": "marketplace",
+              "label": "Marketplace",
+              "description": "Shows the Marketplace under Customize: one page to browse and install MCP servers, skills, plugins, Apps and automation templates, from the OpenHands extensions catalog and marketplaces you add.",
+              "enabled": true
+            },
+            {
+              "key": "intelligent_ui",
+              "label": "Intelligent interface",
+              "description": "A small helper model does little things for you: sums up what each project conversation is doing, suggests a reply, and tidies garbled answers from GLM models. It runs on a model you pick here, usually a fraction of a cent per use. You see what it spent, and a daily limit pauses these niceties when reached. Your agents keep working as before.",
+              "enabled": true
+            },
+            {
+              "key": "message_queue",
+              "label": "Queue messages",
+              "description": "While the agent works, choose when your message reaches it: now, after its current step (the default), or once it finishes the turn. Queued messages wait above the message box, where you can edit, send or remove them.",
+              "enabled": true
+            }
+          ]
+        },
+        "F18.experimental-switch/all-off": {
+          "status": 200,
+          "body": [
+            {
+              "key": "ask_user",
+              "label": "Decision cards",
+              "description": "When a choice is yours to make, the agent can ask you one question with a few options and a recommendation, shown as a card you answer in one tap or in your own words. Applies to conversations started after you turn it on.",
+              "enabled": false
+            },
+            {
+              "key": "message_edits",
+              "label": "Message edits",
+              "description": "The agent can edit its earlier messages when they got answered or became wrong: it strikes the outdated part and adds a short note, and the message shows as edited. Applies to conversations started after you turn it on.",
+              "enabled": false
+            },
+            {
+              "key": "factories",
+              "label": "Factories",
+              "description": "Shows Factories in the sidebar: named groups of automations that together run a software development process. Needs an automation service that supports factories.",
+              "enabled": false
+            },
+            {
+              "key": "projects",
+              "label": "Projects",
+              "description": "Group conversations into projects: a coordinator conversation hands work to other conversations, hears back from them, and keeps project files and memory. Turned off, the projects API is unavailable and project tools refuse to run; existing projects are kept.",
+              "enabled": false
+            },
+            {
+              "key": "inbox",
+              "label": "Inbox",
+              "description": "Groups your conversations by what they need from you: Needs you, Working, Idle and Resolved. After each turn, the resolution judge model reads the agent's last reply to tell whether it waits on you or is done: one extra model call per turn. Applies to conversations that run after you turn it on.",
+              "enabled": false
+            },
+            {
+              "key": "marketplace",
+              "label": "Marketplace",
+              "description": "Shows the Marketplace under Customize: one page to browse and install MCP servers, skills, plugins, Apps and automation templates, from the OpenHands extensions catalog and marketplaces you add.",
+              "enabled": false
+            },
+            {
+              "key": "intelligent_ui",
+              "label": "Intelligent interface",
+              "description": "A small helper model does little things for you: sums up what each project conversation is doing, suggests a reply, and tidies garbled answers from GLM models. It runs on a model you pick here, usually a fraction of a cent per use. You see what it spent, and a daily limit pauses these niceties when reached. Your agents keep working as before.",
+              "enabled": false
+            },
+            {
+              "key": "message_queue",
+              "label": "Queue messages",
+              "description": "While the agent works, choose when your message reaches it: now, after its current step (the default), or once it finishes the turn. Queued messages wait above the message box, where you can edit, send or remove them.",
+              "enabled": false
+            }
+          ]
+        },
+        "F18.experimental-file-changes/edited-off": {
+          "status": 404,
+          "body": {
+            "detail": "Projects are turned off"
+          }
+        },
+        "F18.experimental-file-changes/edited-on": {
+          "status": 200,
+          "body": {
+            "projects": []
+          }
+        },
+        "F18.experimental-file-changes/corrupted": {
+          "status": 404,
+          "body": {
+            "detail": "Projects are turned off"
+          }
+        },
+        "F18.experimental-file-changes/restored": {
+          "status": 200,
+          "body": {
+            "projects": []
+          }
+        }
+      }
+    }
+  ]
+}
