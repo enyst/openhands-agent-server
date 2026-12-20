@@ -12,7 +12,7 @@ from sdk_verify import emit, run_paths, script_messages
 
 from openhands.sdk import Agent, Conversation, TextContent, Tool
 from openhands.sdk.conversation.exceptions import ConversationRunError
-from openhands.sdk.event import MessageEvent
+from openhands.sdk.event import ActionEvent, MessageEvent, ObservationEvent
 from openhands.sdk.testing import TestLLM
 
 
@@ -135,6 +135,13 @@ def controls():
             missing = conversation.remove_queued_message(drop.id)
             repeated_send = conversation.send_queued_message_now(send.id)
             empty_during_call = not conversation.queued_messages
+        trace = [
+            f"{event.source}:{message_text(event.llm_message)}"
+            if isinstance(event, MessageEvent)
+            else type(event).__name__
+            for event in conversation.state.events
+            if isinstance(event, (ActionEvent, ObservationEvent, MessageEvent))
+        ]
         return {
             "pending": pending,
             "removed": removed,
@@ -143,7 +150,7 @@ def controls():
             "missing": missing,
             "repeated_send": repeated_send,
             "empty_during_call": empty_during_call,
-            "messages": messages(conversation),
+            "trace": trace,
             "after": queue_texts(conversation),
         }
 

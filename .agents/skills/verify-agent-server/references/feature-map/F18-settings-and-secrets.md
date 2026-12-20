@@ -28,7 +28,7 @@ Routes: `GET /api/settings/agent-schema`, `GET /api/settings/conversation-schema
 ## Sub-features
 
 - `F18.get-defaults`: on a fresh persistence directory `GET /api/settings` returns OpenHands defaults (no API key, `llm_api_key_is_set: false`, every pointer null, empty `misc_settings`) without creating `settings.json`.
-- `F18.agent-schema`: `GET /api/settings/agent-schema` returns the `AgentSettings` form schema with shared, `openhands` and `acp` sections and secret fields flagged. Every shared and OpenHands field has a corresponding value in at least one of the tested settings variants. The default summarizing condenser and the agent-controlled reset condenser each serialize their own fields.
+- `F18.agent-schema`: `GET /api/settings/agent-schema` returns the `AgentSettings` form schema with shared, `openhands` and `acp` sections and secret fields flagged. Every shared and OpenHands field key is present in the default settings except the two fields specific to the agent-controlled condenser, which appear when that variant is selected.
 - `F18.conversation-schema`: `GET /api/settings/conversation-schema` returns the `ConversationSettings` schema whose eleven field keys and defaults match `conversation_settings` on a fresh server.
 - `F18.auth-required`: with a session key configured, every settings and secrets route answers 401 to a missing or wrong `X-Session-API-Key`, whatever `X-Expose-Secrets` says.
 - `F18.patch-llm`: a PATCH of `agent_settings_diff.llm` stores the model and key, flips `llm_api_key_is_set`, creates `settings.json`, and answers redacted even when `X-Expose-Secrets: plaintext` is sent.
@@ -317,8 +317,11 @@ Preconditions:
     --check agent_settings.condenser.max_size missing
   jq -e --slurpfile d "$F18/settings-defaults.json" --slurpfile r "$F18/settings-agent-reset.json" '
     def haspath(p): if (p|length) == 1 then has(p[0]) else (.[p[0]] // {}) | haspath(p[1:]) end;
-    [.sections[] | select(.variant != "acp") | .fields[].key | split(".") as $p |
-      ($d[0].agent_settings | haspath($p)) or ($r[0].agent_settings | haspath($p))] | all
+    [.sections[] | select(.variant != "acp") | .fields[].key as $key | ($key | split(".")) as $p |
+      if $key == "condenser.warning_thresholds" or $key == "condenser.emergency_summary"
+      then ($r[0].agent_settings | haspath($p))
+      else ($d[0].agent_settings | haspath($p))
+      end] | all
   ' "$F18/agent-schema.json"
   control-agent-server api PATCH /api/settings --expect 200 \
     --json '{"agent_settings_diff":{"condenser":{"condenser_kind":"llm_summarizing"}}}'
@@ -327,9 +330,9 @@ Preconditions:
   ```
   Sections carry `variant` `null` (shared `general`), `openhands` (`llm`,
   `condenser`, `verification`, ...) and `acp`; `llm.api_key` and the other
-  credentials are flagged `secret`. The two settings documents account for
-  every non-ACP schema key. The reset variant retains the exact configured
-  thresholds and emergency-summary toggle, and switching back restores the
+  credentials are flagged `secret`. All other non-ACP fields appear in the
+  default settings. The reset-only thresholds and emergency-summary toggle
+  retain their exact configured values, and switching back restores the
   original condenser settings.
 - **Conversation settings schema (`F18.conversation-schema`).** Compare the
   schema with the defaults read in `F18.get-defaults`.

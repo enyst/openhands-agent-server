@@ -19,7 +19,7 @@
   },
   "variantAwareResults": [
     {
-      "run": "20261220-221920-d06a-map-f18",
+      "run": "20261220-222745-3e13-map-f18",
       "statuses": {
         "Preconditions": "pass",
         "Fresh defaults (`F18.get-defaults`).": "pass",
@@ -72,7 +72,7 @@
       }
     },
     {
-      "run": "20261220-221937-9de7-map-f18",
+      "run": "20261220-222803-4acc-map-f18",
       "statuses": {
         "Preconditions": "pass",
         "Fresh defaults (`F18.get-defaults`).": "pass",

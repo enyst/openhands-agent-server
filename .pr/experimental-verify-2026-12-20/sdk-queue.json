@@ -1,5 +1,10 @@
 {
-  "revision": "3f12276160c7995aa61199c86d21e4adf47d3a14bc50a31b50963dd0c6c5c156",
+  "sourcePin": "3f12276160c7995aa61199c86d21e4adf47d3a14bc50a31b50963dd0c6c5c156",
+  "runCheckoutHead": "bacba6e2832503212be7e41ac2b8daa90dd721c5a0b1e6f05eaad5234543dfed",
+  "recipeFiles": {
+    ".agents/skills/verify-sdk/programs/S04/message_queue.py": "4e0df56aca0682618fe9023e90c3329dfcb0b26defe40b53c6e400c1fbb734ab",
+    ".agents/skills/verify-sdk/references/feature-map/S04-local-conversation.md": "878c9ad5b0ca7d2e0f6da1ac99ff3ad17cd9fea9bd20b843c6fb4231e9262358"
+  },
   "withProvider": false,
   "bullets": [
     {
@@ -51,7 +56,7 @@
         "first_run_done": true,
         "ok": true,
         "_exit": 0,
-        "_seconds": 6.4,
+        "_seconds": 7.3,
         "checks": [
           {
             "check": "first_run_signals eq 3",
@@ -155,7 +160,7 @@
         },
         "ok": true,
         "_exit": 0,
-        "_seconds": 5.7,
+        "_seconds": 5.9,
         "checks": [
           {
             "check": "sync.sent_at_idle eq true",
@@ -264,15 +269,17 @@
         "missing": false,
         "repeated_send": false,
         "empty_during_call": true,
-        "messages": [
-          "start",
-          "send",
-          "reply"
+        "trace": [
+          "user:start",
+          "ActionEvent",
+          "ObservationEvent",
+          "user:send",
+          "agent:reply"
         ],
         "after": [],
         "ok": true,
         "_exit": 0,
-        "_seconds": 5.1,
+        "_seconds": 6.3,
         "checks": [
           {
             "check": "pending eq [\"drop\", \"send\"]",
@@ -315,9 +322,9 @@
             "actual": "[]"
           },
           {
-            "check": "messages eq [\"start\", \"send\", \"reply\"]",
+            "check": "trace eq [\"user:start\", \"ActionEvent\", \"ObservationEvent\", \"user:send\", \"agent:reply\"]",
             "ok": true,
-            "actual": "[\"start\", \"send\", \"reply\"]"
+            "actual": "[\"user:start\", \"ActionEvent\", \"ObservationEvent\", \"user:send\", \"agent:reply\"]"
           }
         ]
       }
@@ -336,7 +343,7 @@
       "output": {
         "status": "paused",
         "expected": {
-          "id": "1cd55edaf2a2480ba3bb5547c638cbaa",
+          "id": "9220fbb7fee94b469a4d0e088266f14a",
           "message": {
             "role": "user",
             "content": [
@@ -354,11 +361,11 @@
             "responses_reasoning_item": null
           },
           "sender": "qa-sender",
-          "queued_at": "2026-12-20T22:19:13.948510Z"
+          "queued_at": "2026-12-20T22:27:38.291395Z"
         },
         "restored": [
           {
-            "id": "1cd55edaf2a2480ba3bb5547c638cbaa",
+            "id": "9220fbb7fee94b469a4d0e088266f14a",
             "message": {
               "role": "user",
               "content": [
@@ -376,7 +383,7 @@
               "responses_reasoning_item": null
             },
             "sender": "qa-sender",
-            "queued_at": "2026-12-20T22:19:13.948510Z"
+            "queued_at": "2026-12-20T22:27:38.291395Z"
           }
         ],
         "messages": [
@@ -385,7 +392,7 @@
         "same_entry": true,
         "ok": true,
         "_exit": 0,
-        "_seconds": 5.1,
+        "_seconds": 6.1,
         "checks": [
           {
             "check": "status eq paused",

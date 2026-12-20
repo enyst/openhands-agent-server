@@ -487,7 +487,7 @@ Scripted bullets use the SDK's `TestLLM` (`--script`, or `make_llm(script=...)` 
     --check after_remove eq '["send"]' --check sent_now eq true \
     --check missing eq false --check repeated_send eq false \
     --check empty_during_call eq true --check after len-eq 0 \
-    --check messages eq '["start", "send", "reply"]'
+    --check trace eq '["user:start", "ActionEvent", "ObservationEvent", "user:send", "agent:reply"]'
   ```
 - **Reload a persisted queue (`S04.message-queue-persistence`).** Pause a running conversation with a queued message, close it and reopen its ID using the same persistence directory. Assert the queue entry survives without the message appearing in the conversation.
   ```sh
