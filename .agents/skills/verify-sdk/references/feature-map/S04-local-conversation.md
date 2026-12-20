@@ -2,7 +2,7 @@
 
 A Python program calls `Conversation(agent=..., workspace=...)` with a local workspace (a path string or `LocalWorkspace`) and gets a `LocalConversation` that runs the agent in the same process. Around the step loop (family S01) it owns the conversation's lifecycle: a stable `conversation.id`, optional on-disk persistence under `persistence_dir/<id.hex>/` (`base_state.json` plus one `events/event-NNNNN-<event_id>.json` per event) that a second `Conversation(..., persistence_dir=..., conversation_id=same_id)` reloads and continues, `pause()` from another thread, `arun()` on an asyncio loop with `interrupt()` cancelling mid-LLM-call, `update_secrets(...)` that inject values as environment variables into terminal commands and mask them in output, a pluggable visualizer (Rich console output by default, `visualizer=None` for silence), `fork()` into an independent copy or a branch from a chosen event, and `close()`. Helpers next to it read results out of a finished conversation: `get_agent_final_response(events)`, `conversation.conversation_stats` (per-`usage_id` LLM metrics), `generate_title()`, and `run_goal(...)`, which re-prompts the agent until a second judge LLM agrees an objective is complete, and stops with `GoalAsked` when the agent's `ask_user` question awaits the user.
 
-Source: `openhands-sdk/openhands/sdk/conversation/outward_text.py`, `openhands-sdk/openhands/sdk/conversation/turn_pickup.py`, `openhands-sdk/openhands/sdk/conversation/conversation.py`, `openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py`, `openhands-sdk/openhands/sdk/conversation/base.py`, `openhands-sdk/openhands/sdk/conversation/state.py`, `openhands-sdk/openhands/sdk/conversation/persistence_const.py`, `openhands-sdk/openhands/sdk/conversation/cancellation.py`, `openhands-sdk/openhands/sdk/conversation/secret_registry.py`, `openhands-sdk/openhands/sdk/conversation/visualizer/`, `openhands-sdk/openhands/sdk/conversation/goal/`, `openhands-sdk/openhands/sdk/conversation/resolution.py`, `openhands-sdk/openhands/sdk/conversation/response_utils.py`, `openhands-sdk/openhands/sdk/conversation/conversation_stats.py`, `openhands-sdk/openhands/sdk/conversation/title_utils.py`, `openhands-sdk/openhands/sdk/conversation/types.py`, `openhands-sdk/openhands/sdk/secret/`, `openhands-sdk/openhands/sdk/utils/async_utils.py`
+Source: `openhands-sdk/openhands/sdk/conversation/__init__.py`, `openhands-sdk/openhands/sdk/conversation/queued_message.py`, `openhands-sdk/openhands/sdk/conversation/outward_text.py`, `openhands-sdk/openhands/sdk/conversation/turn_pickup.py`, `openhands-sdk/openhands/sdk/conversation/conversation.py`, `openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py`, `openhands-sdk/openhands/sdk/conversation/base.py`, `openhands-sdk/openhands/sdk/conversation/state.py`, `openhands-sdk/openhands/sdk/conversation/persistence_const.py`, `openhands-sdk/openhands/sdk/conversation/cancellation.py`, `openhands-sdk/openhands/sdk/conversation/secret_registry.py`, `openhands-sdk/openhands/sdk/conversation/visualizer/`, `openhands-sdk/openhands/sdk/conversation/goal/`, `openhands-sdk/openhands/sdk/conversation/resolution.py`, `openhands-sdk/openhands/sdk/conversation/response_utils.py`, `openhands-sdk/openhands/sdk/conversation/conversation_stats.py`, `openhands-sdk/openhands/sdk/conversation/title_utils.py`, `openhands-sdk/openhands/sdk/conversation/types.py`, `openhands-sdk/openhands/sdk/secret/`, `openhands-sdk/openhands/sdk/utils/async_utils.py`
 
 Needs: `llm`, `tmux`, `network`, `uvx`
 
@@ -50,12 +50,16 @@ Examples: `examples/01_standalone_sdk/06_interactive_terminal_w_reasoning.py`, `
 
 - `S04.turn-pickup`: a local conversation reports which user messages it picks up over the host's `OH_TURN_PICKUP_SOCKET`. Messages sent before a run share a pickup. A message sent during a model call gets a distinct pickup before that run finishes, and the next run has its own pickup and finish signals. Unit: `tests/sdk/conversation/test_turn_pickup.py`. Example: none. Real-LLM: none.
 - `S04.pause-during-tool`: `pause()` returns with the pause pending while a tool is still running. Its observation is written before the single pause event, and a subsequent `run()` resumes to completion. Unit: `tests/sdk/conversation/local/test_pause_during_step.py`. Example: none. Real-LLM: none.
+- `S04.message-queue`: `send_message(..., delivery="queue")` returns during the active step. After a successful turn, queued messages start separate turns in order with both `run()` and `arun()`. A failed turn leaves its follow-up queued. `queue_message()` on an idle conversation appends immediately. Unit: `tests/sdk/conversation/local/test_send_message_during_step.py`. Example: none. Real-LLM: none.
+- `S04.message-queue-controls`: `queued_messages` reflects changes during the active step. Removing an entry drops it, sending one now delivers it in the active turn after the current step, and removing a missing ID returns false. Unit: `tests/sdk/conversation/local/test_send_message_during_step.py::test_run_queued_message_removed_or_sent_now_during_a_step`. Example: none. Real-LLM: none.
+- `S04.message-queue-persistence`: reopening a persisted local conversation restores the queued entry's ID and message text. Unit: `tests/sdk/conversation/local/test_send_message_during_step.py::test_queued_messages_survive_reload`. Example: none. Real-LLM: none.
 
 ## How to get to it (agent POV)
 
 - `Conversation(agent, workspace=..., persistence_dir=None, conversation_id=None, callbacks=None, visualizer=DefaultConversationVisualizer, secrets=None, delete_on_close=True, tags=None, ...)` in `openhands.sdk`: `S04.factory`, `S04.conversation-id`, `S04.persist-events`, `S04.resume`, `S04.resume-agent-compat`, `S04.callbacks`, `S04.visualizer-*`, `S04.secrets-constructor`, `S04.title-and-tags`. The step-loop arguments (`max_iteration_per_run`, `stuck_detection*`, `max_budget_per_run`) belong to S01.
 - On disk: `<persistence_dir>/<conversation_id.hex>/base_state.json` and `.../events/event-NNNNN-<event_id>.json` (`persistence_const.py`): `S04.persist-events`, `S04.resume`, `S04.ask-agent-usage-saved` (`stats.usage_to_metrics` in `base_state.json`). `ConversationState.create(..., file_store=...)` / `LocalConversation(..., file_store=...)`: `S04.custom-file-store`.
 - `conversation.run()`, `conversation.pause()`, `await conversation.arun()`, `conversation.interrupt()`, `conversation.cancel_token`: `S04.pause`, `S04.pause-during-startup`, `S04.arun-interrupt`, `S04.arun-pause-persisted`, `S04.cancel-token`. `openhands.sdk.utils.async_utils.AsyncCallbackWrapper`: `S04.async-callback`.
+- `LocalConversation.send_message(..., delivery="queue")`, `queue_message()`, `queued_messages`, `remove_queued_message(id)` and `send_queued_message_now(id)` use `MessageDelivery` and `QueuedMessage` from `openhands.sdk.conversation`: `S04.message-queue`, `S04.message-queue-controls`, `S04.message-queue-persistence`.
 - `conversation.update_secrets({...})`, `openhands.sdk.secret.SecretSource` (subclass with `get_value()`), `StaticSecret`, `LookupSecret`: `S04.secrets-*`.
 - `openhands.sdk.conversation.visualizer.ConversationVisualizerBase`, `DefaultConversationVisualizer`: `S04.visualizer-*`.
 - `conversation.fork(conversation_id=, agent=, title=, tags=, reset_metrics=True, from_event_id=)`, `conversation.navigate_to(event_id)`: `S04.fork`, `S04.fork-branch`; `LocalConversation(..., cipher=Cipher(key))` (`openhands.sdk.utils.cipher`; the `Conversation` factory does not take a cipher): `S04.fork-keeps-secrets`, `S04.cipher-any-key`.
@@ -459,6 +463,37 @@ Scripted bullets use the SDK's `TestLLM` (`--script`, or `make_llm(script=...)` 
     --check pause_events eq 1 --check pause_after_observation eq true \
     --check status_after_resume eq finished --check llm_calls_after_resume eq 2 \
     --check pause_events_after_resume eq 1
+  ```
+
+- **Queue a follow-up between turns (`S04.message-queue`).** Hold the first scripted model call while queuing two messages. Assert the visible queue before release and the event order and queue drain on both run paths. Also check a failed turn and the idle path.
+  ```sh
+  export SDK_VERIFY_RUN=$(control-sdk new --field run)
+  control-sdk program S04/message_queue --arg delivery \
+    --check sync.sent_at_idle eq true --check async.sent_at_idle eq true \
+    --check sync.before eq '["start"]' --check async.before eq '["start"]' \
+    --check sync.pending eq '["next", "last"]' --check async.pending eq '["next", "last"]' \
+    --check sync.messages eq '["start", "first reply", "next", "second reply", "last", "third reply"]' \
+    --check async.messages eq '["start", "first reply", "next", "second reply", "last", "third reply"]' \
+    --check sync.after len-eq 0 --check async.after len-eq 0 \
+    --check sync.status eq finished --check async.status eq finished \
+    --check failure.raised eq true --check failure.status eq error \
+    --check failure.pending eq '["later"]' --check failure.messages eq '["start"]'
+  ```
+- **Remove or deliver during the active turn (`S04.message-queue-controls`).** Assert the visible queue after each operation, the order of the user message and the agent reply, and the final empty queue.
+  ```sh
+  export SDK_VERIFY_RUN=$(control-sdk new --field run)
+  control-sdk program S04/message_queue --arg controls \
+    --check pending eq '["drop", "send"]' --check removed eq true \
+    --check after_remove eq '["send"]' --check sent_now eq true \
+    --check missing eq false --check repeated_send eq false \
+    --check empty_during_call eq true --check after len-eq 0 \
+    --check messages eq '["start", "send", "reply"]'
+  ```
+- **Reload a persisted queue (`S04.message-queue-persistence`).** Pause a running conversation with a queued message, close it and reopen its ID using the same persistence directory. Assert the queue entry survives without the message appearing in the conversation.
+  ```sh
+  export SDK_VERIFY_RUN=$(control-sdk new --field run)
+  control-sdk program S04/message_queue --arg persistence \
+    --check status eq paused --check same_entry eq true --check messages eq '["start"]'
   ```
 
 ## Gotchas

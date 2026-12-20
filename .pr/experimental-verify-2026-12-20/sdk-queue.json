@@ -1,0 +1,409 @@
+{
+  "revision": "3f12276160c7995aa61199c86d21e4adf47d3a14bc50a31b50963dd0c6c5c156",
+  "withProvider": false,
+  "bullets": [
+    {
+      "family": "S04-local-conversation.md",
+      "bullet": 38,
+      "ids": [
+        "S04.turn-pickup"
+      ],
+      "result": "pass",
+      "proof": [
+        "scripted"
+      ],
+      "note": "",
+      "output": {
+        "first_run_signals": 3,
+        "ops": [
+          "turn_pickup",
+          "turn_pickup",
+          "turn_finished",
+          "turn_pickup",
+          "turn_finished"
+        ],
+        "pickup_texts": [
+          [
+            "QA_S04_FIRST",
+            "QA_S04_SECOND"
+          ],
+          [
+            "QA_S04_SENT_MID_CALL"
+          ],
+          [
+            "QA_S04_NEXT_TURN"
+          ]
+        ],
+        "all_conversation_ids_match": true,
+        "pickup_keys": [
+          "conversation_id",
+          "message_ids",
+          "op",
+          "pickup_id",
+          "pickup_realtime_ns"
+        ],
+        "pickup_ids_hex32_unique": true,
+        "pickup_times_in_window": true,
+        "finished_keys": [
+          "conversation_id",
+          "op"
+        ],
+        "first_run_done": true,
+        "ok": true,
+        "_exit": 0,
+        "_seconds": 6.4,
+        "checks": [
+          {
+            "check": "first_run_signals eq 3",
+            "ok": true,
+            "actual": "3"
+          },
+          {
+            "check": "ops eq [\"turn_pickup\", \"turn_pickup\", \"turn_finished\", \"turn_pickup\", \"turn_finished\"]",
+            "ok": true,
+            "actual": "[\"turn_pickup\", \"turn_pickup\", \"turn_finished\", \"turn_pickup\", \"turn_finished\"]"
+          },
+          {
+            "check": "pickup_texts eq [[\"QA_S04_FIRST\", \"QA_S04_SECOND\"], [\"QA_S04_SENT_MID_CALL\"], [\"QA_S04_NEXT_TURN\"]]",
+            "ok": true,
+            "actual": "[[\"QA_S04_FIRST\", \"QA_S04_SECOND\"], [\"QA_S04_SENT_MID_CALL\"], [\"QA_S04_NEXT_TURN\"]]"
+          },
+          {
+            "check": "all_conversation_ids_match eq true",
+            "ok": true,
+            "actual": "true"
+          },
+          {
+            "check": "pickup_ids_hex32_unique eq true",
+            "ok": true,
+            "actual": "true"
+          },
+          {
+            "check": "pickup_times_in_window eq true",
+            "ok": true,
+            "actual": "true"
+          },
+          {
+            "check": "first_run_done eq true",
+            "ok": true,
+            "actual": "true"
+          }
+        ]
+      }
+    },
+    {
+      "family": "S04-local-conversation.md",
+      "bullet": 40,
+      "ids": [
+        "S04.message-queue"
+      ],
+      "result": "pass",
+      "proof": [
+        "scripted"
+      ],
+      "note": "",
+      "output": {
+        "sync": {
+          "sent_at_idle": true,
+          "before": [
+            "start"
+          ],
+          "pending": [
+            "next",
+            "last"
+          ],
+          "messages": [
+            "start",
+            "first reply",
+            "next",
+            "second reply",
+            "last",
+            "third reply"
+          ],
+          "after": [],
+          "status": "finished"
+        },
+        "async": {
+          "sent_at_idle": true,
+          "before": [
+            "start"
+          ],
+          "pending": [
+            "next",
+            "last"
+          ],
+          "messages": [
+            "start",
+            "first reply",
+            "next",
+            "second reply",
+            "last",
+            "third reply"
+          ],
+          "after": [],
+          "status": "finished"
+        },
+        "failure": {
+          "raised": true,
+          "messages": [
+            "start"
+          ],
+          "pending": [
+            "later"
+          ],
+          "status": "error"
+        },
+        "ok": true,
+        "_exit": 0,
+        "_seconds": 5.7,
+        "checks": [
+          {
+            "check": "sync.sent_at_idle eq true",
+            "ok": true,
+            "actual": "true"
+          },
+          {
+            "check": "async.sent_at_idle eq true",
+            "ok": true,
+            "actual": "true"
+          },
+          {
+            "check": "sync.before eq [\"start\"]",
+            "ok": true,
+            "actual": "[\"start\"]"
+          },
+          {
+            "check": "async.before eq [\"start\"]",
+            "ok": true,
+            "actual": "[\"start\"]"
+          },
+          {
+            "check": "sync.pending eq [\"next\", \"last\"]",
+            "ok": true,
+            "actual": "[\"next\", \"last\"]"
+          },
+          {
+            "check": "async.pending eq [\"next\", \"last\"]",
+            "ok": true,
+            "actual": "[\"next\", \"last\"]"
+          },
+          {
+            "check": "sync.messages eq [\"start\", \"first reply\", \"next\", \"second reply\", \"last\", \"third reply\"]",
+            "ok": true,
+            "actual": "[\"start\", \"first reply\", \"next\", \"second reply\", \"last\", \"third reply\"]"
+          },
+          {
+            "check": "async.messages eq [\"start\", \"first reply\", \"next\", \"second reply\", \"last\", \"third reply\"]",
+            "ok": true,
+            "actual": "[\"start\", \"first reply\", \"next\", \"second reply\", \"last\", \"third reply\"]"
+          },
+          {
+            "check": "sync.after len-eq 0",
+            "ok": true,
+            "actual": "[]"
+          },
+          {
+            "check": "async.after len-eq 0",
+            "ok": true,
+            "actual": "[]"
+          },
+          {
+            "check": "sync.status eq finished",
+            "ok": true,
+            "actual": "finished"
+          },
+          {
+            "check": "async.status eq finished",
+            "ok": true,
+            "actual": "finished"
+          },
+          {
+            "check": "failure.raised eq true",
+            "ok": true,
+            "actual": "true"
+          },
+          {
+            "check": "failure.status eq error",
+            "ok": true,
+            "actual": "error"
+          },
+          {
+            "check": "failure.pending eq [\"later\"]",
+            "ok": true,
+            "actual": "[\"later\"]"
+          },
+          {
+            "check": "failure.messages eq [\"start\"]",
+            "ok": true,
+            "actual": "[\"start\"]"
+          }
+        ]
+      }
+    },
+    {
+      "family": "S04-local-conversation.md",
+      "bullet": 41,
+      "ids": [
+        "S04.message-queue-controls"
+      ],
+      "result": "pass",
+      "proof": [
+        "scripted"
+      ],
+      "note": "",
+      "output": {
+        "pending": [
+          "drop",
+          "send"
+        ],
+        "removed": true,
+        "after_remove": [
+          "send"
+        ],
+        "sent_now": true,
+        "missing": false,
+        "repeated_send": false,
+        "empty_during_call": true,
+        "messages": [
+          "start",
+          "send",
+          "reply"
+        ],
+        "after": [],
+        "ok": true,
+        "_exit": 0,
+        "_seconds": 5.1,
+        "checks": [
+          {
+            "check": "pending eq [\"drop\", \"send\"]",
+            "ok": true,
+            "actual": "[\"drop\", \"send\"]"
+          },
+          {
+            "check": "removed eq true",
+            "ok": true,
+            "actual": "true"
+          },
+          {
+            "check": "after_remove eq [\"send\"]",
+            "ok": true,
+            "actual": "[\"send\"]"
+          },
+          {
+            "check": "sent_now eq true",
+            "ok": true,
+            "actual": "true"
+          },
+          {
+            "check": "missing eq false",
+            "ok": true,
+            "actual": "false"
+          },
+          {
+            "check": "repeated_send eq false",
+            "ok": true,
+            "actual": "false"
+          },
+          {
+            "check": "empty_during_call eq true",
+            "ok": true,
+            "actual": "true"
+          },
+          {
+            "check": "after len-eq 0",
+            "ok": true,
+            "actual": "[]"
+          },
+          {
+            "check": "messages eq [\"start\", \"send\", \"reply\"]",
+            "ok": true,
+            "actual": "[\"start\", \"send\", \"reply\"]"
+          }
+        ]
+      }
+    },
+    {
+      "family": "S04-local-conversation.md",
+      "bullet": 42,
+      "ids": [
+        "S04.message-queue-persistence"
+      ],
+      "result": "pass",
+      "proof": [
+        "scripted"
+      ],
+      "note": "",
+      "output": {
+        "status": "paused",
+        "expected": {
+          "id": "1cd55edaf2a2480ba3bb5547c638cbaa",
+          "message": {
+            "role": "user",
+            "content": [
+              {
+                "cache_prompt": false,
+                "type": "text",
+                "text": "after reopening"
+              }
+            ],
+            "tool_calls": null,
+            "tool_call_id": null,
+            "name": null,
+            "reasoning_content": null,
+            "thinking_blocks": [],
+            "responses_reasoning_item": null
+          },
+          "sender": "qa-sender",
+          "queued_at": "2026-12-20T22:19:13.948510Z"
+        },
+        "restored": [
+          {
+            "id": "1cd55edaf2a2480ba3bb5547c638cbaa",
+            "message": {
+              "role": "user",
+              "content": [
+                {
+                  "cache_prompt": false,
+                  "type": "text",
+                  "text": "after reopening"
+                }
+              ],
+              "tool_calls": null,
+              "tool_call_id": null,
+              "name": null,
+              "reasoning_content": null,
+              "thinking_blocks": [],
+              "responses_reasoning_item": null
+            },
+            "sender": "qa-sender",
+            "queued_at": "2026-12-20T22:19:13.948510Z"
+          }
+        ],
+        "messages": [
+          "start"
+        ],
+        "same_entry": true,
+        "ok": true,
+        "_exit": 0,
+        "_seconds": 5.1,
+        "checks": [
+          {
+            "check": "status eq paused",
+            "ok": true,
+            "actual": "paused"
+          },
+          {
+            "check": "same_entry eq true",
+            "ok": true,
+            "actual": "true"
+          },
+          {
+            "check": "messages eq [\"start\"]",
+            "ok": true,
+            "actual": "[\"start\"]"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "serverMapCheck": {
+    "ok": true,
+    "files": 42,
+    "ids": 1182,
+    "problems": {}
+  },
+  "serverMapCoverage": {
+    "ok": true,
+    "routes": 262,
+    "owned": 252,
+    "driven": 252,
+    "unowned": [],
+    "owned_but_not_driven": [],
+    "multiple_owners": [],
+    "stale_exclusions": []
+  },
+  "sdkMapCheck": {
+    "ok": true,
+    "files": 21,
+    "ids": 524,
+    "untested": 32,
+    "problems": {}
+  },
+  "sdkUnownedProductPaths": [],
+  "contractChanges": {
+    "added": [
+      "DELETE /api/conversations/{conversation_id}/queued_messages/{queued_message_id}",
+      "GET /api/inbox",
+      "GET /api/projects/summaries",
+      "GET /api/projects/{project_id}/usage",
+      "GET /api/settings/intelligent-ui",
+      "PATCH /api/settings/intelligent-ui",
+      "POST /api/conversations/{conversation_id}/archive",
+      "POST /api/conversations/{conversation_id}/queued_messages/{queued_message_id}/send_now",
+      "POST /api/conversations/{conversation_id}/suggested-replies",
+      "POST /api/conversations/{conversation_id}/switch_reasoning_effort",
+      "POST /api/inbox/{conversation_id}/reopen",
+      "POST /api/inbox/{conversation_id}/resolve",
+      "POST /api/projects/{project_id}/archive",
+      "POST /api/settings/intelligent-ui/test"
+    ],
+    "removed": [],
+    "newly_deprecated": [
+      {
+        "route": "POST /api/conversations/{conversation_id}/switch_acp_effort",
+        "owner": "F09-model-switching-plugins.md"
+      }
+    ]
+  },
+  "serverBoot": {
+    "pass": 8,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "blocked": 0,
+    "skipped": 0,
+    "no-commands": 0
+  }
+}
