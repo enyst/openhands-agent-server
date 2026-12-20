@@ -1,0 +1,128 @@
+{
+  "baselineResult": {
+    "pass": 3,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "blocked": 0,
+    "skipped": 0,
+    "no-commands": 0
+  },
+  "originalMainResult": {
+    "pass": 2,
+    "fail": 1,
+    "xfail": 0,
+    "xpass": 0,
+    "blocked": 0,
+    "skipped": 0,
+    "no-commands": 0
+  },
+  "variantAwareResults": [
+    {
+      "run": "20261220-222745-3e13-map-f18",
+      "statuses": {
+        "Preconditions": "pass",
+        "Fresh defaults (`F18.get-defaults`).": "pass",
+        "Agent settings schema (`F18.agent-schema`).": "pass",
+        "Conversation settings schema (`F18.conversation-schema`).": "pass",
+        "Conversation settings (`F18.conversation-diff`).": "pass"
+      },
+      "condenserSchemaKeys": [
+        "condenser.condenser_kind",
+        "condenser.enabled",
+        "condenser.max_size",
+        "condenser.max_tokens",
+        "condenser.keep_first",
+        "condenser.minimum_progress",
+        "condenser.hard_context_reset_max_retries",
+        "condenser.hard_context_reset_context_scaling",
+        "condenser.warning_thresholds",
+        "condenser.emergency_summary"
+      ],
+      "condenserSettings": {
+        "settings-defaults": {
+          "condenser_kind": "llm_summarizing",
+          "enabled": true,
+          "max_size": 240,
+          "max_tokens": null,
+          "keep_first": 2,
+          "minimum_progress": 0.1,
+          "hard_context_reset_max_retries": 5,
+          "hard_context_reset_context_scaling": 0.8
+        },
+        "settings-agent-reset": {
+          "condenser_kind": "agent_reset",
+          "enabled": true,
+          "warning_thresholds": [
+            0.7,
+            0.9
+          ],
+          "emergency_summary": false
+        },
+        "settings-condenser-restored": {
+          "condenser_kind": "llm_summarizing",
+          "enabled": true,
+          "max_size": 240,
+          "max_tokens": null,
+          "keep_first": 2,
+          "minimum_progress": 0.1,
+          "hard_context_reset_max_retries": 5,
+          "hard_context_reset_context_scaling": 0.8
+        }
+      }
+    },
+    {
+      "run": "20261220-222803-4acc-map-f18",
+      "statuses": {
+        "Preconditions": "pass",
+        "Fresh defaults (`F18.get-defaults`).": "pass",
+        "Agent settings schema (`F18.agent-schema`).": "pass",
+        "Conversation settings schema (`F18.conversation-schema`).": "pass",
+        "Conversation settings (`F18.conversation-diff`).": "pass"
+      },
+      "condenserSchemaKeys": [
+        "condenser.condenser_kind",
+        "condenser.enabled",
+        "condenser.max_size",
+        "condenser.max_tokens",
+        "condenser.keep_first",
+        "condenser.minimum_progress",
+        "condenser.hard_context_reset_max_retries",
+        "condenser.hard_context_reset_context_scaling",
+        "condenser.warning_thresholds",
+        "condenser.emergency_summary"
+      ],
+      "condenserSettings": {
+        "settings-defaults": {
+          "condenser_kind": "llm_summarizing",
+          "enabled": true,
+          "max_size": 240,
+          "max_tokens": null,
+          "keep_first": 2,
+          "minimum_progress": 0.1,
+          "hard_context_reset_max_retries": 5,
+          "hard_context_reset_context_scaling": 0.8
+        },
+        "settings-agent-reset": {
+          "condenser_kind": "agent_reset",
+          "enabled": true,
+          "warning_thresholds": [
+            0.7,
+            0.9
+          ],
+          "emergency_summary": false
+        },
+        "settings-condenser-restored": {
+          "condenser_kind": "llm_summarizing",
+          "enabled": true,
+          "max_size": 240,
+          "max_tokens": null,
+          "keep_first": 2,
+          "minimum_progress": 0.1,
+          "hard_context_reset_max_retries": 5,
+          "hard_context_reset_context_scaling": 0.8
+        }
+      }
+    }
+  ]
+}
