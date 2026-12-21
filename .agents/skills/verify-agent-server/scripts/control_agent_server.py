@@ -627,8 +627,10 @@ def server_env(
             "GIT_CONFIG_GLOBAL": str(home / ".gitconfig"),
             "UV_CACHE_DIR": env.get("UV_CACHE_DIR", str(real_home / ".cache" / "uv")),
             "NPM_CONFIG_CACHE": str(real_home / ".npm"),
-            "OPENHANDS_BUILD_GIT_SHA": str(run.data.get("checkout_sha", "unknown")),
-            "OPENHANDS_BUILD_GIT_REF": str(run.data.get("checkout_ref", "unknown")),
+            "OPENHANDS_BUILD_GIT_SHA": build_sha(run),
+            "OPENHANDS_BUILD_GIT_REF": str(
+                run.data.get("server_ref") or run.data.get("checkout_ref", "unknown")
+            ),
             "PYTHONUNBUFFERED": "1",
         }
     )
@@ -670,7 +672,19 @@ def write_server_config(run: Run, overrides: dict[str, Any]) -> None:
     (run.private / "config.json").write_text(json.dumps(config, indent=2) + "\n")
 
 
-def start_server(run: Run, timeout: float) -> dict[str, Any]:
+def build_sha(run: Run) -> str:
+    """The commit the run's server was built from: the --server-dir checkout
+    for a --server-command run, else the agent-sdk checkout."""
+    return str(run.data.get("server_sha") or run.data.get("checkout_sha", "unknown"))
+
+
+def server_command(run: Run) -> tuple[list[str], Path]:
+    """The command that starts the run's server, and its working directory."""
+    template = run.data.get("server_command")
+    if template:
+        values = {"host": str(run.data["host"]), "port": str(run.data["port"])}
+        command = [part.format(**values) for part in shlex.split(template)]
+        return command, Path(run.data["server_dir"])
     checkout = Path(run.data["checkout"])
     command = [
         *checkout_python(checkout),
@@ -681,13 +695,18 @@ def start_server(run: Run, timeout: float) -> dict[str, Any]:
         "--port",
         str(run.data["port"]),
     ]
+    return command, run.dir / "server"
+
+
+def start_server(run: Run, timeout: float) -> dict[str, Any]:
+    command, cwd = server_command(run)
     env = server_env(run, run.data.get("extra_env", {}), run.data.get("pass_env", []))
     log = run.log_path.open("ab")
     log.write(f"\n=== {now_iso()} start: {' '.join(command)}\n".encode())
     log.flush()
     process = subprocess.Popen(
         command,
-        cwd=run.dir / "server",
+        cwd=cwd,
         env=env,
         stdin=subprocess.DEVNULL,
         stdout=log,
@@ -796,6 +815,13 @@ def cmd_launch(args: argparse.Namespace) -> dict[str, Any]:
             f"Only {available // 1_000_000} MB of memory free; a run needs ~1 GB.",
             hint=f"Stop runs you are done with (`{CLI} runs`), or pass --force.",
         )
+    server_dir = None
+    if args.server_command:
+        if not args.server_dir or not Path(args.server_dir).is_dir():
+            usage_error("--server-command needs --server-dir, an existing directory")
+        server_dir = Path(args.server_dir).resolve()
+    elif args.server_dir:
+        usage_error("--server-dir only goes with --server-command")
     run = Run(new_run_dir(args.name))
     port = args.port or free_port(args.host)
     run.data = {
@@ -818,6 +844,15 @@ def cmd_launch(args: argparse.Namespace) -> dict[str, Any]:
         "created_at": now_iso(),
         "processes": [],
     }
+    if server_dir is not None:
+        run.data.update(
+            {
+                "server_command": args.server_command,
+                "server_dir": str(server_dir),
+                "server_sha": git("rev-parse", "HEAD", cwd=server_dir),
+                "server_ref": git("rev-parse", "--abbrev-ref", "HEAD", cwd=server_dir),
+            }
+        )
     # A --jwt-issuer run trusts member tokens, so, like a member deployment, it
     # has no session key (the server refuses to start with both).
     if not args.no_auth and not args.jwt_issuer:
@@ -860,6 +895,7 @@ def cmd_launch(args: argparse.Namespace) -> dict[str, Any]:
         "pgid": run.data["pgid"],
         "checkout": str(checkout),
         "checkout_sha": run.data["checkout_sha"],
+        "build_sha": build_sha(run),
         "auth": run.data["auth"],
         **readiness,
         "next": [
@@ -867,6 +903,20 @@ def cmd_launch(args: argparse.Namespace) -> dict[str, Any]:
             f"{CLI} doctor",
         ],
     }
+
+
+def cmd_build_sha(args: argparse.Namespace) -> dict[str, Any]:
+    run = resolve_run(args.run, require_alive=False)
+    if run.mode != "launch":
+        usage_error(
+            "build-sha needs a launched run; an attached server's build is unknown"
+        )
+    sha = build_sha(run)
+    if args.print:
+        print(sha)
+        raise SystemExit(0)
+    source = "server-dir" if run.data.get("server_sha") else "checkout"
+    return {"ok": True, "build_sha": sha, "source": source}
 
 
 def cmd_attach(args: argparse.Namespace) -> dict[str, Any]:
@@ -1199,7 +1249,7 @@ def cmd_doctor(args: argparse.Namespace) -> dict[str, Any]:
                 check(path, False, f"{type(exc).__name__}: {exc}")
         try:
             info = client.get(run.url + "/server_info").json()
-            expected_sha = run.data.get("checkout_sha")
+            expected_sha = build_sha(run)
             sha_ok = run.mode == "attach" or info.get("build_git_sha") == expected_sha
             check(
                 "server-info",
@@ -5710,11 +5760,18 @@ def build_parser() -> argparse.ArgumentParser:
   {CLI} launch --new --webhook-sink                # then: {CLI} sink read --path /events
   {CLI} launch --new --share-conversations-from $RUN_A   # a second instance on A's conversations
   {CLI} launch --new --config-json '{{"max_concurrent_runs": 1}}'
+  {CLI} launch --new --server-dir ../actor-box \\
+      --server-command 'mix actor_box.serve --host {{host}} --port {{port}}'
 
 The server runs `python -m openhands.agent_server` with cwd, HOME,
 OH_PERSISTENCE_DIR, config file, tmux dir, worktree root, session key and
 secret key all private to the run. Without --new, an already-live run
-(the one ${RUN_ENV} names, or the only one) is reused.""",
+(the one ${RUN_ENV} names, or the only one) is reused.
+
+--server-command runs another implementation of the same API instead, in
+--server-dir, with the same private environment and config file; {{host}}
+and {{port}} are filled in. Its build SHA is --server-dir's HEAD (see
+`{CLI} build-sha`). The feature map still comes from this checkout.""",
         cmd_launch,
     )
     p.add_argument("--new", action="store_true", help="always start a new run")
@@ -5722,6 +5779,16 @@ secret key all private to the run. Without --new, an already-live run
         "--print-run", action="store_true", help="print only the run directory"
     )
     p.add_argument("--checkout", help="agent-sdk checkout to run (default: this one)")
+    p.add_argument(
+        "--server-command",
+        metavar="CMD",
+        help="start this command instead of the Python server ({host}, {port} filled in)",
+    )
+    p.add_argument(
+        "--server-dir",
+        metavar="DIR",
+        help="working directory and git checkout of --server-command",
+    )
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, help="port (default: a free one)")
     p.add_argument("--name", help="label appended to the run directory name")
@@ -5792,6 +5859,20 @@ secret key all private to the run. Without --new, an already-live run
     p.add_argument("--key-env", help="env var holding the session API key")
     p.add_argument("--name")
     p.add_argument("--print-run", action="store_true")
+
+    p = sub(
+        commands,
+        "build-sha",
+        "The commit the run's server reports as build_git_sha.",
+        f"""\
+  {CLI} build-sha
+  {CLI} api GET /server_info --auth none --check build_git_sha eq "$({CLI} build-sha --print)"
+
+The agent-sdk checkout's HEAD for a Python run, --server-dir's HEAD for a
+--server-command run.""",
+        cmd_build_sha,
+    )
+    p.add_argument("--print", action="store_true", help="print only the SHA")
 
     sub(
         commands,

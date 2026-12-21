@@ -1252,3 +1252,122 @@ def test_deepseek_preset_prints_the_active_model_for_recipe_checks(monkeypatch, 
     assert saved == [
         ("deepseek-flash", "litellm_proxy/deepseek-v4.1-flash", "https://proxy.example")
     ]
+
+
+_FAKE_SERVER = """
+import json, os, sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+host, port, record = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+with open(record, "a") as f:
+    f.write(json.dumps({"cwd": os.getcwd(), "pid": os.getpid(), "env": {
+        k: os.environ.get(k) for k in (
+            "OPENHANDS_BUILD_GIT_SHA",
+            "OPENHANDS_AGENT_SERVER_CONFIG_PATH",
+            "HOME",
+        )}}) + "\\n")
+
+
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = {"status": "ok"}
+        if self.path == "/server_info":
+            sha = os.environ["OPENHANDS_BUILD_GIT_SHA"]
+            body = {"version": "x", "build_git_sha": sha}
+        data = json.dumps(body).encode()
+        self.send_response(200)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+ThreadingHTTPServer((host, port), H).serve_forever()
+"""
+
+
+def test_launch_runs_another_server_command_in_its_own_checkout(
+    tmp_path, monkeypatch, capsys
+):
+    server_dir = tmp_path / "other-server"
+    server_dir.mkdir()
+    (server_dir / "serve.py").write_text(_FAKE_SERVER)
+    for args in (
+        ["init", "-q", "-b", "main"],
+        ["add", "serve.py"],
+        [
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit",
+            "-qm",
+            "fake server",
+        ],
+    ):
+        subprocess.run(["git", *args], cwd=server_dir, check=True)
+    sha = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=server_dir, text=True
+    ).strip()
+    record = tmp_path / "starts.jsonl"
+    monkeypatch.setenv(cas.HOME_ENV, str(tmp_path / "runs"))
+    monkeypatch.delenv(cas.RUN_ENV, raising=False)
+    command = f"{sys.executable} serve.py {{host}} {{port}} {record}"
+
+    code, out = _run(
+        capsys,
+        "launch",
+        "--new",
+        "--no-auth",
+        "--force",
+        "--timeout",
+        "30",
+        "--server-command",
+        command,
+        "--server-dir",
+        str(server_dir),
+    )
+    launched = json.loads(out)
+    assert code == 0, out
+    assert launched["build_sha"] == sha
+    run = launched["run"]
+    try:
+        start = json.loads(record.read_text().splitlines()[0])
+        assert start["cwd"] == str(server_dir.resolve())
+        assert start["env"]["OPENHANDS_BUILD_GIT_SHA"] == sha
+        assert start["env"]["HOME"] == str(Path(run) / "home")
+        assert start["env"]["OPENHANDS_AGENT_SERVER_CONFIG_PATH"].endswith(
+            "config.json"
+        )
+
+        with pytest.raises(SystemExit):
+            cas.main(["build-sha", "--print", "--run", run])
+        assert capsys.readouterr().out.strip() == sha
+
+        code, out = _run(capsys, "doctor", "--run", run)
+        checks = {c["name"]: c for c in json.loads(out)["checks"]}
+        assert checks["server-info"]["ok"], checks["server-info"]
+
+        code, out = _run(capsys, "restart", "--run", run)
+        assert code == 0, out
+        starts = [json.loads(line) for line in record.read_text().splitlines()]
+        assert len(starts) == 2 and starts[1]["pid"] != starts[0]["pid"]
+    finally:
+        cas.main(["stop", "--run", run])
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [["--server-command", "true"], ["--server-dir", "."]],
+    ids=["command-without-dir", "dir-without-command"],
+)
+def test_launch_server_command_and_dir_go_together(
+    tmp_path, monkeypatch, capsys, flags
+):
+    monkeypatch.setenv(cas.HOME_ENV, str(tmp_path / "runs"))
+    code, out = _run(capsys, "launch", "--new", "--force", *flags)
+    assert code == 2
+    assert not (tmp_path / "runs").exists() or not any((tmp_path / "runs").iterdir())
