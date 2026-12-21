@@ -33,13 +33,22 @@ on keep their `project` tag and tools; each project tool answers that Projects
 is turned off, and outside a project that the conversation is not part of
 one.
 
-Source: `openhands-agent-server/openhands/agent_server/projects_router.py`, `openhands-agent-server/openhands/agent_server/conversation_outcome.py`, `openhands-agent-server/openhands/agent_server/attention_service.py`, `openhands-agent-server/openhands/agent_server/project_artifacts.py`, `openhands-agent-server/openhands/agent_server/project_profiles.py`, `openhands-agent-server/openhands/agent_server/persistence/models.py`, `openhands-agent-server/openhands/agent_server/persistence/store.py`, `openhands-tools/openhands/tools/project/`
+Source: `openhands-agent-server/openhands/agent_server/projects_router.py`, `openhands-agent-server/openhands/agent_server/conversation_outcome.py`, `openhands-agent-server/openhands/agent_server/attention_service.py`, `openhands-agent-server/openhands/agent_server/project_artifacts.py`, `openhands-agent-server/openhands/agent_server/project_comments.py`, `openhands-agent-server/openhands/agent_server/project_channels.py`, `openhands-agent-server/openhands/agent_server/channels_router.py`, `openhands-agent-server/openhands/agent_server/project_profiles.py`, `openhands-agent-server/openhands/agent_server/persistence/models.py`, `openhands-agent-server/openhands/agent_server/persistence/store.py`, `openhands-tools/openhands/tools/project/`
 
 Routes: `GET /api/projects/{project_id}/artifacts`,
 `POST /api/projects/{project_id}/artifacts`,
 `POST /api/projects/{project_id}/artifacts/from-conversation`,
 `GET /api/projects/{project_id}/artifacts/{name}`,
 `DELETE /api/projects/{project_id}/artifacts/{name}`,
+`GET /api/projects/{project_id}/artifacts/{name}/versions`,
+`GET /api/projects/{project_id}/artifacts/{name}/versions/{version}`,
+`PUT /api/projects/{project_id}/artifacts/{name}/channel`,
+`GET /api/projects/{project_id}/artifacts/{name}/comments`,
+`POST /api/projects/{project_id}/artifacts/{name}/comments`,
+`POST /api/projects/{project_id}/artifacts/{name}/comments/{comment_id}/resolve`,
+`POST /api/projects/{project_id}/artifacts/{name}/comments/{comment_id}/reopen`,
+`GET /api/channels`, `POST /api/channels`, `DELETE /api/channels/{name}`,
+`GET /api/channels/{name}/artifacts`,
 `GET /api/projects/{project_id}/memory`,
 `GET /api/projects/{project_id}/memory/{name}`,
 `PUT /api/projects/{project_id}/memory/{name}`,
@@ -87,6 +96,7 @@ workers on `POST .../children` (F04), and the server-owned tags on a start
 - `F36.self-resolve`: a member with `resolve_conversation` resolves its own conversation when nothing is left, such as after the user's "merged": `POST .../resolve` with `{"by": "agent"}` answers 202 at once (the agent is inside its own tool call, which holds the state lock) and sets `resolved=auto` and `resolvenote=agent`, never over the user's `resolved=user`, and the resolution judge does not run on that turn.
 - `F36.artifacts-rest`: a project's artifacts can be uploaded (multipart), listed with `source: user`, downloaded byte for byte and deleted; unsafe names are 400. `POST .../artifacts/from-conversation` copies a member's workspace file as `source: agent` with that conversation's id; a path outside its workspace is 400 and a conversation outside the project 404.
 - `F36.artifacts-tool`: a member with `write_artifact` saves a file from its workspace; the list shows it with `source: agent` and the conversation's id, and a path outside the workspace is refused. With `list_artifacts` and `read_artifact` it sees the project's files and reads one: small UTF-8 text inline, anything else copied into its workspace (`.agent_tmp/artifacts/<name>` unless it names a path inside the workspace).
+- `F36.documents-rest`: saving an existing artifact needs the version it was based on (`base_version`); each save that changes the bytes is the next version, earlier ones stay downloadable, and a stale base is 409 with the current record. Write members comment on Markdown artifacts with a quoted anchor, reply, resolve and reopen (who did it is recorded); a thread whose quote left the current version is `outdated`. Channels are instance-wide names, unique ignoring case; an artifact is filed in at most one, and deleting a channel unfiles its artifacts.
 - `F36.memory-rest`: `PUT/GET/DELETE /api/projects/{id}/memory/{name}` keep `MEMORY.md` and lowercase `.md` topic files under `projects/<id>/memory/`; `GET .../memory` lists them, index first. A write or delete with a stale `base_revision` (or a create over an existing file) is 409 with the current file; other names are 400.
 - `F36.memory-tool`: an agent with `read_project_memory` and `update_project_memory` reads `MEMORY.md` and adds a line to it with the revision it read; a child a project member starts gets `MEMORY.md` in its first message, marked as data.
 - `F36.persist-restart`: projects and membership survive a server restart.
@@ -670,6 +680,35 @@ Preconditions:
   file in the coordinator's workspace is copied in as an `agent` artifact
   with its conversation's id; a path outside the workspace is 400 and `W1`,
   which is not a member, is 404. The recipe deletes both artifacts again.
+- **Versions, comments and channels (`F36.documents-rest`).**
+  Requires: `F36.artifacts-rest`
+  ```sh
+  printf 'Ship in May.\n' > "$AGENT_SERVER_VERIFY_RUN/qa-f36-plan.md"
+  printf 'Ship in June.\n' > "$AGENT_SERVER_VERIFY_RUN/qa-f36-plan2.md"
+  control-agent-server api POST "/api/projects/$P2/artifacts" --file "file=$AGENT_SERVER_VERIFY_RUN/qa-f36-plan.md" --form name=qa-f36-plan.md \
+    --expect 201 --check version eq 1
+  control-agent-server api POST "/api/projects/$P2/artifacts" --file "file=$AGENT_SERVER_VERIFY_RUN/qa-f36-plan2.md" --form name=qa-f36-plan.md --expect 409
+  T=$(control-agent-server api POST "/api/projects/$P2/artifacts/qa-f36-plan.md/comments" \
+    --json '{"body": "Too early?", "anchor": {"quote": "Ship in May"}}' --expect 201 --field id)
+  control-agent-server api POST "/api/projects/$P2/artifacts" --file "file=$AGENT_SERVER_VERIFY_RUN/qa-f36-plan2.md" --form name=qa-f36-plan.md \
+    --form base_version=1 --expect 201 --check version eq 2
+  control-agent-server api GET "/api/projects/$P2/artifacts/qa-f36-plan.md/versions" --check versions len-eq 2
+  control-agent-server api GET "/api/projects/$P2/artifacts/qa-f36-plan.md/versions/1" --expect 200 --raw-out "$AGENT_SERVER_VERIFY_RUN/qa-f36-v1.md"
+  cmp "$AGENT_SERVER_VERIFY_RUN/qa-f36-plan.md" "$AGENT_SERVER_VERIFY_RUN/qa-f36-v1.md"
+  control-agent-server api GET "/api/projects/$P2/artifacts/qa-f36-plan.md/comments" --check threads.0.outdated eq true
+  control-agent-server api POST "/api/projects/$P2/artifacts/qa-f36-plan.md/comments/$T/resolve" --expect 200 --check resolved_at ne null
+  control-agent-server api POST "/api/projects/$P2/artifacts/qa-f36-plan.md/comments/$T/reopen" --expect 200 --check resolved_at eq null
+  control-agent-server api POST /api/channels --json '{"name": "qa-f36-docs"}' --expect 201
+  control-agent-server api POST /api/channels --json '{"name": "QA-F36-DOCS"}' --expect 409
+  control-agent-server api PUT "/api/projects/$P2/artifacts/qa-f36-plan.md/channel" --json '{"channel": "qa-f36-docs"}' --expect 200
+  control-agent-server api GET "/api/channels/qa-f36-docs/artifacts" --check artifacts len-eq 1
+  control-agent-server api GET /api/channels --check channels.0.artifact_count eq 1
+  control-agent-server api DELETE /api/channels/qa-f36-docs --expect 200
+  control-agent-server api DELETE "/api/projects/$P2/artifacts/qa-f36-plan.md" --expect 200
+  ```
+  A save without the base it replaces is refused; the second version keeps
+  the first downloadable, and the thread on the removed sentence is outdated.
+  Deleting the channel and the artifact leaves the project as it was.
 - **Model-backed: an agent saves an artifact (`F36.artifacts-tool`).**
   Requires: `F36.artifacts-rest`
   Needs: `llm`

@@ -35,6 +35,7 @@ from fastapi import (
     File,
     Form,
     Query,
+    Request,
     Response,
     UploadFile,
     status,
@@ -42,7 +43,7 @@ from fastapi import (
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 
-from openhands.agent_server.access import reads
+from openhands.agent_server.access import acting_conversation, reads
 from openhands.agent_server.auth import Principal, Role
 from openhands.agent_server.config import Config
 from openhands.agent_server.conversation_attention import (
@@ -79,7 +80,9 @@ from openhands.agent_server.persistence import (
     ServerStores,
 )
 from openhands.agent_server.project_artifacts import (
+    KEEP_CHANNEL,
     MAX_ARTIFACT_BYTES,
+    ArtifactConflict,
     ArtifactNameTaken,
     ArtifactSource,
     ArtifactTooLarge,
@@ -87,6 +90,17 @@ from openhands.agent_server.project_artifacts import (
     ProjectArtifactStore,
     open_workspace_file,
     valid_artifact_name,
+)
+from openhands.agent_server.project_channels import ChannelStore
+from openhands.agent_server.project_comments import (
+    MAX_COMMENT_CHARS,
+    ArtifactComment,
+    CommentAnchor,
+    CommentNotFound,
+    ProjectCommentStore,
+    plain_text,
+    quote_found,
+    takes_comments,
 )
 from openhands.agent_server.project_memory import (
     MEMORY_INDEX,
@@ -1170,6 +1184,12 @@ class ProjectArtifactsResponse(BaseModel):
     )
 
 
+class ArtifactVersionsResponse(BaseModel):
+    versions: list[ProjectArtifact] = Field(
+        default_factory=list, description="Newest first; the first is current."
+    )
+
+
 class SaveConversationArtifactRequest(BaseModel):
     conversation_id: UUID = Field(
         description="A member conversation whose workspace holds the file."
@@ -1185,10 +1205,38 @@ class SaveConversationArtifactRequest(BaseModel):
         default=None,
         description="The artifact's name; the file's own name when left out.",
     )
+    base_version: int | None = Field(
+        default=None,
+        description=(
+            "The version this save is based on; leave it out only for a new "
+            "artifact. A different current version answers 409 with it."
+        ),
+    )
+    channel: str | None = Field(
+        default=None,
+        description=(
+            "An existing channel to file the artifact in; left out, the "
+            "artifact keeps its channel."
+        ),
+    )
+
+
+class SetArtifactChannelRequest(BaseModel):
+    channel: str | None = Field(
+        description="An existing channel, or null to take the artifact out of one."
+    )
 
 
 def _artifacts(stores: ServerStores) -> ProjectArtifactStore:
     return ProjectArtifactStore(_store(stores).persistence_dir)
+
+
+def _comments(stores: ServerStores) -> ProjectCommentStore:
+    return ProjectCommentStore(_store(stores).persistence_dir)
+
+
+def _channels(stores: ServerStores) -> ChannelStore:
+    return ChannelStore(_store(stores).persistence_dir)
 
 
 def _artifact_name(name: str) -> str:
@@ -1200,6 +1248,66 @@ def _artifact_name(name: str) -> str:
     return name
 
 
+async def _channel_name(stores: ServerStores, name: str) -> str:
+    """The existing channel ``name`` names, as typed when it was made.
+
+    An unknown name is refused with the channels there are, so a typo does
+    not file work under a channel nobody made.
+    """
+    channels = _channels(stores)
+    found = await asyncio.to_thread(channels.find, name)
+    if found is None:
+        existing = await asyncio.to_thread(channels.list)
+        raise Invalid(
+            {
+                "message": f"No channel named {name!r}",
+                "channels": existing,
+            }
+        )
+    return found
+
+
+async def _author(
+    principal: Principal,
+    request: Request,
+    service: ConversationService,
+    project_id: UUID,
+) -> tuple[str | None, str | None]:
+    """Who makes this change, for the record: the token's member, else the
+    project conversation the caller says it acts for. Never checked for
+    access; any write member may change any artifact or comment."""
+    if principal.subject:
+        return principal.subject, principal.name
+    acting = acting_conversation(principal, request)
+    if acting is None:
+        return None, None
+    try:
+        conversation_id = UUID(acting)
+    except ValueError:
+        return None, None
+    info = await service.get_conversation(conversation_id)
+    if info is None or info.tags.get(PROJECT_TAG) != project_id.hex:
+        return f"conversation:{conversation_id.hex}", None
+    return f"conversation:{conversation_id.hex}", info.title
+
+
+def _artifact_conflict(exc: ArtifactConflict) -> Conflict:
+    current = exc.current
+    if current is None:
+        message = "The artifact does not exist; save it with no base_version"
+    else:
+        message = (
+            f"The artifact is at version {current.version}; read it and save "
+            f"again with base_version {current.version}"
+        )
+    return Conflict(
+        {
+            "message": message,
+            "current": current.model_dump(mode="json") if current else None,
+        }
+    )
+
+
 async def _save_artifact(
     store: ProjectArtifactStore,
     project_id: UUID,
@@ -1207,21 +1315,69 @@ async def _save_artifact(
     stream: BinaryIO,
     *,
     source: ArtifactSource,
+    base_version: int | None,
+    by: tuple[str | None, str | None],
     conversation_id: UUID | None = None,
+    channel: str | None = KEEP_CHANNEL,
 ) -> ProjectArtifact:
     try:
         return await asyncio.to_thread(
-            store.save,
-            project_id,
-            name,
-            stream,
-            source=source,
-            conversation_id=conversation_id,
+            lambda: store.save(
+                project_id,
+                name,
+                stream,
+                source=source,
+                base_version=base_version,
+                conversation_id=conversation_id,
+                by=by[0],
+                by_name=by[1],
+                channel=channel,
+            )
         )
+    except ArtifactConflict as exc:
+        raise _artifact_conflict(exc)
     except ArtifactTooLarge:
         raise TooLarge(f"Artifact is larger than {MAX_ARTIFACT_BYTES} bytes")
     except ArtifactNameTaken as e:
         raise Conflict(f"Artifact {str(e)!r} differs from this name only in case")
+
+
+async def _require_artifact(
+    stores: ServerStores, project_id: UUID, name: str
+) -> ProjectArtifact:
+    found = await asyncio.to_thread(
+        _artifacts(stores).get, project_id, _artifact_name(name)
+    )
+    if found is None:
+        raise NotFound("Artifact not found")
+    return found[0]
+
+
+def _file_response(artifact: ProjectArtifact, path: Path) -> FileResponse:
+    return FileResponse(
+        path=path,
+        filename=artifact.name,
+        media_type="application/octet-stream",
+        # Always a download; should a browser render it anyway, the sandbox
+        # gives it an opaque origin with no scripts.
+        headers={
+            "Content-Security-Policy": "sandbox",
+            "X-Content-Type-Options": "nosniff",
+            "X-Artifact-Version": str(artifact.version),
+        },
+    )
+
+
+_DOWNLOAD_RESPONSES: dict[int | str, dict[str, Any]] = {
+    200: {
+        "content": {
+            "application/octet-stream": {
+                "schema": {"type": "string", "format": "binary"}
+            }
+        }
+    },
+    404: {"description": "Project, artifact or version not found"},
+}
 
 
 @projects_router.get(
@@ -1246,16 +1402,22 @@ async def list_project_artifacts(
     responses={
         400: {"description": "Invalid artifact name"},
         404: {"description": "Project not found"},
+        409: {"description": "Stale base_version; the body has the current one"},
         413: {"description": "File too large"},
     },
 )
 async def upload_project_artifact(
     project_id: UUID,
     stores: _Stores,
+    request: Request,
     file: Annotated[UploadFile, File()],
     name: Annotated[str | None, Form()] = None,
+    base_version: Annotated[int | None, Form()] = None,
+    service: ConversationService = Depends(get_conversation_service),
+    principal: Principal = Depends(check_api_credential),
 ) -> ProjectArtifact:
-    """Upload a file to the project. An artifact of the same name is replaced."""
+    """Upload a file to the project, as a new artifact or the next version of
+    one (then ``base_version`` names the version it replaces)."""
     _find_open(await _load(_store(stores)), project_id)
     # Starlette has already spooled the body; still refuse an oversized one
     # before copying it again.
@@ -1263,7 +1425,13 @@ async def upload_project_artifact(
         raise TooLarge(f"Artifact is larger than {MAX_ARTIFACT_BYTES} bytes")
     artifact_name = _artifact_name(name or Path(file.filename or "").name)
     return await _save_artifact(
-        _artifacts(stores), project_id, artifact_name, file.file, source="user"
+        _artifacts(stores),
+        project_id,
+        artifact_name,
+        file.file,
+        source="user",
+        base_version=base_version,
+        by=await _author(principal, request, service, project_id),
     )
 
 
@@ -1272,8 +1440,9 @@ async def upload_project_artifact(
     response_model=ProjectArtifact,
     status_code=status.HTTP_201_CREATED,
     responses={
-        400: {"description": "Invalid name, or path outside the workspace"},
+        400: {"description": "Invalid name or channel, or path outside the workspace"},
         404: {"description": "Project not found, or conversation not a member"},
+        409: {"description": "Stale base_version; the body has the current one"},
         413: {"description": "File too large"},
     },
 )
@@ -1282,11 +1451,13 @@ async def save_conversation_artifact(
     payload: SaveConversationArtifactRequest,
     stores: _Stores,
     service: ConversationService = Depends(get_conversation_service),
+    principal: Principal = Depends(check_api_credential),
 ) -> ProjectArtifact:
-    """Copy a file from a member conversation's workspace into the project.
+    """Copy a file from a member conversation's workspace into the project,
+    as a new artifact or the next version of one.
 
     The path must stay inside the conversation's working directory, symlinks
-    included. An artifact of the same name is replaced.
+    included.
     """
     _find_open(await _load(_store(stores)), project_id)
     event_service = await service.get_event_service(payload.conversation_id)
@@ -1295,6 +1466,19 @@ async def save_conversation_artifact(
         or event_service.stored.tags.get(PROJECT_TAG) != project_id.hex
     ):
         raise NotFound("Conversation not in project")
+    channel = (
+        await _channel_name(stores, payload.channel)
+        if payload.channel is not None
+        else KEEP_CHANNEL
+    )
+    by = (
+        (principal.subject, principal.name)
+        if principal.subject
+        else (
+            f"conversation:{payload.conversation_id.hex}",
+            event_service.stored.title,
+        )
+    )
     working_dir = Path(event_service.stored.workspace.working_dir)
     try:
         stream = await asyncio.to_thread(open_workspace_file, working_dir, payload.path)
@@ -1308,34 +1492,28 @@ async def save_conversation_artifact(
             artifact_name,
             stream,
             source="agent",
+            base_version=payload.base_version,
+            by=by,
             conversation_id=payload.conversation_id,
+            channel=channel,
         )
 
 
 @projects_router.get(
     "/{project_id}/artifacts/{name}",
     response_class=FileResponse,
-    responses={
-        200: {
-            "content": {
-                "application/octet-stream": {
-                    "schema": {"type": "string", "format": "binary"}
-                }
-            }
-        },
-        404: {"description": "Project or artifact not found"},
-    },
+    responses=_DOWNLOAD_RESPONSES,
 )
 @reads
 async def download_project_artifact(
     project_id: UUID, name: str, stores: _Stores
 ) -> FileResponse:
-    """Download an artifact as an attachment.
+    """Download an artifact's current version as an attachment.
 
     Like the workspace file and trajectory downloads, it is sent as
     ``application/octet-stream`` with ``Content-Disposition: attachment``, so
     an uploaded HTML or SVG file is saved, never rendered from the server's
-    origin.
+    origin. ``X-Artifact-Version`` names the version sent.
     """
     update_last_execution_time()
     _find(await _load(_store(stores)), project_id)
@@ -1344,18 +1522,71 @@ async def download_project_artifact(
     )
     if found is None:
         raise NotFound("Artifact not found")
-    artifact, path = found
-    return FileResponse(
-        path=path,
-        filename=artifact.name,
-        media_type="application/octet-stream",
-        # Always a download; should a browser render it anyway, the sandbox
-        # gives it an opaque origin with no scripts.
-        headers={
-            "Content-Security-Policy": "sandbox",
-            "X-Content-Type-Options": "nosniff",
-        },
+    return _file_response(*found)
+
+
+@projects_router.get(
+    "/{project_id}/artifacts/{name}/versions",
+    response_model=ArtifactVersionsResponse,
+    responses={404: {"description": "Project or artifact not found"}},
+)
+@reads
+async def list_artifact_versions(
+    project_id: UUID, name: str, stores: _Stores
+) -> ArtifactVersionsResponse:
+    """Every version of an artifact, with who saved each."""
+    _find(await _load(_store(stores)), project_id)
+    versions = await asyncio.to_thread(
+        _artifacts(stores).versions, project_id, _artifact_name(name)
     )
+    if not versions:
+        raise NotFound("Artifact not found")
+    return ArtifactVersionsResponse(versions=versions)
+
+
+@projects_router.get(
+    "/{project_id}/artifacts/{name}/versions/{version}",
+    response_class=FileResponse,
+    responses=_DOWNLOAD_RESPONSES,
+)
+@reads
+async def download_artifact_version(
+    project_id: UUID, name: str, version: int, stores: _Stores
+) -> FileResponse:
+    """Download one version of an artifact, the current one included."""
+    _find(await _load(_store(stores)), project_id)
+    found = await asyncio.to_thread(
+        _artifacts(stores).get_version, project_id, _artifact_name(name), version
+    )
+    if found is None:
+        raise NotFound("Artifact version not found")
+    return _file_response(*found)
+
+
+@projects_router.put(
+    "/{project_id}/artifacts/{name}/channel",
+    response_model=ProjectArtifact,
+    responses={
+        400: {"description": "No such channel"},
+        404: {"description": "Project or artifact not found"},
+    },
+)
+async def set_artifact_channel(
+    project_id: UUID, name: str, payload: SetArtifactChannelRequest, stores: _Stores
+) -> ProjectArtifact:
+    """File an artifact in a channel, or take it out of one."""
+    _find_open(await _load(_store(stores)), project_id)
+    channel = (
+        await _channel_name(stores, payload.channel)
+        if payload.channel is not None
+        else None
+    )
+    updated = await asyncio.to_thread(
+        _artifacts(stores).set_channel, project_id, _artifact_name(name), channel
+    )
+    if updated is None:
+        raise NotFound("Artifact not found")
+    return updated
 
 
 @projects_router.delete(
@@ -1366,13 +1597,219 @@ async def download_project_artifact(
 async def delete_project_artifact(
     project_id: UUID, name: str, stores: _Stores
 ) -> DeleteResponse:
-    """Delete an artifact."""
+    """Delete an artifact with its versions and comments."""
     _find_open(await _load(_store(stores)), project_id)
     if not await asyncio.to_thread(
         _artifacts(stores).delete, project_id, _artifact_name(name)
     ):
         raise NotFound("Artifact not found")
     return DeleteResponse()
+
+
+# Comments
+
+
+class ArtifactThread(ArtifactComment):
+    """A thread: its first comment, with the replies under it."""
+
+    replies: list[ArtifactComment] = Field(
+        default_factory=list, description="Oldest first."
+    )
+    outdated: bool = Field(
+        default=False,
+        description=(
+            "The quoted text is no longer in the current version (checked "
+            "against the Markdown with inline markers removed)."
+        ),
+    )
+
+
+class ArtifactCommentsResponse(BaseModel):
+    artifact: ProjectArtifact = Field(description="The current version's record.")
+    threads: list[ArtifactThread] = Field(
+        default_factory=list, description="Oldest first."
+    )
+
+
+class NewCommentRequest(BaseModel):
+    body: str = Field(min_length=1, max_length=MAX_COMMENT_CHARS)
+    version: int | None = Field(
+        default=None,
+        description="The version commented on; the current one when left out.",
+    )
+    anchor: CommentAnchor | None = Field(
+        default=None, description="The quoted text; none for the whole file."
+    )
+    parent_id: str | None = Field(
+        default=None, description="Reply to this comment's thread."
+    )
+
+
+def _threads(
+    comments: list[ArtifactComment], artifact: ProjectArtifact, text: str | None
+) -> list[ArtifactThread]:
+    plain = plain_text(text) if text is not None else None
+    threads: dict[str, ArtifactThread] = {}
+    for comment in comments:
+        if comment.parent_id is None:
+            outdated = (
+                plain is not None
+                and comment.anchor is not None
+                and comment.version != artifact.version
+                and not quote_found(comment.anchor.quote, plain)
+            )
+            threads[comment.id] = ArtifactThread(
+                **comment.model_dump(), outdated=outdated
+            )
+        elif comment.parent_id in threads:
+            threads[comment.parent_id].replies.append(comment)
+    return list(threads.values())
+
+
+def _read_text(path: Path) -> str:
+    return path.read_bytes().decode("utf-8", errors="replace")
+
+
+@projects_router.get(
+    "/{project_id}/artifacts/{name}/comments",
+    response_model=ArtifactCommentsResponse,
+    responses={404: {"description": "Project or artifact not found"}},
+)
+@reads
+async def list_artifact_comments(
+    project_id: UUID, name: str, stores: _Stores
+) -> ArtifactCommentsResponse:
+    """An artifact's current version and every comment thread on it, resolved
+    ones included."""
+    _find(await _load(_store(stores)), project_id)
+    artifact_name = _artifact_name(name)
+    found = await asyncio.to_thread(_artifacts(stores).get, project_id, artifact_name)
+    if found is None:
+        raise NotFound("Artifact not found")
+    artifact, path = found
+    comments = await asyncio.to_thread(
+        _comments(stores).list, project_id, artifact_name
+    )
+    text = (
+        await asyncio.to_thread(_read_text, path)
+        if comments and takes_comments(artifact_name)
+        else None
+    )
+    return ArtifactCommentsResponse(
+        artifact=artifact, threads=_threads(comments, artifact, text)
+    )
+
+
+@projects_router.post(
+    "/{project_id}/artifacts/{name}/comments",
+    response_model=ArtifactComment,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        400: {"description": "Not a Markdown artifact, or no such version"},
+        404: {"description": "Project, artifact or parent comment not found"},
+    },
+)
+async def add_artifact_comment(
+    project_id: UUID,
+    name: str,
+    payload: NewCommentRequest,
+    stores: _Stores,
+    request: Request,
+    service: ConversationService = Depends(get_conversation_service),
+    principal: Principal = Depends(check_api_credential),
+) -> ArtifactComment:
+    """Start a thread on a Markdown artifact, or reply to one."""
+    _find_open(await _load(_store(stores)), project_id)
+    artifact = await _require_artifact(stores, project_id, name)
+    if not takes_comments(artifact.name):
+        raise Invalid("Only Markdown artifacts take comments")
+    version = payload.version or artifact.version
+    if version > artifact.version or version < 1:
+        raise Invalid(f"No version {version}; the current one is {artifact.version}")
+    by = await _author(principal, request, service, project_id)
+    try:
+        return await asyncio.to_thread(
+            lambda: _comments(stores).add(
+                project_id,
+                artifact.name,
+                body=payload.body,
+                version=version,
+                parent_id=payload.parent_id,
+                anchor=payload.anchor,
+                by=by[0],
+                by_name=by[1],
+            )
+        )
+    except CommentNotFound:
+        raise NotFound("Comment not found")
+
+
+async def _set_thread_resolved(
+    project_id: UUID,
+    name: str,
+    comment_id: str,
+    resolved: bool,
+    stores: ServerStores,
+    request: Request,
+    service: ConversationService,
+    principal: Principal,
+) -> ArtifactComment:
+    _find_open(await _load(_store(stores)), project_id)
+    artifact = await _require_artifact(stores, project_id, name)
+    by = await _author(principal, request, service, project_id)
+    try:
+        return await asyncio.to_thread(
+            lambda: _comments(stores).set_resolved(
+                project_id,
+                artifact.name,
+                comment_id,
+                resolved,
+                by=by[0],
+                by_name=by[1],
+            )
+        )
+    except CommentNotFound:
+        raise NotFound("Comment not found")
+
+
+@projects_router.post(
+    "/{project_id}/artifacts/{name}/comments/{comment_id}/resolve",
+    response_model=ArtifactComment,
+    responses={404: {"description": "Project, artifact or comment not found"}},
+)
+async def resolve_artifact_comment(
+    project_id: UUID,
+    name: str,
+    comment_id: str,
+    stores: _Stores,
+    request: Request,
+    service: ConversationService = Depends(get_conversation_service),
+    principal: Principal = Depends(check_api_credential),
+) -> ArtifactComment:
+    """Resolve the thread a comment belongs to; records who resolved it."""
+    return await _set_thread_resolved(
+        project_id, name, comment_id, True, stores, request, service, principal
+    )
+
+
+@projects_router.post(
+    "/{project_id}/artifacts/{name}/comments/{comment_id}/reopen",
+    response_model=ArtifactComment,
+    responses={404: {"description": "Project, artifact or comment not found"}},
+)
+async def reopen_artifact_comment(
+    project_id: UUID,
+    name: str,
+    comment_id: str,
+    stores: _Stores,
+    request: Request,
+    service: ConversationService = Depends(get_conversation_service),
+    principal: Principal = Depends(check_api_credential),
+) -> ArtifactComment:
+    """Reopen a resolved thread."""
+    return await _set_thread_resolved(
+        project_id, name, comment_id, False, stores, request, service, principal
+    )
 
 
 # Memory

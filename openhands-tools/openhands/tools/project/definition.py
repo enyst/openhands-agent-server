@@ -266,8 +266,22 @@ class WriteArtifactAction(Action):
         default=None,
         description=(
             "Name to save it under; the file's own name when left out. A flat "
-            "file name of letters, digits, spaces and ._()+-. An artifact of "
-            "the same name is replaced."
+            "file name of letters, digits, spaces and ._()+-. Saving an "
+            "existing name makes its next version."
+        ),
+    )
+    base_version: int | None = Field(
+        default=None,
+        description=(
+            "The version you read with read_artifact or list_artifacts when "
+            "the artifact already exists. Leave it out only for a new artifact."
+        ),
+    )
+    channel: str | None = Field(
+        default=None,
+        description=(
+            "An existing channel to file the artifact in (list_channels shows "
+            "them). Left out, the artifact keeps its channel."
         ),
     )
 
@@ -285,6 +299,7 @@ class WriteArtifactObservation(Observation):
     project_id: UnmaskedID | None = None
     name: str | None = None
     size: int | None = None
+    version: int | None = None
 
     @property
     def visualize(self) -> Text:
@@ -305,7 +320,9 @@ _WRITE_ARTIFACT_DESCRIPTION = (
     "project board. Use it for deliverables that do not belong in a source repository:"
     " reports, write-ups, helper apps, images, exports, data files. Do not use it for "
     "files that are committed to a repository. The file is copied, so save it again "
-    "after changing it."
+    "after changing it. Every save of an existing artifact is a new version: pass the "
+    "version you read as base_version, so a change someone saved meanwhile is not "
+    "lost. When that is refused, read the artifact again and merge."
 )
 
 
@@ -381,6 +398,7 @@ class ReadArtifactAction(Action):
 class ReadArtifactObservation(Observation):
     project_id: UnmaskedID | None = None
     name: str | None = None
+    version: int | None = None
     path: str | None = Field(
         default=None, description="Where the copy was written, when one was."
     )
@@ -403,7 +421,11 @@ _READ_ARTIFACT_DESCRIPTION = (
     "Read a file from this project's artifacts: one the user uploaded or another "
     "conversation of the project wrote. A small text file is returned directly; give a"
     " path to copy any file into your workspace instead. Use list_artifacts to see "
-    "what there is."
+    "what there is. The result names the version (pass it to write_artifact as "
+    "base_version) and, for a Markdown file, lists its open comment threads. A "
+    "thread quotes text as rendered, without Markdown markers. To address comments, "
+    "edit a copy, save it with write_artifact, then reply_artifact_comment on each "
+    "thread and resolve_artifact_comment the ones you addressed."
 )
 
 
@@ -466,8 +488,8 @@ class ListArtifactsObservation(Observation):
 
 
 _LIST_ARTIFACTS_DESCRIPTION = (
-    "List the files in this project's artifacts, with their size, who added them (the "
-    "user, or which conversation) and when. Read one with read_artifact."
+    "List the files in this project's artifacts, with their size, version, channel, "
+    "who saved them last and when. Read one with read_artifact."
 )
 
 
@@ -495,6 +517,196 @@ class ListArtifactsTool(ToolDefinition[ListArtifactsAction, ListArtifactsObserva
                 action_type=ListArtifactsAction,
                 observation_type=ListArtifactsObservation,
                 executor=ListArtifactsExecutor(conv_state, server_url),
+                annotations=ToolAnnotations(
+                    readOnlyHint=True,
+                    destructiveHint=False,
+                    idempotentHint=True,
+                    openWorldHint=False,
+                ),
+            )
+        ]
+
+
+# reply_artifact_comment
+
+
+class ReplyArtifactCommentAction(Action):
+    """Reply on a comment thread of a project artifact."""
+
+    name: str = Field(description="The artifact's name.")
+    comment_id: str = Field(description="The thread's id, as read_artifact shows it.")
+    body: str = Field(
+        description="Your reply, in Markdown: what you changed, or why not."
+    )
+
+    @property
+    def visualize(self) -> Text:
+        return Text(f"Reply on {self.name} thread {self.comment_id}", style="bold cyan")
+
+
+class ReplyArtifactCommentObservation(Observation):
+    @property
+    def visualize(self) -> Text:
+        return Text(self.text, style="red" if self.is_error else "green")
+
+
+_REPLY_COMMENT_DESCRIPTION = (
+    "Reply on a comment thread of a Markdown artifact in this project. After you "
+    "address comments with a new version, reply on each thread saying what you "
+    "changed, or why you did not. read_artifact lists the open threads."
+)
+
+
+class ReplyArtifactCommentTool(
+    ToolDefinition[ReplyArtifactCommentAction, ReplyArtifactCommentObservation]
+):
+    """Tool that replies on an artifact comment thread."""
+
+    user_selectable: ClassVar[bool] = False
+
+    @classmethod
+    def create(
+        cls,
+        conv_state: "ConversationState",
+        server_url: str | None = None,
+        **params,
+    ) -> Sequence[Self]:
+        if params:
+            raise ValueError(
+                f"ReplyArtifactCommentTool does not accept parameters: {sorted(params)}"
+            )
+        from openhands.tools.project.impl import ReplyArtifactCommentExecutor
+
+        return [
+            cls(
+                description=_REPLY_COMMENT_DESCRIPTION,
+                action_type=ReplyArtifactCommentAction,
+                observation_type=ReplyArtifactCommentObservation,
+                executor=ReplyArtifactCommentExecutor(conv_state, server_url),
+                annotations=ToolAnnotations(
+                    readOnlyHint=False,
+                    destructiveHint=False,
+                    idempotentHint=False,
+                    openWorldHint=False,
+                ),
+            )
+        ]
+
+
+# resolve_artifact_comment
+
+
+class ResolveArtifactCommentAction(Action):
+    """Resolve a comment thread of a project artifact."""
+
+    name: str = Field(description="The artifact's name.")
+    comment_id: str = Field(description="The thread's id, as read_artifact shows it.")
+
+    @property
+    def visualize(self) -> Text:
+        return Text(f"Resolve {self.name} thread {self.comment_id}", style="bold green")
+
+
+class ResolveArtifactCommentObservation(Observation):
+    @property
+    def visualize(self) -> Text:
+        return Text(self.text, style="red" if self.is_error else "green")
+
+
+_RESOLVE_COMMENT_DESCRIPTION = (
+    "Resolve a comment thread of a Markdown artifact once a saved version addresses "
+    "it. Reply first with reply_artifact_comment so people see what changed. Leave a "
+    "thread open when you did not address it or need an answer. Anyone can reopen it."
+)
+
+
+class ResolveArtifactCommentTool(
+    ToolDefinition[ResolveArtifactCommentAction, ResolveArtifactCommentObservation]
+):
+    """Tool that resolves an artifact comment thread."""
+
+    user_selectable: ClassVar[bool] = False
+
+    @classmethod
+    def create(
+        cls,
+        conv_state: "ConversationState",
+        server_url: str | None = None,
+        **params,
+    ) -> Sequence[Self]:
+        if params:
+            raise ValueError(
+                "ResolveArtifactCommentTool does not accept parameters: "
+                f"{sorted(params)}"
+            )
+        from openhands.tools.project.impl import ResolveArtifactCommentExecutor
+
+        return [
+            cls(
+                description=_RESOLVE_COMMENT_DESCRIPTION,
+                action_type=ResolveArtifactCommentAction,
+                observation_type=ResolveArtifactCommentObservation,
+                executor=ResolveArtifactCommentExecutor(conv_state, server_url),
+                annotations=ToolAnnotations(
+                    readOnlyHint=False,
+                    destructiveHint=False,
+                    idempotentHint=True,
+                    openWorldHint=False,
+                ),
+            )
+        ]
+
+
+# list_channels
+
+
+class ListChannelsAction(Action):
+    """List the channels artifacts can be filed in."""
+
+    @property
+    def visualize(self) -> Text:
+        return Text("List channels", style="bold cyan")
+
+
+class ListChannelsObservation(Observation):
+    channels: list[str] = Field(default_factory=list)
+
+    @property
+    def visualize(self) -> Text:
+        return Text(self.text, style="red" if self.is_error else "")
+
+
+_LIST_CHANNELS_DESCRIPTION = (
+    "List the channels of this server: names, such as 'marketing' or 'documents', "
+    "that group artifacts across projects. File an artifact in one with "
+    "write_artifact's channel. People create channels; you file work in them."
+)
+
+
+class ListChannelsTool(ToolDefinition[ListChannelsAction, ListChannelsObservation]):
+    """Tool that lists the server's channels."""
+
+    user_selectable: ClassVar[bool] = False
+
+    @classmethod
+    def create(
+        cls,
+        conv_state: "ConversationState",
+        server_url: str | None = None,
+        **params,
+    ) -> Sequence[Self]:
+        if params:
+            raise ValueError(
+                f"ListChannelsTool does not accept parameters: {sorted(params)}"
+            )
+        from openhands.tools.project.impl import ListChannelsExecutor
+
+        return [
+            cls(
+                description=_LIST_CHANNELS_DESCRIPTION,
+                action_type=ListChannelsAction,
+                observation_type=ListChannelsObservation,
+                executor=ListChannelsExecutor(conv_state, server_url),
                 annotations=ToolAnnotations(
                     readOnlyHint=True,
                     destructiveHint=False,
@@ -812,6 +1024,9 @@ register_tool(ReadWorkerTool.name, ReadWorkerTool)
 register_tool(WriteArtifactTool.name, WriteArtifactTool)
 register_tool(ReadArtifactTool.name, ReadArtifactTool)
 register_tool(ListArtifactsTool.name, ListArtifactsTool)
+register_tool(ReplyArtifactCommentTool.name, ReplyArtifactCommentTool)
+register_tool(ResolveArtifactCommentTool.name, ResolveArtifactCommentTool)
+register_tool(ListChannelsTool.name, ListChannelsTool)
 register_tool(MessageWorkerTool.name, MessageWorkerTool)
 register_tool(ReadProjectMemoryTool.name, ReadProjectMemoryTool)
 register_tool(UpdateProjectMemoryTool.name, UpdateProjectMemoryTool)

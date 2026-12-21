@@ -40,6 +40,7 @@ from openhands.agent_server.canvas_extensions_bridge_router import (
     app_backend_bridge_router,
 )
 from openhands.agent_server.canvas_extensions_router import canvas_extensions_router
+from openhands.agent_server.channels_router import channels_router
 from openhands.agent_server.config import (
     V1_SESSION_API_KEY_ENV,
     Config,
@@ -747,6 +748,7 @@ def _add_api_routes(app: FastAPI) -> None:
     api_router.include_router(settings_router)
     api_router.include_router(workspaces_router)
     api_router.include_router(projects_router)
+    api_router.include_router(channels_router)
     api_router.include_router(inbox_router)
     api_router.include_router(profiles_router)
     api_router.include_router(agent_profiles_router)
