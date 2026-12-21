@@ -97,6 +97,9 @@ workers on `POST .../children` (F04), and the server-owned tags on a start
 - `F36.artifacts-rest`: a project's artifacts can be uploaded (multipart), listed with `source: user`, downloaded byte for byte and deleted; unsafe names are 400. `POST .../artifacts/from-conversation` copies a member's workspace file as `source: agent` with that conversation's id; a path outside its workspace is 400 and a conversation outside the project 404.
 - `F36.artifacts-tool`: a member with `write_artifact` saves a file from its workspace; the list shows it with `source: agent` and the conversation's id, and a path outside the workspace is refused. With `list_artifacts` and `read_artifact` it sees the project's files and reads one: small UTF-8 text inline, anything else copied into its workspace (`.agent_tmp/artifacts/<name>` unless it names a path inside the workspace).
 - `F36.documents-rest`: saving an existing artifact needs the version it was based on (`base_version`); each save that changes the bytes is the next version, earlier ones stay downloadable, and a stale base is 409 with the current record. Write members comment on Markdown artifacts with a quoted anchor, reply, resolve and reopen (who did it is recorded); a thread whose quote left the current version is `outdated`. Channels are instance-wide names, unique ignoring case; an artifact is filed in at most one, and deleting a channel unfiles its artifacts.
+- `F36.documents-tool`: a member told to address a Markdown artifact's comments sees them in `read_artifact` (`<open_comments count=N>` with each thread's id and quote), saves the edited file with `write_artifact` on the version it read (and a channel, refused with the channel list when unknown), then replies with `reply_artifact_comment` and resolves with `resolve_artifact_comment`; `list_channels` lists the channels. The new version, the reply and the resolve are all recorded as `conversation:<id hex>` with the conversation's title.
+- `F36.write-log-conversation`: on a signed-in server (`--jwt-issuer`, which keeps the write log), a project tool's change is logged with the `internal` credential, no subject, and a `conversation` field naming the conversation that made it (the tools send `X-OpenHands-Conversation`); a member's own writes carry their subject and no such field. Attribution only, never access.
+- `F36.documents-reader`: a read member (`api:read`) lists versions, downloads any version, reads comment threads and lists channels and their artifacts; every save, comment, reply, resolve, reopen, channel create, channel delete and channel assignment is 403 `This needs write access`.
 - `F36.memory-rest`: `PUT/GET/DELETE /api/projects/{id}/memory/{name}` keep `MEMORY.md` and lowercase `.md` topic files under `projects/<id>/memory/`; `GET .../memory` lists them, index first. A write or delete with a stale `base_revision` (or a create over an existing file) is 409 with the current file; other names are 400.
 - `F36.memory-tool`: an agent with `read_project_memory` and `update_project_memory` reads `MEMORY.md` and adds a line to it with the revision it read; a child a project member starts gets `MEMORY.md` in its first message, marked as data.
 - `F36.persist-restart`: projects and membership survive a server restart.
@@ -479,7 +482,6 @@ Preconditions:
 - **The user reacts in a member (`F36.reaction`).**
   Requires: `F36.turn`
   ```sh
-  control-agent-server api PATCH /api/settings/experimental/conversation_reactions --json '{"enabled": true}' --expect 200
   control-agent-server api POST "/api/conversations/$W2/reactions" --json '{"emoji": "+1"}' --expect 200 --save F36.reaction/post
   W2_HEX=$(printf %s "$W2" | tr -d -)
   for _ in $(seq 30); do
@@ -732,6 +734,95 @@ Preconditions:
   The file is copied in as an agent artifact; the path outside the workspace
   is refused; the agent lists the artifact and copies it back to the path it
   named.
+- **Model-backed: an agent addresses a document's comments (`F36.documents-tool`).**
+  Requires: `F36.artifacts-rest`
+  Needs: `llm`
+  ```sh
+  printf '# Launch plan\n\nShip in May.\n' > "$AGENT_SERVER_VERIFY_RUN/qa-f36-doc.md"
+  control-agent-server api POST "/api/projects/$P2/artifacts" --file "file=$AGENT_SERVER_VERIFY_RUN/qa-f36-doc.md" --expect 201 --check version eq 1
+  control-agent-server api POST /api/channels --json '{"name": "qa-f36-launch"}' --expect 201
+  T=$(control-agent-server api POST "/api/projects/$P2/artifacts/qa-f36-doc.md/comments" \
+    --json '{"body": "Change May to June, and file this document in the qa-f36-launch channel.", "anchor": {"quote": "Ship in May"}}' --expect 201 --field id)
+  DOC=$(control-agent-server api POST "/api/conversations/$CAT/children" \
+    --json '{"title": "qa-f36-doc", "task": "Use list_channels. Then read the project artifact qa-f36-doc.md with read_artifact and address its open comments: write the edited file into the working directory, save it with write_artifact under the same name, with the base_version you read and the channel the comment asks for. Then reply to the comment with reply_artifact_comment saying what you changed, resolve it with resolve_artifact_comment, and finish.", "isolation": "shared"}' \
+    --expect 201 --field conversation_id)
+  control-agent-server conversation wait "$DOC" --until finished --timeout 400
+  BY="conversation:$(printf %s "$DOC" | tr -d -)"
+  control-agent-server conversation events "$DOC" --kinds ObservationEvent --contains '<open_comments count=1>' --expect-min 1
+  control-agent-server conversation events "$DOC" --kinds ObservationEvent --contains 'qa-f36-launch' --expect-min 1
+  control-agent-server api GET "/api/projects/$P2/artifacts/qa-f36-doc.md/versions" --check versions len-eq 2 \
+    --check versions.0.version eq 2 --check versions.0.by eq "$BY" --check versions.0.by_name eq qa-f36-doc \
+    --check versions.0.channel eq qa-f36-launch --save F36.documents-tool/versions
+  control-agent-server api GET "/api/projects/$P2/artifacts/qa-f36-doc.md" --raw-out "$AGENT_SERVER_VERIFY_RUN/qa-f36-doc-v2.md"
+  grep -q June "$AGENT_SERVER_VERIFY_RUN/qa-f36-doc-v2.md"
+  control-agent-server api GET "/api/projects/$P2/artifacts/qa-f36-doc.md/comments" --check threads.0.id eq "$T" \
+    --check threads.0.resolved_by eq "$BY" --check threads.0.replies len-ge 1 --check threads.0.replies.0.by eq "$BY" \
+    --check threads.0.outdated eq true --save F36.documents-tool/comments
+  control-agent-server api GET /api/channels/qa-f36-launch/artifacts --check artifacts len-eq 1
+  control-agent-server api DELETE /api/channels/qa-f36-launch --expect 200
+  control-agent-server api DELETE "/api/projects/$P2/artifacts/qa-f36-doc.md" --expect 200
+  ```
+  The agent sees the open comment with its quote, saves version 2 on base 1
+  in the channel the comment names, then replies and resolves. Every change
+  is recorded as the conversation; the old quote is gone, so the thread is
+  outdated. The recipe deletes the channel and the artifact again.
+- **Read member on documents (`F36.documents-reader`).**
+  Its own `--jwt-issuer` run, whose key also signs `api:read` tokens.
+  ```sh
+  RD=$(control-agent-server launch --new --jwt-issuer --name f36-reader --print-run)
+  trap 'control-agent-server stop --run "$RD" >/dev/null' EXIT
+  control-agent-server api PATCH /api/settings/experimental/projects --run "$RD" --auth jwt --json '{"enabled": true}' --expect 200
+  PR=$(control-agent-server api POST /api/projects --run "$RD" --auth jwt --json '{"name": "qa-f36-reader"}' --expect 201 --field id)
+  printf 'Ship in May.\n' > "$RD/qa-f36-read.md"
+  control-agent-server api POST "/api/projects/$PR/artifacts" --run "$RD" --auth jwt --file "file=$RD/qa-f36-read.md" --expect 201
+  TR=$(control-agent-server api POST "/api/projects/$PR/artifacts/qa-f36-read.md/comments" --run "$RD" --auth jwt \
+    --json '{"body": "Too early?", "anchor": {"quote": "Ship in May"}}' --expect 201 --field id)
+  control-agent-server api POST /api/channels --run "$RD" --auth jwt --json '{"name": "qa-f36-read"}' --expect 201
+  A="/api/projects/$PR/artifacts/qa-f36-read.md"
+  for path in "$A/versions" "$A/versions/1" "$A/comments" /api/channels /api/channels/qa-f36-read/artifacts; do
+    control-agent-server api GET "$path" --run "$RD" --auth jwt-read --expect 200
+  done
+  control-agent-server api POST "/api/projects/$PR/artifacts" --run "$RD" --auth jwt-read --file "file=$RD/qa-f36-read.md" --form base_version=1 \
+    --expect 403 --check detail eq 'This needs write access' --save F36.documents-reader/save
+  for req in "POST $A/comments" "POST $A/comments/$TR/resolve" "POST $A/comments/$TR/reopen" "PUT $A/channel" "POST /api/channels" "DELETE /api/channels/qa-f36-read"; do
+    set -- $req
+    control-agent-server api "$1" "$2" --run "$RD" --auth jwt-read --json '{"body": "x", "parent_id": "'"$TR"'", "channel": "qa-f36-read", "name": "qa-f36-x"}' \
+      --expect 403 --check detail eq 'This needs write access'
+  done
+  control-agent-server api GET "$A/comments" --run "$RD" --auth jwt --check threads len-eq 1 --check threads.0.replies len-eq 0 --check threads.0.resolved_at eq null
+  ```
+  A read member sees every version, thread and channel; each change is
+  refused before it runs, and the thread is as the writer left it.
+- **Model-backed: the write log names the acting conversation (`F36.write-log-conversation`).**
+  Its own `--jwt-issuer` run (only those keep `auth_log.jsonl`), as F02's
+  roles bullet does.
+  Needs: `llm`
+  ```sh
+  WL=$(control-agent-server launch --new --jwt-issuer --name f36-write-log --print-run)
+  trap 'control-agent-server stop --run "$WL" >/dev/null' EXIT
+  LOG="$WL/home/.openhands/auth_log.jsonl"
+  control-agent-server llm --run "$WL" preset deepseek
+  control-agent-server api POST /api/agent-profiles/qa-f36-wl --run "$WL" --auth jwt \
+    --json '{"llm_profile_ref": "deepseek-flash", "tools": [{"name": "terminal"}, {"name": "file_editor"}]}' --expect 201
+  control-agent-server api POST "/api/agent-profiles/$(control-agent-server api GET /api/agent-profiles/qa-f36-wl --run "$WL" --auth jwt --field profile.id)/activate" \
+    --run "$WL" --auth jwt --expect 200
+  control-agent-server api PATCH /api/settings/experimental/projects --run "$WL" --auth jwt --json '{"enabled": true}' --expect 200
+  mkdir -p "$WL/fixtures/qa-f36-wl"
+  PW=$(control-agent-server api POST /api/projects --run "$WL" --auth jwt \
+    --json "{\"name\": \"qa-f36-wl\", \"coordinator\": {\"working_dir\": \"$WL/fixtures/qa-f36-wl\", \"title\": \"qa-f36-wl-cat\"}}" --expect 201 --field id)
+  CW=$(python3 -c 'import sys, uuid; print(uuid.UUID(sys.argv[1]))' \
+    "$(control-agent-server api GET "/api/projects/$PW" --run "$WL" --auth jwt --field coordinator_conversation_id)")
+  AW=$(control-agent-server api POST "/api/conversations/$CW/children" --run "$WL" --auth jwt \
+    --json '{"title": "qa-f36-wl-agent", "task": "Create the file qa-f36-wl.md containing the line hello, save it with write_artifact, then finish.", "isolation": "shared"}' \
+    --expect 201 --field conversation_id)
+  control-agent-server conversation wait "$AW" --run "$WL" --until finished --timeout 300
+  jq -s -e --arg c "$(printf %s "$AW" | tr -d -)" '
+    (map(select(.route == "/api/projects/{project_id}/artifacts/from-conversation")) | length == 1
+      and .[0].credential == "internal" and .[0].subject == null and .[0].conversation == $c)
+    and (map(select(.route == "/api/projects")) | .[0].subject == "qa-member" and (.[0] | has("conversation") | not))' "$LOG"
+  ```
+  The agent's save is logged with the conversation that made it; the
+  member's own project create is logged by subject, with no conversation.
 - **Project memory over REST (`F36.memory-rest`).**
   Requires: `F36.coordinator`
   ```sh

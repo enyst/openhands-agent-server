@@ -594,7 +594,7 @@ def test_read_artifact_copies_binary_to_the_artifacts_folder(tmp_path):
     assert not observation.is_error
     copy = tmp_path / ".agent_tmp" / "artifacts" / "chart.png"
     assert copy.read_bytes() == b"\x89PNG\0\x01"
-    assert "Copied Artifact 'chart.png' version 3" in observation.text
+    assert "Copied artifact 'chart.png' version 3" in observation.text
 
 
 def test_read_artifact_copies_large_text_instead_of_inlining_it(tmp_path):
