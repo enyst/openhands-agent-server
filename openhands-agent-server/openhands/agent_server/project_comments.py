@@ -204,7 +204,8 @@ def _find(comments: _CommentList, comment_id: str) -> ArtifactComment:
 # Inline Markdown that the viewer does not show as text: emphasis and code
 # markers, link and image syntax, heading and list markers.
 _LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
-_MARKERS = re.compile(r"[*_`~]+")
+# An underscore between word characters is text (``order_id``), not emphasis.
+_MARKERS = re.compile(r"[*`~]+|(?<!\w)_+|_+(?!\w)")
 _LINE_START = re.compile(
     r"(?m)^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)"
 )

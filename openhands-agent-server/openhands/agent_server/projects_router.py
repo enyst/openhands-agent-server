@@ -86,6 +86,7 @@ from openhands.agent_server.project_artifacts import (
     ArtifactNameTaken,
     ArtifactSource,
     ArtifactTooLarge,
+    ChannelGone,
     ProjectArtifact,
     ProjectArtifactStore,
     open_workspace_file,
@@ -1257,14 +1258,13 @@ async def _channel_name(stores: ServerStores, name: str) -> str:
     channels = _channels(stores)
     found = await asyncio.to_thread(channels.find, name)
     if found is None:
-        existing = await asyncio.to_thread(channels.list)
-        raise Invalid(
-            {
-                "message": f"No channel named {name!r}",
-                "channels": existing,
-            }
-        )
+        raise await _unknown_channel(channels, name)
     return found
+
+
+async def _unknown_channel(channels: ChannelStore | None, name: str) -> Invalid:
+    existing = await asyncio.to_thread(channels.list) if channels else []
+    return Invalid({"message": f"No channel named {name!r}", "channels": existing})
 
 
 async def _author(
@@ -1319,6 +1319,7 @@ async def _save_artifact(
     by: tuple[str | None, str | None],
     conversation_id: UUID | None = None,
     channel: str | None = KEEP_CHANNEL,
+    channels: ChannelStore | None = None,
 ) -> ProjectArtifact:
     try:
         return await asyncio.to_thread(
@@ -1332,10 +1333,13 @@ async def _save_artifact(
                 by=by[0],
                 by_name=by[1],
                 channel=channel,
+                channel_exists=channels.find if channels else None,
             )
         )
     except ArtifactConflict as exc:
         raise _artifact_conflict(exc)
+    except ChannelGone as exc:
+        raise await _unknown_channel(channels, str(exc))
     except ArtifactTooLarge:
         raise TooLarge(f"Artifact is larger than {MAX_ARTIFACT_BYTES} bytes")
     except ArtifactNameTaken as e:
@@ -1496,6 +1500,7 @@ async def save_conversation_artifact(
             by=by,
             conversation_id=payload.conversation_id,
             channel=channel,
+            channels=_channels(stores),
         )
 
 
@@ -1517,10 +1522,15 @@ async def download_project_artifact(
     """
     update_last_execution_time()
     _find(await _load(_store(stores)), project_id)
-    found = await asyncio.to_thread(
-        _artifacts(stores).get, project_id, _artifact_name(name)
+    artifacts = _artifacts(stores)
+    artifact_name = _artifact_name(name)
+    current = await asyncio.to_thread(artifacts.get, project_id, artifact_name)
+    # The numbered copy, so a save while the response streams cannot swap
+    # the bytes under this version's header.
+    found = current and await asyncio.to_thread(
+        artifacts.get_version, project_id, artifact_name, current[0].version
     )
-    if found is None:
+    if not found:
         raise NotFound("Artifact not found")
     return _file_response(*found)
 
@@ -1581,9 +1591,17 @@ async def set_artifact_channel(
         if payload.channel is not None
         else None
     )
-    updated = await asyncio.to_thread(
-        _artifacts(stores).set_channel, project_id, _artifact_name(name), channel
-    )
+    channels = _channels(stores)
+    try:
+        updated = await asyncio.to_thread(
+            _artifacts(stores).set_channel,
+            project_id,
+            _artifact_name(name),
+            channel,
+            channels.find,
+        )
+    except ChannelGone:
+        raise await _unknown_channel(channels, payload.channel or "")
     if updated is None:
         raise NotFound("Artifact not found")
     return updated

@@ -23,7 +23,7 @@ import shutil
 import stat
 import threading
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -101,6 +101,39 @@ class ArtifactConflict(Exception):
 
 
 _ArtifactList = list[ProjectArtifact]
+
+
+class ChannelGone(Exception):
+    """The channel named for an artifact no longer exists."""
+
+
+def _existing_channel(channel_exists: Callable[[str], str | None], name: str) -> str:
+    found = channel_exists(name)
+    if found is None:
+        raise ChannelGone(name)
+    return found
+
+
+def _sha256(artifact: ProjectArtifact, path: Path) -> str | None:
+    """The artifact's digest, read from its bytes when the record has none."""
+    if artifact.sha256:
+        return artifact.sha256
+    if not path.is_file():
+        return None
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(_CHUNK):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _link_or_copy(source: Path, target: Path) -> None:
+    """Keep ``source``'s bytes at ``target`` without a second copy if possible."""
+    target.unlink(missing_ok=True)
+    try:
+        os.link(source, target)
+    except OSError:
+        shutil.copyfile(source, target)
 
 
 def valid_artifact_name(name: str) -> bool:
@@ -210,11 +243,13 @@ class ProjectArtifactStore:
         current = self.get(project_id, name)
         if current is None:
             return None
-        if current[0].version == version:
-            return current
         folder = self._versions_dir(project_id, name)
-        record = self._read_meta(folder / f"{version}.json")
         path = folder / str(version)
+        if current[0].version == version:
+            # The numbered copy never changes, so a response that opens the
+            # file after a later save still sends this version's bytes.
+            return (current[0], path) if path.is_file() else current
+        record = self._read_meta(folder / f"{version}.json")
         if record is None or not path.is_file():
             return None
         return record, path
@@ -231,6 +266,7 @@ class ProjectArtifactStore:
         by: str | None = None,
         by_name: str | None = None,
         channel: str | None = KEEP_CHANNEL,
+        channel_exists: Callable[[str], str | None] | None = None,
     ) -> ProjectArtifact:
         """Store ``stream`` as the next version of ``name``.
 
@@ -269,21 +305,30 @@ class ProjectArtifactStore:
                         raise ArtifactNameTaken(other_name)
                 found = self.get(project_id, name)
                 previous = found[0] if found else None
-                if previous is not None and previous.sha256 == sha256:
+                if previous is not None and _sha256(previous, path) == sha256:
                     if channel is KEEP_CHANNEL or channel == previous.channel:
                         return previous
+                    if isinstance(channel, str) and channel_exists is not None:
+                        channel = _existing_channel(channel_exists, channel)
                     updated = previous.model_copy(update={"channel": channel})
                     self._write_meta(meta, updated)
                     return updated
                 current_version = previous.version if previous else None
                 if base_version != current_version:
                     raise ArtifactConflict(previous)
+                if isinstance(channel, str) and channel_exists is not None:
+                    # Checked under the lock that deleting a channel takes to
+                    # clear it, so a deleted channel is never filed into.
+                    channel = _existing_channel(channel_exists, channel)
+                versions = self._versions_dir(project_id, name)
+                versions.mkdir(parents=True, exist_ok=True)
                 if previous is not None:
-                    versions = self._versions_dir(project_id, name)
-                    versions.mkdir(parents=True, exist_ok=True)
                     target = versions / str(previous.version)
-                    os.replace(path, target)
+                    if not target.is_file():
+                        os.replace(path, target)
                     self._write_meta(versions / f"{previous.version}.json", previous)
+                new_version = previous.version + 1 if previous else 1
+                _link_or_copy(tmp, versions / str(new_version))
                 os.replace(tmp, path)
                 now = utc_now()
                 artifact = ProjectArtifact(
@@ -291,7 +336,7 @@ class ProjectArtifactStore:
                     size=size,
                     source=source,
                     conversation_id=conversation_id,
-                    version=previous.version + 1 if previous else 1,
+                    version=new_version,
                     by=by,
                     by_name=by_name,
                     channel=(
@@ -307,7 +352,11 @@ class ProjectArtifactStore:
         return artifact
 
     def set_channel(
-        self, project_id: UUID, name: str, channel: str | None
+        self,
+        project_id: UUID,
+        name: str,
+        channel: str | None,
+        channel_exists: Callable[[str], str | None] | None = None,
     ) -> ProjectArtifact | None:
         """File the artifact in ``channel`` (``None`` takes it out of one).
 
@@ -319,6 +368,8 @@ class ProjectArtifactStore:
             found = self.get(project_id, name)
             if found is None:
                 return None
+            if channel is not None and channel_exists is not None:
+                channel = _existing_channel(channel_exists, channel)
             updated = found[0].model_copy(update={"channel": channel})
             self._write_meta(meta, updated)
         return updated

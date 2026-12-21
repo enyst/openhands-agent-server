@@ -1,7 +1,9 @@
 """Artifact versions, comments and channels over the projects routes."""
 
+import io
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -16,6 +18,7 @@ from openhands.agent_server.conversation_registry import ConversationRegistry
 from openhands.agent_server.conversation_service import ConversationService
 from openhands.agent_server.dependencies import get_conversation_service
 from openhands.agent_server.persistence import ServerStores
+from openhands.agent_server.project_artifacts import ChannelGone, ProjectArtifactStore
 from openhands.agent_server.project_comments import plain_text, quote_found
 from openhands.agent_server.projects_router import projects_router
 from tests.agent_server.conftest import install_test_context, update_test_context
@@ -134,6 +137,63 @@ async def test_saving_the_same_bytes_makes_no_new_version(client):
         await client.get(f"/api/projects/{pid}/artifacts/plan.md/versions")
     ).json()["versions"]
     assert len(versions) == 1
+
+
+def test_a_version_path_keeps_its_bytes_after_a_later_save(persistence_dir):
+    store = ProjectArtifactStore(persistence_dir)
+    pid = uuid4()
+    store.save(pid, "plan.md", io.BytesIO(b"one"), source="user", base_version=None)
+    record, path = store.get_version(pid, "plan.md", 1)  # type: ignore[misc]
+
+    store.save(pid, "plan.md", io.BytesIO(b"two"), source="user", base_version=1)
+
+    # A response that opens the file only now still sends version 1.
+    assert (record.version, path.read_bytes()) == (1, b"one")
+    _, current = store.get_version(pid, "plan.md", 2)  # type: ignore[misc]
+    assert current.read_bytes() == b"two"
+
+
+def test_the_same_bytes_make_no_version_when_the_record_has_no_digest(
+    persistence_dir,
+):
+    store = ProjectArtifactStore(persistence_dir)
+    pid = uuid4()
+    saved = store.save(
+        pid, "plan.md", io.BytesIO(b"one"), source="user", base_version=None
+    )
+    _, meta = store._paths(pid, "plan.md")
+    store._write_meta(meta, saved.model_copy(update={"sha256": None}))
+
+    again = store.save(
+        pid, "plan.md", io.BytesIO(b"one"), source="user", base_version=1
+    )
+
+    assert again.version == 1
+
+
+def test_a_channel_deleted_before_the_lock_is_not_filed_into(persistence_dir):
+    store = ProjectArtifactStore(persistence_dir)
+    pid = uuid4()
+    store.save(pid, "plan.md", io.BytesIO(b"one"), source="user", base_version=None)
+
+    def gone(_: str) -> str | None:
+        return None
+
+    with pytest.raises(ChannelGone):
+        store.set_channel(pid, "plan.md", "Docs", gone)
+    with pytest.raises(ChannelGone):
+        store.save(
+            pid,
+            "plan.md",
+            io.BytesIO(b"two"),
+            source="agent",
+            base_version=1,
+            channel="Docs",
+            channel_exists=gone,
+        )
+    found = store.get(pid, "plan.md")
+    assert found is not None
+    assert (found[0].version, found[0].channel) == (1, None)
 
 
 @pytest.mark.asyncio
@@ -274,6 +334,12 @@ def test_plain_text_drops_inline_markdown():
     assert plain == "Title Bold and a link code"
     assert quote_found("Bold and a link", plain)
     assert not quote_found("Bold or a link", plain)
+
+
+def test_an_underscore_inside_a_word_is_text():
+    assert quote_found("order_id", plain_text("Use `order_id` here, _gently_."))
+    assert not quote_found("order_id", plain_text("Use `orderid` here."))
+    assert quote_found("gently", plain_text("Use it _gently_."))
 
 
 # Channels

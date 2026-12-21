@@ -692,6 +692,10 @@ Preconditions:
     --json '{"body": "Too early?", "anchor": {"quote": "Ship in May"}}' --expect 201 --field id)
   control-agent-server api POST "/api/projects/$P2/artifacts" --file "file=$AGENT_SERVER_VERIFY_RUN/qa-f36-plan2.md" --form name=qa-f36-plan.md \
     --form base_version=1 --expect 201 --check version eq 2
+  control-agent-server api POST "/api/projects/$P2/artifacts" --file "file=$AGENT_SERVER_VERIFY_RUN/qa-f36-plan.md" --form name=qa-f36-plan.md \
+    --form base_version=1 --expect 409 --check detail.current.version eq 2
+  control-agent-server api POST "/api/projects/$P2/artifacts/qa-f36-plan.md/comments" \
+    --json "{\"parent_id\": \"$T\", \"body\": \"Moved to June.\"}" --expect 201 --check parent_id eq "$T"
   control-agent-server api GET "/api/projects/$P2/artifacts/qa-f36-plan.md/versions" --check versions len-eq 2
   control-agent-server api GET "/api/projects/$P2/artifacts/qa-f36-plan.md/versions/1" --expect 200 --raw-out "$AGENT_SERVER_VERIFY_RUN/qa-f36-v1.md"
   cmp "$AGENT_SERVER_VERIFY_RUN/qa-f36-plan.md" "$AGENT_SERVER_VERIFY_RUN/qa-f36-v1.md"
@@ -706,7 +710,8 @@ Preconditions:
   control-agent-server api DELETE /api/channels/qa-f36-docs --expect 200
   control-agent-server api DELETE "/api/projects/$P2/artifacts/qa-f36-plan.md" --expect 200
   ```
-  A save without the base it replaces is refused; the second version keeps
+  A save without the base it replaces, or with a stale one, is refused; a
+  reply joins the thread; the second version keeps
   the first downloadable, and the thread on the removed sentence is outdated.
   Deleting the channel and the artifact leaves the project as it was.
 - **Model-backed: an agent saves an artifact (`F36.artifacts-tool`).**
