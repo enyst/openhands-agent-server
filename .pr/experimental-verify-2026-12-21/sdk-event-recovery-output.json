@@ -1,6 +1,7 @@
 {
   "pairedSourcePin": "de3d177354eee28fa64856d030c73cfb8cee488bc88b8f02f7d1c1ec26d66d9d",
-  "verifiedRecipeRevision": "a69f1276995fb0ccd89332daf9c005faac38f718b0b3fb64fc6254ad891a3f7f",
+  "checkoutHeadReportedByCli": "a69f1276995fb0ccd89332daf9c005faac38f718b0b3fb64fc6254ad891a3f7f",
+  "testedRecipeBlob": "57742d07e42a50a4f483cb8af448243d8de36b9c1485bb224d45a79621ecdd6e",
   "cases": {
     "corruption": {
       "mode": "corrupt",
