@@ -35,6 +35,11 @@ PROJECT_TAG_KEY = "project"
 """Tag whose value is the id (hex) of the agent-server project a conversation
 belongs to. The workers a project's coordinator starts get it too."""
 
+ACTING_CONVERSATION_HEADER = "X-OpenHands-Conversation"
+"""Header a project tool sends with the id (hex) of the conversation it runs
+in. Its credential carries no member, so the server records this as who made
+a change (``conversation:<id>``). Recorded and shown, never used for access."""
+
 PROJECTS_OFF_DETAIL = "Projects are turned off"
 """Detail of the 404 every ``/api/projects`` route answers while the user has
 the Projects feature off; project tools recognize it."""

@@ -30,8 +30,10 @@ is appended as one JSON line to ``auth_log.jsonl`` in the state folder
 (``OH_PERSISTENCE_DIR``, by default ``~/.openhands``),
 with the credential kind, the token's subject and display name (its ``name``
 claim, so a member's writes read by name), the method, route and path
-parameters. A write whose line cannot be saved is refused, so the log never
-misses one.
+parameters. A caller with no subject (a project tool on the internal
+credential) may name the conversation it acts for in
+``X-OpenHands-Conversation``; the line keeps it as ``conversation``. A
+write whose line cannot be saved is refused, so the log never misses one.
 """
 
 import json
@@ -49,6 +51,7 @@ from starlette.requests import HTTPConnection
 
 from openhands.agent_server.auth import Principal, Role
 from openhands.agent_server.config import Config
+from openhands.sdk.conversation.types import ACTING_CONVERSATION_HEADER
 from openhands.sdk.errors import Forbidden, Unavailable
 from openhands.sdk.utils.path import get_user_persistence_dir
 
@@ -126,10 +129,23 @@ def authorize(config: Config, principal: Principal, connection: HTTPConnection) 
             method,
             route_path(connection),
             connection.path_params,
+            conversation=acting_conversation(principal, connection),
         )
     except OSError as exc:
         logger.error("write_log_failed: %s", exc)
         raise Unavailable("The write could not be logged, so it was refused")
+
+
+def acting_conversation(principal: Principal, connection: HTTPConnection) -> str | None:
+    """The conversation a caller without a subject says it acts for.
+
+    Only for attribution: a member's own subject always wins, and nothing
+    decides access by it.
+    """
+    if principal.subject:
+        return None
+    value = connection.headers.get(ACTING_CONVERSATION_HEADER, "").strip()
+    return value[:64] or None
 
 
 def auth_log_path() -> Path:
@@ -157,20 +173,23 @@ def append_write(
     method: str,
     route: str,
     params: Mapping[str, object],
+    *,
+    conversation: str | None = None,
 ) -> None:
-    """Append one line for a write. Never holds bodies, queries or headers."""
-    line = json.dumps(
-        {
-            "time": datetime.now(UTC).isoformat(timespec="milliseconds"),
-            "credential": principal.kind.value,
-            "subject": principal.subject,
-            "name": principal.name,
-            "method": method,
-            "route": route,
-            "params": {name: str(value) for name, value in params.items()},
-        },
-        separators=(",", ":"),
-    )
+    """Append one line for a write. Never holds bodies, queries or headers
+    other than the acting conversation."""
+    entry: dict[str, object] = {
+        "time": datetime.now(UTC).isoformat(timespec="milliseconds"),
+        "credential": principal.kind.value,
+        "subject": principal.subject,
+        "name": principal.name,
+        "method": method,
+        "route": route,
+        "params": {name: str(value) for name, value in params.items()},
+    }
+    if conversation:
+        entry["conversation"] = conversation
+    line = json.dumps(entry, separators=(",", ":"))
     data = (line + "\n").encode()
     # O_APPEND: concurrent writers never interleave within a line. A short
     # write (disk full) is retried, and the next attempt raises.

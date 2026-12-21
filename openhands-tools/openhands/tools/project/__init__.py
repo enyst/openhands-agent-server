@@ -2,10 +2,12 @@
 
 Provides ``list_workers``, ``message_worker``,
 ``read_worker``, ``write_artifact``, ``read_artifact``,
-``list_artifacts``, ``read_project_memory``, ``update_project_memory`` and
+``list_artifacts``, ``reply_artifact_comment``, ``resolve_artifact_comment``,
+``list_channels``, ``read_project_memory``, ``update_project_memory`` and
 ``resolve_conversation``: server-executed tools that let a conversation see the
 conversations of its agent-server project, send one of them a follow-up, read
-one's latest messages, write, list and read the project's artifacts (files),
+one's latest messages, write, list and read the project's artifacts (files)
+and answer and resolve comments on them, file artifacts in channels,
 keep the project's shared memory, and resolve itself when nothing is left in
 it. Together with ``start_child_conversation``, which starts a worker in the
 coordinator's project, they give a project coordinator typed actions to start,
@@ -34,6 +36,9 @@ from openhands.tools.project.definition import (
     ListArtifactsAction,
     ListArtifactsObservation,
     ListArtifactsTool,
+    ListChannelsAction,
+    ListChannelsObservation,
+    ListChannelsTool,
     ListWorkersAction,
     ListWorkersObservation,
     ListWorkersTool,
@@ -50,6 +55,12 @@ from openhands.tools.project.definition import (
     ReadWorkerAction,
     ReadWorkerObservation,
     ReadWorkerTool,
+    ReplyArtifactCommentAction,
+    ReplyArtifactCommentObservation,
+    ReplyArtifactCommentTool,
+    ResolveArtifactCommentAction,
+    ResolveArtifactCommentObservation,
+    ResolveArtifactCommentTool,
     ResolveConversationAction,
     ResolveConversationObservation,
     ResolveConversationTool,
@@ -62,11 +73,14 @@ from openhands.tools.project.definition import (
 )
 from openhands.tools.project.impl import (
     ListArtifactsExecutor,
+    ListChannelsExecutor,
     ListWorkersExecutor,
     MessageWorkerExecutor,
     ReadArtifactExecutor,
     ReadProjectMemoryExecutor,
     ReadWorkerExecutor,
+    ReplyArtifactCommentExecutor,
+    ResolveArtifactCommentExecutor,
     ResolveConversationExecutor,
     UpdateProjectMemoryExecutor,
     WriteArtifactExecutor,
@@ -74,6 +88,18 @@ from openhands.tools.project.impl import (
 
 
 __all__ = [
+    "ListChannelsAction",
+    "ListChannelsObservation",
+    "ListChannelsTool",
+    "ReplyArtifactCommentAction",
+    "ReplyArtifactCommentObservation",
+    "ReplyArtifactCommentTool",
+    "ResolveArtifactCommentAction",
+    "ResolveArtifactCommentObservation",
+    "ResolveArtifactCommentTool",
+    "ListChannelsExecutor",
+    "ReplyArtifactCommentExecutor",
+    "ResolveArtifactCommentExecutor",
     "ListArtifactsAction",
     "ListArtifactsExecutor",
     "ListArtifactsObservation",

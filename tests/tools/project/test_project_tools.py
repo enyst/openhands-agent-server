@@ -413,12 +413,14 @@ def test_save_artifact_posts_the_callers_id_and_path(tmp_path):
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
-        return httpx.Response(201, json={"name": "report.md", "size": 12})
+        return httpx.Response(201, json={"name": "report.md", "size": 12, "version": 1})
 
     state, observation = _save(tmp_path, handler, path="out/report.md")
 
     assert not observation.is_error
     assert observation.name == "report.md" and observation.size == 12
+    assert observation.version == 1
+    assert seen[0].headers["X-OpenHands-Conversation"] == state.id.hex
     assert seen[0].url.path == (
         f"/api/projects/{PROJECT_ID}/artifacts/from-conversation"
     )
@@ -440,6 +442,88 @@ def test_save_artifact_reports_server_refusal(tmp_path):
     assert "outside the conversation's workspace" in observation.text
 
 
+def test_a_stale_save_tells_the_agent_to_read_and_merge(tmp_path):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            409,
+            json={
+                "detail": {
+                    "message": "stale",
+                    "current": {"version": 4, "by_name": "Reviewer"},
+                }
+            },
+        )
+
+    _, observation = _save(tmp_path, handler, path="plan.md", base_version=3)
+
+    assert observation.is_error
+    assert "version 4, saved by Reviewer" in observation.text
+    assert "base_version 4" in observation.text
+
+
+def test_an_unknown_channel_lists_the_existing_ones(tmp_path):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400,
+            json={
+                "detail": {"message": "No channel named 'docs'", "channels": ["Docs1"]}
+            },
+        )
+
+    _, observation = _save(tmp_path, handler, path="plan.md", channel="docs")
+
+    assert observation.is_error
+    assert "'Docs1'" in observation.text
+
+
+def test_reply_and_resolve_artifact_comments(tmp_path):
+    from openhands.tools.project import (
+        ReplyArtifactCommentAction,
+        ReplyArtifactCommentExecutor,
+        ResolveArtifactCommentAction,
+        ResolveArtifactCommentExecutor,
+    )
+
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(201, json={})
+
+    state = _conv_state(tmp_path)
+    transport = httpx.MockTransport(handler)
+    reply = ReplyArtifactCommentExecutor(
+        state, server_url="http://server", transport=transport
+    )(ReplyArtifactCommentAction(name="plan.md", comment_id="t1", body="Fixed"))
+    resolve = ResolveArtifactCommentExecutor(
+        state, server_url="http://server", transport=transport
+    )(ResolveArtifactCommentAction(name="plan.md", comment_id="t1"))
+
+    assert not reply.is_error and not resolve.is_error
+    base = f"/api/projects/{PROJECT_ID}/artifacts/plan.md/comments"
+    assert [r.url.path for r in seen] == [base, f"{base}/t1/resolve"]
+    assert json.loads(seen[0].content) == {"body": "Fixed", "parent_id": "t1"}
+    assert all(r.headers["X-OpenHands-Conversation"] == state.id.hex for r in seen)
+
+
+def test_list_channels(tmp_path):
+    from openhands.tools.project import ListChannelsAction, ListChannelsExecutor
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/channels"
+        return httpx.Response(
+            200, json={"channels": [{"name": "documents", "artifact_count": 2}]}
+        )
+
+    observation = ListChannelsExecutor(
+        _conv_state(tmp_path),
+        server_url="http://server",
+        transport=httpx.MockTransport(handler),
+    )(ListChannelsAction())
+
+    assert observation.channels == ["documents"]
+
+
 def test_save_artifact_needs_a_project(tmp_path):
     def handler(request: httpx.Request) -> httpx.Response:
         raise AssertionError("no request expected")
@@ -453,13 +537,21 @@ def test_save_artifact_needs_a_project(tmp_path):
 # read_artifact and list_artifacts
 
 
-def _read_artifact(tmp_path, body: bytes, tags=None, **action):
+def _read_artifact(tmp_path, body: bytes, tags=None, threads=(), **action):
     from openhands.tools.project import ReadArtifactAction, ReadArtifactExecutor
 
     seen: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
+        if request.url.path.endswith("/comments"):
+            return httpx.Response(
+                200,
+                json={
+                    "artifact": {"version": 3, "channel": "documents"},
+                    "threads": list(threads),
+                },
+            )
         return httpx.Response(200, content=body)
 
     executor = ReadArtifactExecutor(
@@ -475,10 +567,12 @@ def test_read_artifact_returns_small_text_inline(tmp_path):
 
     assert not observation.is_error
     assert "# Plan" in observation.text and observation.path is None
-    assert seen[0].method == "GET"
-    assert seen[0].url.raw_path.decode() == (
-        f"/api/projects/{PROJECT_ID}/artifacts/plan%20v2.md"
-    )
+    assert "version 3" in observation.text and observation.version == 3
+    assert "<open_comments" not in observation.text
+    assert [r.url.raw_path.decode() for r in seen] == [
+        f"/api/projects/{PROJECT_ID}/artifacts/plan%20v2.md/comments",
+        f"/api/projects/{PROJECT_ID}/artifacts/plan%20v2.md/versions/3",
+    ]
     assert not (tmp_path / ".agent_tmp").exists()
 
 
@@ -500,7 +594,7 @@ def test_read_artifact_copies_binary_to_the_artifacts_folder(tmp_path):
     assert not observation.is_error
     copy = tmp_path / ".agent_tmp" / "artifacts" / "chart.png"
     assert copy.read_bytes() == b"\x89PNG\0\x01"
-    assert "Copied artifact" in observation.text
+    assert "Copied Artifact 'chart.png' version 3" in observation.text
 
 
 def test_read_artifact_copies_large_text_instead_of_inlining_it(tmp_path):
@@ -512,6 +606,39 @@ def test_read_artifact_copies_large_text_instead_of_inlining_it(tmp_path):
     assert (tmp_path / ".agent_tmp" / "artifacts" / "big.txt").stat().st_size == len(
         body
     )
+
+
+def test_read_artifact_lists_open_threads_after_the_text(tmp_path):
+    threads = [
+        {
+            "id": "t1",
+            "version": 2,
+            "anchor": {"quote": "ship in May", "prefix": "", "suffix": ""},
+            "body": "Too early?",
+            "by_name": "Ana",
+            "outdated": True,
+            "resolved_at": None,
+            "replies": [{"body": "Agreed", "by": "member:b"}],
+        },
+        {
+            "id": "t2",
+            "version": 1,
+            "anchor": None,
+            "body": "Done already",
+            "by_name": "Ana",
+            "resolved_at": "2026-12-21T10:00:00Z",
+        },
+    ]
+
+    _, observation = _read_artifact(
+        tmp_path, b"# Plan\n", name="plan.md", threads=threads
+    )
+
+    text = observation.text
+    assert text.index("# Plan") < text.index("<open_comments count=1>")
+    assert 'thread t1 on "ship in May" (outdated' in text
+    assert "Ana: Too early?" in text and "reply, member:b: Agreed" in text
+    assert "t2" not in text
 
 
 @pytest.mark.parametrize("path", ["../escape.txt", "/etc/passwd", "."])
@@ -576,8 +703,8 @@ def test_list_artifacts_names_who_added_each(tmp_path):
     assert not observation.is_error
     assert seen[0].url.path == f"/api/projects/{PROJECT_ID}/artifacts"
     assert "2 project artifact(s)" in observation.text
-    assert "brief.pdf (2048 bytes), added by the user" in observation.text
-    assert "report.md (12 bytes), added by" in observation.text
+    assert "brief.pdf (version 1, 2048 bytes), saved by the user" in observation.text
+    assert "report.md (version 1, 12 bytes), saved by" in observation.text
     assert saver.hex in observation.text
 
 
