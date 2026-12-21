@@ -113,7 +113,9 @@ control-agent-server stop                       # stops only this run; evidence 
   `DIR`, with the same private environment and config file (`{host}` and
   `{port}` in `CMD` are filled in, and no other braces); restarts and logs
   work as for the Python server, and the feature map still comes from this
-  checkout. Each start rereads the commit of the checkout it runs, so a
+  checkout. `--server-env K=V` gives the command the environment it needs to
+  run (a toolchain's `PATH`, say); unlike `--env`, `restart --reset-config`
+  keeps it. Each start rereads the commit of the checkout it runs, so a
   restart after a checkout moved reports the new commit.
   `attach --url ... --key-env VAR` drives a server you did not launch (a Docker
   image, the PyInstaller binary, a remote sandbox); `stop` never kills it.

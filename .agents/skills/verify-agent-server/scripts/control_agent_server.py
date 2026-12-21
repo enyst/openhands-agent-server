@@ -646,6 +646,9 @@ def server_env(
     previous_secret = run.private / "previous_secret_key"
     if run.data.get("keep_previous_secret_key") and previous_secret.exists():
         env["OH_PREVIOUS_SECRET_KEYS_0"] = previous_secret.read_text().strip()
+    # What a --server-command needs to run at all (its toolchain); kept for
+    # the run's life, under --env, which can still override it.
+    env.update(run.data.get("server_env", {}))
     env.update(jwt_issuer_env(run))
     env.update(extra)
     return env
@@ -851,6 +854,8 @@ def cmd_launch(args: argparse.Namespace) -> dict[str, Any]:
         server_dir = Path(args.server_dir).resolve()
     elif args.server_dir:
         usage_error("--server-dir only goes with --server-command")
+    if args.server_env and not args.server_command:
+        usage_error("--server-env only goes with --server-command")
     run = Run(new_run_dir(args.name))
     port = args.port or free_port(args.host)
     run.data = {
@@ -878,6 +883,7 @@ def cmd_launch(args: argparse.Namespace) -> dict[str, Any]:
             {
                 "server_command": args.server_command,
                 "server_dir": str(server_dir),
+                "server_env": parse_kv(args.server_env, "--server-env"),
                 "server_sha": git("rev-parse", "HEAD", cwd=server_dir),
                 "server_ref": git("rev-parse", "--abbrev-ref", "HEAD", cwd=server_dir),
             }
@@ -5818,6 +5824,13 @@ and {{port}} are filled in. Its build SHA is --server-dir's HEAD (see
         "--server-dir",
         metavar="DIR",
         help="working directory and git checkout of --server-command",
+    )
+    p.add_argument(
+        "--server-env",
+        action="append",
+        metavar="K=V",
+        help="environment --server-command needs (its toolchain); unlike --env, "
+        "restart --reset-config keeps it",
     )
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, help="port (default: a free one)")

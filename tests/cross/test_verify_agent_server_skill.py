@@ -1266,6 +1266,8 @@ with open(record, "a") as f:
             "OPENHANDS_BUILD_GIT_SHA",
             "OPENHANDS_AGENT_SERVER_CONFIG_PATH",
             "HOME",
+            "QA_SERVER_ENV",
+            "QA_RUN_ENV",
         )}}) + "\\n")
 
 
@@ -1333,6 +1335,10 @@ def test_launch_runs_another_server_command_in_its_own_checkout(
         command,
         "--server-dir",
         str(server_dir),
+        "--server-env",
+        "QA_SERVER_ENV=kept",
+        "--env",
+        "QA_RUN_ENV=dropped",
     )
     launched = json.loads(out)
     assert code == 0, out
@@ -1341,6 +1347,8 @@ def test_launch_runs_another_server_command_in_its_own_checkout(
     try:
         start = json.loads(record.read_text().splitlines()[0])
         assert start["argv"] == ['{"label":"blue"}']
+        assert start["env"]["QA_SERVER_ENV"] == "kept"
+        assert start["env"]["QA_RUN_ENV"] == "dropped"
         assert start["cwd"] == str(server_dir.resolve())
         assert start["env"]["OPENHANDS_BUILD_GIT_SHA"] == sha
         assert start["env"]["HOME"] == str(Path(run) / "home")
@@ -1391,6 +1399,13 @@ def test_launch_runs_another_server_command_in_its_own_checkout(
         code, out = _run(capsys, "doctor", "--run", run)
         checks = {c["name"]: c for c in json.loads(out)["checks"]}
         assert checks["server-info"]["ok"], checks["server-info"]
+
+        # --reset-config drops --env, but the command's own environment stays.
+        code, out = _run(capsys, "restart", "--reset-config", "--run", run)
+        assert code == 0, out
+        last = json.loads(record.read_text().splitlines()[-1])
+        assert last["env"]["QA_SERVER_ENV"] == "kept"
+        assert last["env"]["QA_RUN_ENV"] is None
     finally:
         cas.main(["stop", "--run", run])
 
@@ -1414,8 +1429,12 @@ def test_build_sha_of_an_attached_run(tmp_path, monkeypatch, capsys):
 
 @pytest.mark.parametrize(
     "flags",
-    [["--server-command", "true"], ["--server-dir", "."]],
-    ids=["command-without-dir", "dir-without-command"],
+    [
+        ["--server-command", "true"],
+        ["--server-dir", "."],
+        ["--server-env", "A=1"],
+    ],
+    ids=["command-without-dir", "dir-without-command", "env-without-command"],
 )
 def test_launch_server_command_and_dir_go_together(
     tmp_path, monkeypatch, capsys, flags
