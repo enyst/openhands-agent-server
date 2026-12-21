@@ -120,7 +120,8 @@ control-agent-server stop                       # stops only this run; evidence 
   `attach --url ... --key-env VAR` drives a server you did not launch (a Docker
   image, the PyInstaller binary, a remote sandbox); `stop` never kills it.
   `--build-sha SHA` names the commit it was built from (default: this
-  checkout's HEAD).
+  checkout's HEAD); doctor then checks the server reports it, and without the
+  flag it accepts any commit from an attached server.
   Launch refuses to start with less than about 1 GB free: a run with a model
   conversation holds 300 to 600 MB.
 - **Doctor** checks the process group, that this run owns its port, `/alive`,

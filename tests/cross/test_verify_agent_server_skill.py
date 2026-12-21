@@ -1427,6 +1427,50 @@ def test_build_sha_of_an_attached_run(tmp_path, monkeypatch, capsys):
         assert capsys.readouterr().out.strip() == expected
 
 
+def test_doctor_checks_an_attached_server_against_its_pin(
+    tmp_path, monkeypatch, capsys
+):
+    """attach --build-sha pins the commit doctor expects; without it, any."""
+    monkeypatch.setenv(cas.HOME_ENV, str(tmp_path / "runs"))
+    monkeypatch.delenv(cas.RUN_ENV, raising=False)
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 (http.server API)
+            body = {"status": "ok"}
+            if self.path == "/server_info":
+                body = {"build_git_sha": "aaa111", "version": "0"}
+            data = json.dumps(body).encode()
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, format, *args):  # noqa: A002
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}"
+
+    def server_info_ok(*flags):
+        with pytest.raises(SystemExit):
+            cas.main(["attach", "--url", url, "--print-run", *flags])
+        run = capsys.readouterr().out.strip()
+        with suppress(SystemExit):
+            cas.main(["doctor", "--run", run])
+        checks = {c["name"]: c for c in json.loads(capsys.readouterr().out)["checks"]}
+        return checks["server-info"]["ok"]
+
+    try:
+        assert server_info_ok()  # unpinned: the commit is unknown
+        assert server_info_ok("--build-sha", "aaa111")
+        assert not server_info_ok("--build-sha", "bbb222")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 @pytest.mark.parametrize(
     "flags",
     [

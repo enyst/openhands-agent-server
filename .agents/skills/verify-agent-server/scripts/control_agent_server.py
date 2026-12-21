@@ -1286,7 +1286,10 @@ def cmd_doctor(args: argparse.Namespace) -> dict[str, Any]:
         try:
             info = client.get(run.url + "/server_info").json()
             expected_sha = build_sha(run)
-            sha_ok = run.mode == "attach" or info.get("build_git_sha") == expected_sha
+            # An attached server is checked only against a pin the caller
+            # gave (attach --build-sha); without one its commit is unknown.
+            pinned = run.mode != "attach" or bool(run.data.get("build_sha"))
+            sha_ok = not pinned or info.get("build_git_sha") == expected_sha
             check(
                 "server-info",
                 sha_ok,
