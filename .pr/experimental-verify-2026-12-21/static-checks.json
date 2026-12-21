@@ -1,0 +1,25 @@
+{
+  "serverMap": {
+    "ok": true,
+    "files": 42,
+    "ids": 1180,
+    "problems": {}
+  },
+  "sdkMap": {
+    "ok": true,
+    "files": 21,
+    "ids": 521,
+    "untested": 31,
+    "problems": {}
+  },
+  "serverRouteCoverage": {
+    "ok": true,
+    "routes": 271,
+    "owned": 261,
+    "driven": 261,
+    "unowned": [],
+    "owned_but_not_driven": [],
+    "multiple_owners": [],
+    "stale_exclusions": []
+  }
+}
