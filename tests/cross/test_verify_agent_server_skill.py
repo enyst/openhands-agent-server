@@ -1260,7 +1260,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 host, port, record = sys.argv[1], int(sys.argv[2]), sys.argv[3]
 with open(record, "a") as f:
-    f.write(json.dumps({"cwd": os.getcwd(), "pid": os.getpid(), "env": {
+    f.write(json.dumps({
+        "cwd": os.getcwd(), "pid": os.getpid(), "argv": sys.argv[4:], "env": {
         k: os.environ.get(k) for k in (
             "OPENHANDS_BUILD_GIT_SHA",
             "OPENHANDS_AGENT_SERVER_CONFIG_PATH",
@@ -1315,7 +1316,10 @@ def test_launch_runs_another_server_command_in_its_own_checkout(
     record = tmp_path / "starts.jsonl"
     monkeypatch.setenv(cas.HOME_ENV, str(tmp_path / "runs"))
     monkeypatch.delenv(cas.RUN_ENV, raising=False)
-    command = f"{sys.executable} serve.py {{host}} {{port}} {record}"
+    # Braces other than {host} and {port}, as in JSON, reach the server as is.
+    command = (
+        f"""{sys.executable} serve.py {{host}} {{port}} {record} '{{"label":"blue"}}'"""
+    )
 
     code, out = _run(
         capsys,
@@ -1336,6 +1340,7 @@ def test_launch_runs_another_server_command_in_its_own_checkout(
     run = launched["run"]
     try:
         start = json.loads(record.read_text().splitlines()[0])
+        assert start["argv"] == ['{"label":"blue"}']
         assert start["cwd"] == str(server_dir.resolve())
         assert start["env"]["OPENHANDS_BUILD_GIT_SHA"] == sha
         assert start["env"]["HOME"] == str(Path(run) / "home")
@@ -1355,8 +1360,56 @@ def test_launch_runs_another_server_command_in_its_own_checkout(
         assert code == 0, out
         starts = [json.loads(line) for line in record.read_text().splitlines()]
         assert len(starts) == 2 and starts[1]["pid"] != starts[0]["pid"]
+
+        # The checkout moves; the next start reports the commit it runs.
+        subprocess.run(
+            [
+                "git",
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "move",
+            ],
+            cwd=server_dir,
+            check=True,
+        )
+        moved = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=server_dir, text=True
+        ).strip()
+        code, out = _run(capsys, "restart", "--run", run)
+        assert code == 0, out
+        last = json.loads(record.read_text().splitlines()[-1])
+        assert last["env"]["OPENHANDS_BUILD_GIT_SHA"] == moved
+        with pytest.raises(SystemExit):
+            cas.main(["build-sha", "--print", "--run", run])
+        assert capsys.readouterr().out.strip() == moved
+        code, out = _run(capsys, "doctor", "--run", run)
+        checks = {c["name"]: c for c in json.loads(out)["checks"]}
+        assert checks["server-info"]["ok"], checks["server-info"]
     finally:
         cas.main(["stop", "--run", run])
+
+
+def test_build_sha_of_an_attached_run(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv(cas.HOME_ENV, str(tmp_path / "runs"))
+    monkeypatch.delenv(cas.RUN_ENV, raising=False)
+    url = "http://127.0.0.1:9"
+    head = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=cas.REPO_ROOT, text=True
+    ).strip()
+
+    for flags, expected in (([], head), (["--build-sha", "abc123"], "abc123")):
+        with pytest.raises(SystemExit):
+            cas.main(["attach", "--url", url, "--print-run", *flags])
+        run = capsys.readouterr().out.strip()
+        with pytest.raises(SystemExit):
+            cas.main(["build-sha", "--print", "--run", run])
+        assert capsys.readouterr().out.strip() == expected
 
 
 @pytest.mark.parametrize(

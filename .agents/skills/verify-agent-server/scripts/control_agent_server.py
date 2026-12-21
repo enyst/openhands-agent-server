@@ -674,8 +674,36 @@ def write_server_config(run: Run, overrides: dict[str, Any]) -> None:
 
 def build_sha(run: Run) -> str:
     """The commit the run's server was built from: the --server-dir checkout
-    for a --server-command run, else the agent-sdk checkout."""
+    for a --server-command run, else the agent-sdk checkout. An attached run
+    uses its --build-sha, else this checkout's HEAD."""
+    if run.mode == "attach":
+        return str(run.data.get("build_sha") or git("rev-parse", "HEAD"))
     return str(run.data.get("server_sha") or run.data.get("checkout_sha", "unknown"))
+
+
+def refresh_build(run: Run) -> None:
+    """Read the commit and branch the server will start from, just before it
+    starts, so a checkout that moved since launch is reported as it is."""
+    if run.data.get("server_command"):
+        server_dir = Path(run.data["server_dir"])
+        run.data["server_sha"] = git("rev-parse", "HEAD", cwd=server_dir)
+        run.data["server_ref"] = git(
+            "rev-parse", "--abbrev-ref", "HEAD", cwd=server_dir
+        )
+    else:
+        checkout = Path(run.data["checkout"])
+        run.data["checkout_sha"] = git("rev-parse", "HEAD", cwd=checkout)
+        run.data["checkout_ref"] = git(
+            "rev-parse", "--abbrev-ref", "HEAD", cwd=checkout
+        )
+
+
+def fill_server_command(part: str, values: dict[str, str]) -> str:
+    """Fill only the documented {host} and {port} tokens; other braces, such
+    as JSON in an argument, reach the server as written."""
+    for name, value in values.items():
+        part = part.replace("{" + name + "}", value)
+    return part
 
 
 def server_command(run: Run) -> tuple[list[str], Path]:
@@ -683,7 +711,7 @@ def server_command(run: Run) -> tuple[list[str], Path]:
     template = run.data.get("server_command")
     if template:
         values = {"host": str(run.data["host"]), "port": str(run.data["port"])}
-        command = [part.format(**values) for part in shlex.split(template)]
+        command = [fill_server_command(part, values) for part in shlex.split(template)]
         return command, Path(run.data["server_dir"])
     checkout = Path(run.data["checkout"])
     command = [
@@ -699,6 +727,7 @@ def server_command(run: Run) -> tuple[list[str], Path]:
 
 
 def start_server(run: Run, timeout: float) -> dict[str, Any]:
+    refresh_build(run)
     command, cwd = server_command(run)
     env = server_env(run, run.data.get("extra_env", {}), run.data.get("pass_env", []))
     log = run.log_path.open("ab")
@@ -907,15 +936,14 @@ def cmd_launch(args: argparse.Namespace) -> dict[str, Any]:
 
 def cmd_build_sha(args: argparse.Namespace) -> dict[str, Any]:
     run = resolve_run(args.run, require_alive=False)
-    if run.mode != "launch":
-        usage_error(
-            "build-sha needs a launched run; an attached server's build is unknown"
-        )
     sha = build_sha(run)
     if args.print:
         print(sha)
         raise SystemExit(0)
-    source = "server-dir" if run.data.get("server_sha") else "checkout"
+    if run.mode == "attach":
+        source = "attach" if run.data.get("build_sha") else "checkout"
+    else:
+        source = "server-dir" if run.data.get("server_sha") else "checkout"
     return {"ok": True, "build_sha": sha, "source": source}
 
 
@@ -931,6 +959,8 @@ def cmd_attach(args: argparse.Namespace) -> dict[str, Any]:
         "created_at": now_iso(),
         "processes": [],
     }
+    if args.build_sha:
+        run.data["build_sha"] = args.build_sha
     if args.key_env:
         if args.key_env not in os.environ:
             usage_error(f"--key-env {args.key_env} is not set in this shell")
@@ -5857,6 +5887,10 @@ and {{port}} are filled in. Its build SHA is --server-dir's HEAD (see
     )
     p.add_argument("--url", required=True)
     p.add_argument("--key-env", help="env var holding the session API key")
+    p.add_argument(
+        "--build-sha",
+        help="commit the attached server was built from (default: this checkout's HEAD)",
+    )
     p.add_argument("--name")
     p.add_argument("--print-run", action="store_true")
 
