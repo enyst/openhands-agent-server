@@ -7,9 +7,9 @@ needs, and send one of them a follow-up.
 """
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, ClassVar, Self
+from typing import TYPE_CHECKING, Any, ClassVar, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from rich.text import Text
 
 from openhands.sdk.event.types import UnmaskedID
@@ -155,6 +155,19 @@ class MessageWorkerAction(Action):
             "conversation, so include the context it needs."
         ),
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_saved_when(cls, data: Any) -> Any:
+        """Read actions saved while the server queue existed.
+
+        Those events carry ``when`` ("after_turn" or "now"). The field is gone, so
+        drop it on read; without this the saved action fails to load and the
+        conversation's history loses the call and its result.
+        """
+        if isinstance(data, dict) and "when" in data:
+            data = {k: v for k, v in data.items() if k != "when"}
+        return data
 
     @property
     def visualize(self) -> Text:
