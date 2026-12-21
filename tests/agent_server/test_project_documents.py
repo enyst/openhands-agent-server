@@ -1,6 +1,8 @@
 """Artifact versions, comments and channels over the projects routes."""
 
 import io
+import os
+import shutil
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 from uuid import uuid4
@@ -166,6 +168,33 @@ def test_a_file_without_a_numbered_copy_gets_one_before_it_is_sent(
     store.save(pid, "plan.md", io.BytesIO(b"two"), source="user", base_version=1)
 
     assert path.read_bytes() == b"one"
+
+
+def test_without_hard_links_the_numbered_copy_is_published_whole(
+    persistence_dir, monkeypatch
+):
+    def no_links(*_):
+        raise OSError("no hard links here")
+
+    monkeypatch.setattr(os, "link", no_links)
+    copied: list[Path] = []
+    real_copy = shutil.copyfile
+
+    def copy(source, target):
+        copied.append(Path(target))
+        return real_copy(source, target)
+
+    monkeypatch.setattr(shutil, "copyfile", copy)
+    store = ProjectArtifactStore(persistence_dir)
+    pid = uuid4()
+
+    store.save(pid, "plan.md", io.BytesIO(b"one"), source="user", base_version=None)
+
+    _, path = store.get_version(pid, "plan.md", 1)  # type: ignore[misc]
+    assert path.read_bytes() == b"one"
+    # The bytes were copied beside the numbered path, never into it.
+    assert copied and all(c != path for c in copied)
+    assert sorted(p.name for p in path.parent.iterdir()) == ["1"]
 
 
 def test_the_same_bytes_make_no_version_when_the_record_has_no_digest(
@@ -361,6 +390,8 @@ def test_code_is_quoted_as_written():
     assert quote_found("_flag", plain_text("Set `_flag` and **go**."))
     assert not quote_found("_flag", plain_text("Set `flag` and **go**."))
     assert quote_found("a * b", plain_text("```\nx = a * b\n```\n"))
+    crlf = "~~~\r\nset _flag\r\n~~~\r\n\r\nSome prose.\r\n"
+    assert quote_found("_flag", plain_text(crlf))
 
 
 # Channels

@@ -232,7 +232,8 @@ def plain_text(markdown: str) -> str:
         held.append(text)
         return f"\x00{len(held) - 1}\x00"
 
-    text = _FENCED.sub(lambda m: hold(m.group(2)), markdown)
+    text = markdown.replace("\r\n", "\n").replace("\r", "\n")
+    text = _FENCED.sub(lambda m: hold(m.group(2)), text)
     text = _INLINE_CODE.sub(lambda m: hold(m.group(2)), text)
     text = _LINK.sub(r"\1", text)
     text = _LINE_START.sub("", text)
