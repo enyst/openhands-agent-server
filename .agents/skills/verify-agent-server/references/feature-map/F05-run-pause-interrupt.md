@@ -121,7 +121,7 @@ Preconditions:
 
 - A run launched with this family's `Launch:` flags
   (`launch --new --config-json '{"max_concurrent_runs": 1}'`), with `doctor` ok.
-  The model-backed bullets declare `Needs: llm`. Supply a DeepSeek key or
+  The model-backed bullets declare `Needs: deepseek`. Supply a DeepSeek key or
   the configured LiteLLM proxy to run them. With neither, `A`, `B`, `C` and
   `Q` use the unreachable local profile for setup so the idle and other
   synthetic checks can still run. The model-backed assertions stay blocked.
@@ -200,7 +200,7 @@ control-agent-server api GET /api/conversations/count --query status=idle --chec
 - **Run queued input on a real model (`F05.run-queued`).** Append a message
   without running, then start the loop with `/run` while the events socket
   listens.
-  Needs: `llm`
+  Needs: `deepseek`
   ```sh
   control-agent-server conversation send "$A" --text 'Reply with the single word ok, then finish.' --no-run
   control-agent-server api GET "/api/conversations/$A" --check execution_status eq idle
@@ -221,7 +221,7 @@ control-agent-server api GET /api/conversations/count --query status=idle --chec
 - **Run with nothing to do (`F05.run-finished-noop`).** The proof is an
   absence, so the socket first proves the background run ended: the server
   pushes a `full_state` snapshot on connect and another when a run ends.
-  Needs: `llm`
+  Needs: `deepseek`
   ```sh
   N=$(control-agent-server api GET "/api/conversations/$A/events/count" --field .)
   control-agent-server ws start "/sockets/events/$A" --name f05-a-noop --duration 300
@@ -237,7 +237,7 @@ control-agent-server api GET /api/conversations/count --query status=idle --chec
   exits the loop before calling the model.
 - **New input after finishing (`F05.run-new-input`).** A user message resets
   `finished` to `idle`; `/run` picks it up.
-  Needs: `llm`
+  Needs: `deepseek`
   ```sh
   control-agent-server conversation send "$A" --text 'Reply with the single word again, then finish.' --no-run
   control-agent-server api GET "/api/conversations/$A" --check execution_status eq idle --save F05.run-new-input/idle
@@ -273,7 +273,7 @@ control-agent-server api GET /api/conversations/count --query status=idle --chec
   ```
   The second pause is accepted and changes nothing: still one `PauseEvent`.
 - **Resume a paused conversation (`F05.run-resume-paused`).**
-  Needs: `llm`
+  Needs: `deepseek`
   ```sh
   NA=$(control-agent-server api GET "/api/conversations/$B/events/count" --query source=agent --field .)
   control-agent-server ws start "/sockets/events/$B" --name f05-b-resume --duration 300
@@ -314,7 +314,7 @@ control-agent-server api GET /api/conversations/count --query status=idle --chec
   (`LLMServiceUnavailableError` here) and a `detail`, `status=error` lists
   `E`, and the socket pushed the error event and the `error` transition.
 - **Pause and interrupt a terminal conversation (`F05.pause-terminal`).**
-  Needs: `llm`
+  Needs: `deepseek`
   ```sh
   for CASE in "$A:finished" "$E:error"; do
     CID=${CASE%%:*}
@@ -555,7 +555,7 @@ control-agent-server api GET /api/conversations/count --query status=idle --chec
   tool result, so the history stays valid, and `T` finishes.
 - **Run capacity (`F05.run-capacity`).** One slot: `G` holds it on a hanging
   call while `Q` asks to run.
-  Needs: `llm`
+  Needs: `deepseek`
   ```sh
   control-agent-server conversation send "$Q" --text 'Reply with the single word ok, then finish.' --no-run
   control-agent-server conversation send "$G" --text 'hi' --no-run
@@ -685,7 +685,7 @@ control-agent-server api GET /api/conversations/count --query status=idle --chec
   restarted server is healthy.
 - **Statuses survive the restart (`F05.restart-keeps-status`).** Read-only
   checks after the previous bullet's restart.
-  Needs: `llm`
+  Needs: `deepseek`
   ```sh
   for CID in "$A" "$B" "$Q" "$R" "$T" "$L" "$M"; do
     control-agent-server api GET "/api/conversations/$CID" --check execution_status eq finished
