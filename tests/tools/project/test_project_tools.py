@@ -237,31 +237,9 @@ def test_message_posts_to_member_conversation(tmp_path, status, attention):
         "role": "user",
         "content": [{"type": "text", "text": "Also add docs"}],
         "run": True,
-        "delivery": "queue",
         "sender_conversation_id": state.id.hex,
     }
     assert observation.conversation_id == conversation["conversation_id"]
-    assert "when its current turn ends" in observation.text
-
-
-def test_message_now_steers_the_running_worker(tmp_path):
-    conversation = _conversation("running", "working")
-    server = _Server([conversation])
-    executor = MessageWorkerExecutor(
-        _conv_state(tmp_path), transport=httpx.MockTransport(server)
-    )
-
-    observation = executor(
-        MessageWorkerAction(
-            conversation_id=conversation["conversation_id"],
-            message="Stop, wrong branch",
-            when="now",
-        )
-    )
-
-    assert not observation.is_error, observation.text
-    (post,) = server.posts()
-    assert json.loads(post.content)["delivery"] == "steer"
     assert "a run was requested" in observation.text
 
 
@@ -283,7 +261,7 @@ def test_message_timeout_says_not_to_resend(tmp_path):
     assert "Do not send it again" in observation.text
 
 
-def test_message_now_refuses_conversation_waiting_for_confirmation(tmp_path):
+def test_message_refuses_conversation_waiting_for_confirmation(tmp_path):
     """Running it would approve the pending action, so nothing is sent."""
     conversation = _conversation("waiting_for_confirmation", "needs_you")
     server = _Server([conversation])
@@ -293,34 +271,13 @@ def test_message_now_refuses_conversation_waiting_for_confirmation(tmp_path):
 
     observation = executor(
         MessageWorkerAction(
-            conversation_id=conversation["conversation_id"],
-            message="go ahead",
-            when="now",
+            conversation_id=conversation["conversation_id"], message="go ahead"
         )
     )
 
     assert observation.is_error
     assert "would approve that action" in observation.text
     assert server.posts() == []
-
-
-def test_message_after_turn_waits_for_a_pending_approval(tmp_path):
-    """A queued message approves nothing; the server holds it for the turn."""
-    conversation = _conversation("waiting_for_confirmation", "needs_you")
-    server = _Server([conversation])
-    executor = MessageWorkerExecutor(
-        _conv_state(tmp_path), transport=httpx.MockTransport(server)
-    )
-
-    observation = executor(
-        MessageWorkerAction(
-            conversation_id=conversation["conversation_id"], message="next"
-        )
-    )
-
-    assert not observation.is_error, observation.text
-    (post,) = server.posts()
-    assert json.loads(post.content)["delivery"] == "queue"
 
 
 @pytest.mark.parametrize("status", ["paused", "error", "stuck"])
@@ -918,3 +875,46 @@ def test_memory_and_artifact_names_stay_in_the_project(tmp_path, name):
         assert "is not a file name" in observation.text
     assert all("/memory/" not in r.url.path for r in seen)
     assert all("/artifacts/" not in r.url.path for r in seen)
+
+
+def test_saved_message_worker_action_with_when_still_loads(tmp_path):
+    """Events saved while the server queue existed carry ``when``; they must load.
+
+    The server queue wrote ``when: "after_turn"`` on every message_worker action,
+    even when the agent left it out. Reopening such a conversation must give back
+    the action, not an unreadable-event stand-in, and the tool schema must not
+    offer ``when`` again.
+    """
+    from openhands.sdk.conversation.event_store import EventLog
+    from openhands.sdk.event import ActionEvent
+    from openhands.sdk.io import LocalFileStore
+    from openhands.sdk.llm import MessageToolCall, TextContent
+
+    action = MessageWorkerAction(conversation_id=uuid4().hex, message="Run tests")
+    event = ActionEvent(
+        source="agent",
+        thought=[TextContent(text="ask the worker")],
+        tool_call=MessageToolCall(
+            id="call-1",
+            name="message_worker",
+            arguments=action.model_dump_json(),
+            origin="completion",
+        ),
+        tool_name="message_worker",
+        tool_call_id="call-1",
+        llm_response_id="resp-1",
+        action=action,
+    )
+    fs = LocalFileStore(str(tmp_path))
+    EventLog(fs, "events").append(event)
+
+    (path,) = [p for p in (tmp_path / "events").iterdir() if p.suffix == ".json"]
+    saved = json.loads(path.read_text())
+    saved["action"]["when"] = "after_turn"  # as the queue-era server wrote it
+    path.write_text(json.dumps(saved))
+
+    reloaded = EventLog(LocalFileStore(str(tmp_path)), "events")[0]
+    assert isinstance(reloaded, ActionEvent)
+    assert isinstance(reloaded.action, MessageWorkerAction)
+    assert reloaded.action.message == "Run tests"
+    assert "when" not in MessageWorkerAction.model_json_schema()["properties"]

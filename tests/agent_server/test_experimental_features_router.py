@@ -186,6 +186,7 @@ async def test_every_feature_is_listed_and_off(client):
 
 def test_feature_tools_follow_the_flags():
     assert experimental_feature_tools({}) == []
+    assert experimental_feature_tools({"message_queue": True}) == []
     assert [t.name for t in experimental_feature_tools({"ask_user": True})] == [
         "ask_user"
     ]
@@ -207,7 +208,6 @@ def test_feature_tools_follow_the_flags():
     assert experimental_feature_tools({"factories": True}) == []
     assert experimental_feature_tools({"marketplace": True}) == []
     assert experimental_feature_tools({"inbox": True}) == []
-    assert experimental_feature_tools({"message_queue": True}) == []
 
 
 def _runtime() -> LaunchRuntime:
