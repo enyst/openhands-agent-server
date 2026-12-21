@@ -749,7 +749,8 @@ Preconditions:
   control-agent-server conversation wait "$DOC" --until finished --timeout 400
   BY="conversation:$(printf %s "$DOC" | tr -d -)"
   control-agent-server conversation events "$DOC" --kinds ObservationEvent --contains '<open_comments count=1>' --expect-min 1
-  control-agent-server conversation events "$DOC" --kinds ObservationEvent --contains 'qa-f36-launch' --expect-min 1
+  control-agent-server conversation events "$DOC" --kinds ObservationEvent --full --show 200 | jq -e '
+    [.events[] | select(.tool_name == "list_channels") | .. | .channels? | arrays] | flatten | index("qa-f36-launch") != null'
   control-agent-server api GET "/api/projects/$P2/artifacts/qa-f36-doc.md/versions" --check versions len-eq 2 \
     --check versions.0.version eq 2 --check versions.0.by eq "$BY" --check versions.0.by_name eq qa-f36-doc \
     --check versions.0.channel eq qa-f36-launch --save F36.documents-tool/versions
@@ -817,12 +818,13 @@ Preconditions:
     --expect 201 --field conversation_id)
   control-agent-server conversation wait "$AW" --run "$WL" --until finished --timeout 300
   jq -s -e --arg c "$(printf %s "$AW" | tr -d -)" '
-    (map(select(.route == "/api/projects/{project_id}/artifacts/from-conversation")) | length == 1
-      and .[0].credential == "internal" and .[0].subject == null and .[0].conversation == $c)
+    (map(select(.route == "/api/projects/{project_id}/artifacts/from-conversation" and .conversation == $c)) | length == 1
+      and .[0].credential == "internal" and .[0].subject == null)
     and (map(select(.route == "/api/projects")) | .[0].subject == "qa-member" and (.[0] | has("conversation") | not))' "$LOG"
   ```
-  The agent's save is logged with the conversation that made it; the
-  member's own project create is logged by subject, with no conversation.
+  The agent's save is logged with the conversation that made it (other
+  conversations, such as the coordinator woken by the child, may save too;
+  only this child's row is checked); the member's own project create is logged by subject, with no conversation.
 - **Project memory over REST (`F36.memory-rest`).**
   Requires: `F36.coordinator`
   ```sh
