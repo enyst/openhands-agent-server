@@ -305,7 +305,7 @@ Scripted bullets use the SDK's `TestLLM` (`--script`, or `make_llm(script=...)` 
 - `tool_concurrency_limit > 1` shares the conversation, filesystem and working directory between concurrent tools; races on shared state are the caller's problem unless the tool declares resource keys.
 - `ask_agent` copies the agent's LLM with streaming disabled; it is registered in `conversation.llm_registry` under usage id `ask-agent-llm`, so its cost shows up in the conversation stats separately from the agent's.
 - Example 18 and 28 run `conversation.run()` in a `threading.Thread`; join the thread before reading final state.
-- The `Conversation(...)` factory does not accept `max_budget_per_run` (`TypeError: Conversation.__new__() got an unexpected keyword argument`); only `LocalConversation(...)` takes it.
+- The `Conversation(...)` factory accepts `max_budget_per_run` and forwards it to the selected conversation implementation. `S01.max-budget` exercises the public factory and the local run cap.
 - `ConversationStateUpdateEvent`s are not delivered to `callbacks` in a local run; poll `conversation.state.execution_status` (from another thread) to watch status changes.
 - Once a run has ended STUCK, calling `run()` again is re-detected as STUCK straight away with no LLM call; only a new user message lets the agent continue.
 - `ConversationErrorEvent` is not exported from `openhands.sdk.event`; import it from `openhands.sdk.event.conversation_error`.
