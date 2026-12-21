@@ -153,6 +153,21 @@ def test_a_version_path_keeps_its_bytes_after_a_later_save(persistence_dir):
     assert current.read_bytes() == b"two"
 
 
+def test_a_file_without_a_numbered_copy_gets_one_before_it_is_sent(
+    persistence_dir,
+):
+    store = ProjectArtifactStore(persistence_dir)
+    pid = uuid4()
+    store.save(pid, "plan.md", io.BytesIO(b"one"), source="user", base_version=None)
+    # As saved before numbered copies existed.
+    (store._versions_dir(pid, "plan.md") / "1").unlink()
+    _, path = store.get_version(pid, "plan.md", 1)  # type: ignore[misc]
+
+    store.save(pid, "plan.md", io.BytesIO(b"two"), source="user", base_version=1)
+
+    assert path.read_bytes() == b"one"
+
+
 def test_the_same_bytes_make_no_version_when_the_record_has_no_digest(
     persistence_dir,
 ):
@@ -340,6 +355,12 @@ def test_an_underscore_inside_a_word_is_text():
     assert quote_found("order_id", plain_text("Use `order_id` here, _gently_."))
     assert not quote_found("order_id", plain_text("Use `orderid` here."))
     assert quote_found("gently", plain_text("Use it _gently_."))
+
+
+def test_code_is_quoted_as_written():
+    assert quote_found("_flag", plain_text("Set `_flag` and **go**."))
+    assert not quote_found("_flag", plain_text("Set `flag` and **go**."))
+    assert quote_found("a * b", plain_text("```\nx = a * b\n```\n"))
 
 
 # Channels

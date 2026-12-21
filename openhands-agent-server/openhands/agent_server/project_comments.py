@@ -213,20 +213,39 @@ _TABLE_PIPES = re.compile(r"\s*\|\s*")
 _SPACE = re.compile(r"\s+")
 
 
+_FENCED = re.compile(r"(?ms)^ {0,3}(`{3,}|~{3,})[^\n]*\n(.*?)^ {0,3}\1[`~]*[ \t]*$")
+_INLINE_CODE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", re.S)
+_HELD = re.compile("\x00(\\d+)\x00")
+
+
 def plain_text(markdown: str) -> str:
     """Markdown with its inline markers removed, whitespace folded to spaces.
 
-    Close enough to what the viewer renders to tell whether a quoted passage
-    is still in a document; it is not a Markdown renderer.
+    Code is kept as written: the viewer shows it literally, underscores and
+    asterisks included. Close enough to what the viewer renders to tell
+    whether a quoted passage is still in a document; it is not a Markdown
+    renderer.
     """
-    text = _LINK.sub(r"\1", markdown)
+    held: list[str] = []
+
+    def hold(text: str) -> str:
+        held.append(text)
+        return f"\x00{len(held) - 1}\x00"
+
+    text = _FENCED.sub(lambda m: hold(m.group(2)), markdown)
+    text = _INLINE_CODE.sub(lambda m: hold(m.group(2)), text)
+    text = _LINK.sub(r"\1", text)
     text = _LINE_START.sub("", text)
     text = _MARKERS.sub("", text)
     text = _TABLE_PIPES.sub(" ", text)
+    text = _HELD.sub(lambda m: held[int(m.group(1))], text)
     return _SPACE.sub(" ", text).strip()
 
 
 def quote_found(quote: str, plain: str) -> bool:
-    """Whether ``quote`` (rendered text) is in ``plain`` (see :func:`plain_text`)."""
-    needle = _SPACE.sub(" ", _MARKERS.sub("", quote)).strip()
+    """Whether ``quote`` (rendered text, so literal) is in ``plain``.
+
+    See :func:`plain_text`.
+    """
+    needle = _SPACE.sub(" ", quote).strip()
     return bool(needle) and needle in plain

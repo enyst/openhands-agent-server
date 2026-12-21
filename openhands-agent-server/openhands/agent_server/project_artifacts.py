@@ -247,8 +247,21 @@ class ProjectArtifactStore:
         path = folder / str(version)
         if current[0].version == version:
             # The numbered copy never changes, so a response that opens the
-            # file after a later save still sends this version's bytes.
-            return (current[0], path) if path.is_file() else current
+            # file after a later save still sends this version's bytes. A
+            # file saved before numbered copies existed gets one now, under
+            # the lock a save takes, from the bytes that are this version.
+            if not path.is_file():
+                with project_files_lock(self.persistence_dir, project_id):
+                    found = self.get(project_id, name)
+                    if found is None:
+                        return None
+                    if found[0].version != version:
+                        return self.get_version(project_id, name, version)
+                    if not path.is_file():
+                        folder.mkdir(parents=True, exist_ok=True)
+                        _link_or_copy(found[1], path)
+                    current = found
+            return current[0], path
         record = self._read_meta(folder / f"{version}.json")
         if record is None or not path.is_file():
             return None
