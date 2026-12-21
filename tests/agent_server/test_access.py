@@ -6,7 +6,7 @@ import json
 import re
 import time
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
@@ -28,6 +28,7 @@ from openhands.agent_server.dependencies import (
 )
 from openhands.agent_server.event_service import EventService
 from openhands.sdk.errors import Conflict
+from openhands.sdk.utils.internal_credential import internal_credential_headers
 from tests.agent_server.conftest import Issuer, bearer
 
 
@@ -661,3 +662,32 @@ def test_reader_state_update_has_no_llm_headers():
     assert hide_llm_headers(other) == other
     cleared = {"kind": "ConversationStateUpdateEvent", "key": "security_analyzer"}
     assert hide_llm_headers(cleared) == cleared  # search leaves out a null value
+
+
+def test_a_members_messages_carry_their_name(make_client, writer, tmp_path):
+    """The author comes from the token, whatever the request says."""
+    text = {"content": [{"type": "text", "text": "hi"}]}
+    forged = {**text, "author": {"id": "member:1", "name": "Someone else"}}
+    with (
+        patch.object(EventService, "run", AsyncMock()),
+        make_client(conversations_path=tmp_path / "c") as client,
+    ):
+        started = client.post(
+            "/api/conversations",
+            headers=writer,
+            json={
+                "agent": {"kind": "Agent", "llm": {"model": "test"}, "tools": []},
+                "workspace": {"kind": "LocalWorkspace", "working_dir": str(tmp_path)},
+                "initial_message": forged,
+            },
+        )
+        events = f"/api/conversations/{started.json()['id']}/events"
+        assert client.post(events, headers=writer, json=forged).is_success
+        internal = internal_credential_headers()
+        assert client.post(events, headers=internal, json=text).is_success
+        page = client.get(f"{events}/search", headers=writer).json()["items"]
+
+    messages = [e for e in page if e["kind"] == "MessageEvent"]
+    engel = {"id": "member:6080905", "name": "Engel"}
+    assert [m.get("author") for m in messages] == [engel, engel, None]
+    assert all(m.get("sender") is None for m in messages)

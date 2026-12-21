@@ -1,5 +1,7 @@
 from typing import Annotated, Final, Literal
 
+from pydantic import BaseModel
+
 from openhands.sdk.utils.masking import SkipSecretMasking
 
 
@@ -26,3 +28,10 @@ event whose id is ``__root__``"."""
 
 ToolCallID = UnmaskedID
 """Type alias for tool call IDs."""
+
+
+class MessageAuthor(BaseModel):
+    """The signed-in member who sent a user message, for display only."""
+
+    id: UnmaskedID
+    name: str | None = None

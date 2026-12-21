@@ -10,6 +10,7 @@ from enum import StrEnum
 
 from openhands.agent_server.config import Config
 from openhands.agent_server.jwt_auth import API_READ_SCOPE, API_SCOPE, verify_token
+from openhands.sdk.event import MessageAuthor
 from openhands.sdk.utils.internal_credential import is_internal_credential
 
 
@@ -39,8 +40,15 @@ class Principal:
     # Keys, the internal credential and ``api`` tokens write; only a token
     # carrying ``api:read`` alone is a reader.
     role: Role = Role.WRITE
-    # A token's display name for its subject, for the write log only.
+    # A token's display name for its subject; nothing decides access by it.
     name: str | None = None
+
+    @property
+    def author(self) -> MessageAuthor | None:
+        """The member to show on messages this caller sends; ``None`` for keys."""
+        if self.subject is None:
+            return None
+        return MessageAuthor(id=self.subject, name=self.name)
 
 
 ANONYMOUS = Principal(CredentialKind.ANONYMOUS)

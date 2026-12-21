@@ -27,7 +27,7 @@ from openhands.sdk.agent.stream_context import (
     StreamStarted,
 )
 from openhands.sdk.conversation.event_store import EventLog
-from openhands.sdk.event import MessageEvent, StreamingDeltaEvent
+from openhands.sdk.event import MessageAuthor, MessageEvent, StreamingDeltaEvent
 from openhands.sdk.event.conversation_state import ConversationStateUpdateEvent
 from openhands.sdk.io import InMemoryFileStore
 
@@ -586,7 +586,7 @@ class _LockedEventService:
     async def unsubscribe_from_stream_progress(self, subscriber_id) -> bool:
         return True
 
-    async def send_message(self, message: Message, run: bool) -> None:
+    async def send_message(self, message: Message, run: bool, author) -> None:
         self.sending.set()
         await self.step_done.wait()
         self.saved.append(message)
@@ -662,11 +662,14 @@ async def test_a_frame_that_arrives_with_the_close_is_still_saved():
     ws = _FakeWebSocket()
     writer = _ConnectionWriter(ws)  # type: ignore[arg-type]
     writer.start()
+    member = Principal(CredentialKind.JWT, subject="member:1", name="Engel")
     saved: list[Message] = []
+    authors: list[MessageAuthor | None] = []
 
     class _Service:
-        async def send_message(self, message, run):
+        async def send_message(self, message, run, author):
             saved.append(message)
+            authors.append(author)
 
     async def receive_json():
         writer.closed_event.set()
@@ -675,9 +678,11 @@ async def test_a_frame_that_arrives_with_the_close_is_still_saved():
     ws.receive_json = receive_json  # type: ignore[attr-defined]
 
     await asyncio.wait_for(
-        _inbound_loop(uuid4(), ws, _Service(), writer, Config(), _WRITER),  # type: ignore[arg-type]
+        _inbound_loop(uuid4(), ws, _Service(), writer, Config(), member),  # type: ignore[arg-type]
         timeout=5,
     )
     await writer.aclose()
+
+    assert authors == [MessageAuthor(id="member:1", name="Engel")]
 
     assert [m.content[0].text for m in saved] == ["last words"]  # type: ignore[union-attr]

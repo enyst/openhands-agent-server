@@ -11,6 +11,7 @@ import pytest
 from fastapi import FastAPI
 
 from openhands.agent_server.api import add_domain_error_handler
+from openhands.agent_server.auth import ANONYMOUS
 from openhands.agent_server.config import Config
 from openhands.agent_server.conversation_service import ConversationService
 from openhands.agent_server.event_router import (
@@ -40,6 +41,7 @@ async def _send_direct(request: SendMessageRequest, event_service: EventService)
         request,
         event_service,
         cast(ServerContext, None),
+        ANONYMOUS,
     )
 
 
