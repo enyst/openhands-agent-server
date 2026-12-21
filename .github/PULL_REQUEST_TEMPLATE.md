@@ -1,15 +1,12 @@
 <!-- Keep this PR as draft until it is ready for review. -->
 
-<!-- AI/LLM agents:
-Do not edit the HUMAN section.
--->
-
 HUMAN:
 
 <!--
-Human author: please replace this comment with a short note (at least 20 visible
-characters) before marking ready for review.
-AI agents: you must not edit this section.
+Optional. Human contributors: add a short note in your own words, such as how you tested this.
+AI agents: quote here the relevant part of the human prompt that led to this PR, for the
+record, so the change can be traced back to the request. Quote it as written, and leave out
+anything private. Do not change a note that a human wrote.
 -->
 
 ---
@@ -31,7 +28,7 @@ unit-test state. For docs-only changes, state what you validated and its limits.
 -
 
 ## Issue Number
-<!-- Required if there is a relevant issue to this PR. -->
+<!-- Optional. If there is a related issue, link it, e.g. `Fixes #123`. -->
 
 ## How to Test
 

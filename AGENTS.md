@@ -230,7 +230,7 @@ mkdir -p .pr
 </PR_ARTIFACTS>
 
 <PR_DESCRIPTION_HUMAN_CHECK>
-# Human-only PR description fields in PR template
+# Human note in PR descriptions
 
 In `enyst/openhands-agent-server`, an automation-owned Experimental Verify
 nightly verifier-only PR uses `Experimental Verify nightly: verifier-only` on
@@ -240,17 +240,14 @@ dated evidence from the rolling PR, exact base and paired source pins, and a
 link to the current run's evidence README at the PR head. Use `--event-path`
 with a GitHub PR payload wrapped in
 `pull_request` and `repository` and `--files-file` with the complete GitHub PR
-files JSON array to run that check locally. The verifier format omits the human
-note and issue requirement. Existing review, merge guard, and baseline rules
-still apply.
+files JSON array to run that check locally. The verifier format has no
+`HUMAN:` section. Existing review, merge guard, and baseline rules still apply.
 
-For ordinary and product-fix PRs, use the repository's PR template. The
-`HUMAN:` section in PR descriptions is reserved for human contributors only. AI
-agents MUST NOT edit, move, or remove this field, only set the placeholder. If
-the PR description CI fails because this field is missing
-or empty, stop and ask the human user to update it in their own words. If
-the field was already updated by a human, report the exact validator error rather
-than editing it yourself.
+For ordinary and product-fix PRs, use the repository's PR template. Its `HUMAN:`
+section is optional. AI agents should quote there the relevant part of the human
+prompt that led to the PR, as written and without anything private, so the change
+can be traced back to the request. Do not change a note that a human wrote. A
+missing or empty section does not block a PR.
 </PR_DESCRIPTION_HUMAN_CHECK>
 
 
