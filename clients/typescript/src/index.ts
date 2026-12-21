@@ -285,8 +285,6 @@ export type {
   ACPAgentConfig,
   ACPConversationInfo,
   SendMessageRequest,
-  MessageDelivery,
-  QueuedMessage,
   ConfirmationResponseRequest,
   CreateConversationRequest,
   CreateACPConversationRequest,
