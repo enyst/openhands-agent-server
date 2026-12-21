@@ -1252,3 +1252,238 @@ def test_deepseek_preset_prints_the_active_model_for_recipe_checks(monkeypatch, 
     assert saved == [
         ("deepseek-flash", "litellm_proxy/deepseek-v4.1-flash", "https://proxy.example")
     ]
+
+
+_FAKE_SERVER = """
+import json, os, sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+host, port, record = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+with open(record, "a") as f:
+    f.write(json.dumps({
+        "cwd": os.getcwd(), "pid": os.getpid(), "argv": sys.argv[4:], "env": {
+        k: os.environ.get(k) for k in (
+            "OPENHANDS_BUILD_GIT_SHA",
+            "OPENHANDS_AGENT_SERVER_CONFIG_PATH",
+            "HOME",
+            "QA_SERVER_ENV",
+            "QA_RUN_ENV",
+        )}}) + "\\n")
+
+
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = {"status": "ok"}
+        if self.path == "/server_info":
+            sha = os.environ["OPENHANDS_BUILD_GIT_SHA"]
+            body = {"version": "x", "build_git_sha": sha}
+        data = json.dumps(body).encode()
+        self.send_response(200)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+ThreadingHTTPServer((host, port), H).serve_forever()
+"""
+
+
+def test_launch_runs_another_server_command_in_its_own_checkout(
+    tmp_path, monkeypatch, capsys
+):
+    server_dir = tmp_path / "other-server"
+    server_dir.mkdir()
+    (server_dir / "serve.py").write_text(_FAKE_SERVER)
+    for args in (
+        ["init", "-q", "-b", "main"],
+        ["add", "serve.py"],
+        [
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit",
+            "-qm",
+            "fake server",
+        ],
+    ):
+        subprocess.run(["git", *args], cwd=server_dir, check=True)
+    sha = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=server_dir, text=True
+    ).strip()
+    record = tmp_path / "starts.jsonl"
+    monkeypatch.setenv(cas.HOME_ENV, str(tmp_path / "runs"))
+    monkeypatch.delenv(cas.RUN_ENV, raising=False)
+    # Braces other than {host} and {port}, as in JSON, reach the server as is.
+    command = (
+        f"""{sys.executable} serve.py {{host}} {{port}} {record} '{{"label":"blue"}}'"""
+    )
+
+    code, out = _run(
+        capsys,
+        "launch",
+        "--new",
+        "--no-auth",
+        "--force",
+        "--timeout",
+        "30",
+        "--server-command",
+        command,
+        "--server-dir",
+        str(server_dir),
+        "--server-env",
+        "QA_SERVER_ENV=kept",
+        "--env",
+        "QA_RUN_ENV=dropped",
+    )
+    launched = json.loads(out)
+    assert code == 0, out
+    assert launched["build_sha"] == sha
+    run = launched["run"]
+    try:
+        start = json.loads(record.read_text().splitlines()[0])
+        assert start["argv"] == ['{"label":"blue"}']
+        assert start["env"]["QA_SERVER_ENV"] == "kept"
+        assert start["env"]["QA_RUN_ENV"] == "dropped"
+        assert start["cwd"] == str(server_dir.resolve())
+        assert start["env"]["OPENHANDS_BUILD_GIT_SHA"] == sha
+        assert start["env"]["HOME"] == str(Path(run) / "home")
+        assert start["env"]["OPENHANDS_AGENT_SERVER_CONFIG_PATH"].endswith(
+            "config.json"
+        )
+
+        with pytest.raises(SystemExit):
+            cas.main(["build-sha", "--print", "--run", run])
+        assert capsys.readouterr().out.strip() == sha
+
+        code, out = _run(capsys, "doctor", "--run", run)
+        checks = {c["name"]: c for c in json.loads(out)["checks"]}
+        assert checks["server-info"]["ok"], checks["server-info"]
+
+        code, out = _run(capsys, "restart", "--run", run)
+        assert code == 0, out
+        starts = [json.loads(line) for line in record.read_text().splitlines()]
+        assert len(starts) == 2 and starts[1]["pid"] != starts[0]["pid"]
+
+        # The checkout moves; the next start reports the commit it runs.
+        subprocess.run(
+            [
+                "git",
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "move",
+            ],
+            cwd=server_dir,
+            check=True,
+        )
+        moved = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=server_dir, text=True
+        ).strip()
+        code, out = _run(capsys, "restart", "--run", run)
+        assert code == 0, out
+        last = json.loads(record.read_text().splitlines()[-1])
+        assert last["env"]["OPENHANDS_BUILD_GIT_SHA"] == moved
+        with pytest.raises(SystemExit):
+            cas.main(["build-sha", "--print", "--run", run])
+        assert capsys.readouterr().out.strip() == moved
+        code, out = _run(capsys, "doctor", "--run", run)
+        checks = {c["name"]: c for c in json.loads(out)["checks"]}
+        assert checks["server-info"]["ok"], checks["server-info"]
+
+        # --reset-config drops --env, but the command's own environment stays.
+        code, out = _run(capsys, "restart", "--reset-config", "--run", run)
+        assert code == 0, out
+        last = json.loads(record.read_text().splitlines()[-1])
+        assert last["env"]["QA_SERVER_ENV"] == "kept"
+        assert last["env"]["QA_RUN_ENV"] is None
+    finally:
+        cas.main(["stop", "--run", run])
+
+
+def test_build_sha_of_an_attached_run(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv(cas.HOME_ENV, str(tmp_path / "runs"))
+    monkeypatch.delenv(cas.RUN_ENV, raising=False)
+    url = "http://127.0.0.1:9"
+    head = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=cas.REPO_ROOT, text=True
+    ).strip()
+
+    for flags, expected in (([], head), (["--build-sha", "abc123"], "abc123")):
+        with pytest.raises(SystemExit):
+            cas.main(["attach", "--url", url, "--print-run", *flags])
+        run = capsys.readouterr().out.strip()
+        with pytest.raises(SystemExit):
+            cas.main(["build-sha", "--print", "--run", run])
+        assert capsys.readouterr().out.strip() == expected
+
+
+def test_doctor_checks_an_attached_server_against_its_pin(
+    tmp_path, monkeypatch, capsys
+):
+    """attach --build-sha pins the commit doctor expects; without it, any."""
+    monkeypatch.setenv(cas.HOME_ENV, str(tmp_path / "runs"))
+    monkeypatch.delenv(cas.RUN_ENV, raising=False)
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 (http.server API)
+            body = {"status": "ok"}
+            if self.path == "/server_info":
+                body = {"build_git_sha": "aaa111", "version": "0"}
+            data = json.dumps(body).encode()
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, format, *args):  # noqa: A002
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}"
+
+    def server_info_ok(*flags):
+        with pytest.raises(SystemExit):
+            cas.main(["attach", "--url", url, "--print-run", *flags])
+        run = capsys.readouterr().out.strip()
+        with suppress(SystemExit):
+            cas.main(["doctor", "--run", run])
+        checks = {c["name"]: c for c in json.loads(capsys.readouterr().out)["checks"]}
+        return checks["server-info"]["ok"]
+
+    try:
+        assert server_info_ok()  # unpinned: the commit is unknown
+        assert server_info_ok("--build-sha", "aaa111")
+        assert not server_info_ok("--build-sha", "bbb222")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["--server-command", "true"],
+        ["--server-dir", "."],
+        ["--server-env", "A=1"],
+    ],
+    ids=["command-without-dir", "dir-without-command", "env-without-command"],
+)
+def test_launch_server_command_and_dir_go_together(
+    tmp_path, monkeypatch, capsys, flags
+):
+    monkeypatch.setenv(cas.HOME_ENV, str(tmp_path / "runs"))
+    code, out = _run(capsys, "launch", "--new", "--force", *flags)
+    assert code == 2
+    assert not (tmp_path / "runs").exists() or not any((tmp_path / "runs").iterdir())

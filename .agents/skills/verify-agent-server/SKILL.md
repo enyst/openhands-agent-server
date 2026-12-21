@@ -108,14 +108,25 @@ control-agent-server stop                       # stops only this run; evidence 
   the config), `--config-json '{...}'` (any other config field), `--vscode`,
   `--preload-tools`, and `--checkout PATH` (another worktree, for a baseline).
   Nested launches in a map recipe inherit the selected checkout; an explicit
-  `--checkout` overrides it.
+  `--checkout` overrides it. `--server-command CMD --server-dir DIR` runs
+  another implementation of the same API instead of the Python server, in
+  `DIR`, with the same private environment and config file (`{host}` and
+  `{port}` in `CMD` are filled in, and no other braces); restarts and logs
+  work as for the Python server, and the feature map still comes from this
+  checkout. `--server-env K=V` gives the command the environment it needs to
+  run (a toolchain's `PATH`, say); unlike `--env`, `restart --reset-config`
+  keeps it. Each start rereads the commit of the checkout it runs, so a
+  restart after a checkout moved reports the new commit.
   `attach --url ... --key-env VAR` drives a server you did not launch (a Docker
   image, the PyInstaller binary, a remote sandbox); `stop` never kills it.
+  `--build-sha SHA` names the commit it was built from (default: this
+  checkout's HEAD); doctor then checks the server reports it, and without the
+  flag it accepts any commit from an attached server.
   Launch refuses to start with less than about 1 GB free: a run with a model
   conversation holds 300 to 600 MB.
 - **Doctor** checks the process group, that this run owns its port, `/alive`,
   `/health`, `/ready`, `/server_info` (version, and that `build_git_sha` is the
-  checkout's HEAD), that a missing key is rejected (401) and the run's key
+  commit the server was built from: `build-sha` prints it), that a missing key is rejected (401) and the run's key
   accepted, that a rotated-out key is rejected, the OpenAPI document, WebSocket
   first-frame auth (bad key closes with 4001), and tracebacks in the log. Run it
   first, after every surprising failure, and before blaming the product.

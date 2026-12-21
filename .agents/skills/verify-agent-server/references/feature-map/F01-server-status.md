@@ -55,8 +55,9 @@ Preconditions:
 
 - A baseline run is live and exported (`launch --new`), `doctor` is ok. No
   LLM profile is needed.
-- Commands run from the repository root, so `git rev-parse HEAD` names the
-  served checkout. `jq` is installed.
+- `jq` is installed. `control-agent-server build-sha --print` names the
+  commit the server was built from: this checkout's HEAD, or `--server-dir`'s
+  for a `--server-command` run.
 - The static-files, DEBUG and preload bullets restart the run with
   `--config-json`/`--env` and end with `restart --reset-config`, so they come
   last. The block below creates the run-owned fixture directory every bullet
@@ -88,7 +89,7 @@ Preconditions:
   without a key.
   ```sh
   control-agent-server api GET /server_info --auth none --expect 200 \
-    --check build_git_sha eq "$(git rev-parse HEAD)" \
+    --check build_git_sha eq "$(control-agent-server build-sha --print)" \
     --check capabilities contains idempotent_conversation_create_v1 \
     --check capabilities contains tool_catalog_v1 \
     --check capabilities contains agent_launch_pipeline_v1 \
@@ -104,7 +105,7 @@ Preconditions:
 - **Root alias (`F01.root-info`).** `/` serves the same document.
   ```sh
   control-agent-server api GET /server_info --auth none --expect 200 --quiet --raw-out "$F01/server_info.json"
-  control-agent-server api GET / --auth none --expect 200 --check build_git_sha eq "$(git rev-parse HEAD)" \
+  control-agent-server api GET / --auth none --expect 200 --check build_git_sha eq "$(control-agent-server build-sha --print)" \
     --raw-out "$F01/root.json" --save F01.root-info/root
   diff <(jq -S 'del(.uptime, .idle_time)' "$F01/server_info.json") <(jq -S 'del(.uptime, .idle_time)' "$F01/root.json")
   ```
@@ -195,14 +196,14 @@ Preconditions:
   control-agent-server api GET "$M/%2e%2e/server_info" --auth none --expect 404 --save F01.static-files/escape
   control-agent-server api GET /api/conversations/count --auth none --expect 401
   control-agent-server api GET /api/conversations/count --expect 200
-  control-agent-server api GET /server_info --auth none --expect 200 --check build_git_sha eq "$(git rev-parse HEAD)" \
+  control-agent-server api GET /server_info --auth none --expect 200 --check build_git_sha eq "$(control-agent-server build-sha --print)" \
     --check capabilities contains tool_catalog_v1
   mv "$S/index.html" "$S/index.moved"
   control-agent-server api GET / --auth none --expect 302 --check-header location eq /static/ --save F01.static-files/no-index
   control-agent-server api GET "$M/" --auth none --expect 404
   mv "$S/index.moved" "$S/index.html"
   control-agent-server restart --config-json "{\"static_files_path\": \"$F01/static-missing\"}"
-  control-agent-server api GET / --auth none --expect 200 --check build_git_sha eq "$(git rev-parse HEAD)" \
+  control-agent-server api GET / --auth none --expect 200 --check build_git_sha eq "$(control-agent-server build-sha --print)" \
     --save F01.static-files/missing-dir
   control-agent-server api GET "$M/qa.json" --auth none --expect 404
   control-agent-server restart --reset-config
@@ -307,9 +308,10 @@ Preconditions:
   the refresh stops when the run ends or is interrupted. Orchestrators use it
   to reap idle sandboxes.
 - `build_git_sha` and `build_git_ref` come from `OPENHANDS_BUILD_GIT_SHA` and
-  `OPENHANDS_BUILD_GIT_REF`; `launch` sets them from the checkout. A server
-  started another way reports `unknown`, which is why `doctor` compares the
-  SHA only for launched runs.
+  `OPENHANDS_BUILD_GIT_REF`; `launch` sets them from the checkout (from
+  `--server-dir` for a `--server-command` run). A server started another way
+  reports `unknown`, which is why `doctor` compares the SHA only for launched
+  runs.
 - `uptime` and `idle_time` are whole seconds serialized as floats (`12.0`);
   compare them with `--check ... lt`, not with the shell's integer `test`.
 - Dotted `--check` and `--field` paths may contain slashes and braces
