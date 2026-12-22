@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import gc
 import json
+import logging
 import os
 import signal
 import sys
@@ -56,6 +57,7 @@ from openhands.sdk.agent.acp_agent import (
     _stringify_acp_error_data,
     _strip_inherited_npm_env,
     _warn_auth_selection_failure,
+    _warn_unknown_acp_pricing,
     _with_codex_base_url,
 )
 from openhands.sdk.agent.acp_file_credentials import (
@@ -3945,6 +3947,66 @@ class TestACPAgentTelemetry:
         assert agent.llm.metrics.cost_by_currency == {"EUR": pytest.approx(2.0)}
         assert len(agent.llm.metrics.costs) == 1
 
+    @pytest.mark.parametrize("initial_cost", [0.0, 1.0])
+    def test_step_missing_cumulative_cost_does_not_add_estimate(
+        self, tmp_path, initial_cost
+    ):
+        agent = _make_agent(acp_model="priced-model")
+        for cost in [
+            (initial_cost, 128000, "EUR"),
+            None,
+            (1.25, 128000, "EUR"),
+        ]:
+            _, conversation = self._make_step_fixtures(
+                tmp_path,
+                agent=agent,
+                usage={"input": 100, "output": 50},
+                cost=cost,
+            )
+            with patch(
+                "openhands.sdk.agent.acp_agent._estimate_cost_from_tokens",
+                return_value=0.5,
+            ) as estimate:
+                agent.step(conversation, on_event=lambda _: None)
+            estimate.assert_not_called()
+            if cost is None:
+                assert agent.llm.metrics.accumulated_cost == pytest.approx(
+                    initial_cost
+                )
+
+        assert agent.llm.metrics.cost_by_currency == {"EUR": pytest.approx(1.25)}
+        assert agent.llm.metrics.accumulated_cost == pytest.approx(1.25)
+
+    def test_step_derives_cache_and_thought_cost_without_provider_report(
+        self, tmp_path
+    ):
+        agent = _make_agent(acp_model="priced-model")
+        _, conversation = self._make_step_fixtures(
+            tmp_path,
+            agent=agent,
+            usage={"cache_read": 900, "cache_write": 50, "thought": 30},
+            cost=None,
+        )
+        mock_litellm = MagicMock()
+        mock_litellm.model_cost = {
+            "priced-model": {
+                "input_cost_per_token": 5e-7,
+                "output_cost_per_token": 3e-6,
+                "cache_read_input_token_cost": 1e-7,
+                "cache_creation_input_token_cost": 6e-7,
+            }
+        }
+        with patch.dict("sys.modules", {"litellm": mock_litellm}):
+            agent.step(conversation, on_event=lambda _: None)
+
+        usage = agent.llm.metrics.token_usages[0]
+        assert usage.cache_read_tokens == 900
+        assert usage.cache_write_tokens == 50
+        assert usage.reasoning_tokens == 30
+        assert agent.llm.metrics.accumulated_cost == pytest.approx(
+            900 * 1e-7 + 50 * 6e-7 + 30 * 3e-6
+        )
+
     def test_step_no_cost_when_usage_update_missing(self, tmp_path):
         """No cost is recorded when PromptResponse arrives without UsageUpdate."""
         agent, conversation = self._make_step_fixtures(
@@ -6475,6 +6537,112 @@ class TestEstimateCostFromTokens:
             assert (
                 _estimate_cost_from_tokens("gemini-3-flash-preview", 1000, 500) == 0.0
             )
+
+
+    def test_cache_and_reasoning_tokens_are_priced(self):
+        """Cache and thought buckets are additive in ACP, so they add cost.
+
+        ``Usage.total_tokens`` is documented as the sum of all token types, so
+        ``cached_read_tokens`` is not contained in ``input_tokens`` the way
+        litellm/OpenAI report it.
+        """
+        mock_cost_map = {
+            "gemini-3-flash-preview": {
+                "input_cost_per_token": 5e-07,
+                "output_cost_per_token": 3e-06,
+                "cache_read_input_token_cost": 1e-07,
+                "cache_creation_input_token_cost": 6e-07,
+            }
+        }
+        mock_litellm = MagicMock()
+        mock_litellm.model_cost = mock_cost_map
+        with patch.dict("sys.modules", {"litellm": mock_litellm}):
+            cost = _estimate_cost_from_tokens(
+                "gemini-3-flash-preview",
+                1000,
+                500,
+                cache_read_tokens=900,
+                cache_write_tokens=50,
+                reasoning_tokens=30,
+            )
+
+        assert cost == pytest.approx(
+            1000 * 5e-07 + 500 * 3e-06 + 900 * 1e-07 + 50 * 6e-07 + 30 * 3e-06
+        )
+
+    def test_cache_tokens_fall_back_to_input_rate(self):
+        """Models without cache-specific rates price cache tokens as input."""
+        mock_cost_map = {
+            "some-model": {
+                "input_cost_per_token": 5e-07,
+                "output_cost_per_token": 3e-06,
+            }
+        }
+        mock_litellm = MagicMock()
+        mock_litellm.model_cost = mock_cost_map
+        with patch.dict("sys.modules", {"litellm": mock_litellm}):
+            cost = _estimate_cost_from_tokens(
+                "some-model", 0, 0, cache_read_tokens=100, cache_write_tokens=100
+            )
+
+        assert cost == pytest.approx(200 * 5e-07)
+
+    def test_explicit_zero_cache_rate_is_free(self):
+        """A rate of 0 means free, not missing.
+
+        ``deepseek/deepseek-chat`` and 30 other entries in litellm's cost map
+        set ``cache_creation_input_token_cost`` to 0, and 17 do the same for
+        ``cache_read_input_token_cost``.
+        """
+        mock_cost_map = {
+            "free-cache-model": {
+                "input_cost_per_token": 5e-07,
+                "output_cost_per_token": 3e-06,
+                "cache_read_input_token_cost": 0.0,
+                "cache_creation_input_token_cost": 0.0,
+            }
+        }
+        mock_litellm = MagicMock()
+        mock_litellm.model_cost = mock_cost_map
+        with patch.dict("sys.modules", {"litellm": mock_litellm}):
+            cost = _estimate_cost_from_tokens(
+                "free-cache-model",
+                100,
+                0,
+                cache_read_tokens=1000,
+                cache_write_tokens=1000,
+            )
+
+        assert cost == pytest.approx(100 * 5e-07)
+
+    def test_unknown_model_warns(self, caplog):
+        """An unpriced model is surfaced instead of silently recording $0."""
+        _warn_unknown_acp_pricing.cache_clear()
+        with caplog.at_level(logging.WARNING):
+            assert _estimate_cost_from_tokens("unpriced-model-abc", 100, 50) == 0.0
+
+        assert any(
+            "unpriced-model-abc" in record.message for record in caplog.records
+        ), caplog.text
+
+    def test_unknown_model_warns_only_once_per_model(self, caplog):
+        """The warning does not repeat on every turn for the same model."""
+        _warn_unknown_acp_pricing.cache_clear()
+        with caplog.at_level(logging.WARNING):
+            _estimate_cost_from_tokens("unpriced-model-def", 100, 50)
+            _estimate_cost_from_tokens("unpriced-model-def", 100, 50)
+            _estimate_cost_from_tokens("unpriced-model-def", 100, 50)
+
+        matching = [r for r in caplog.records if "unpriced-model-def" in r.message]
+        assert len(matching) == 1, caplog.text
+
+    def test_zero_tokens_does_not_warn_for_unknown_model(self, caplog):
+        """A turn with no tokens is not an unpriced-model problem."""
+        _warn_unknown_acp_pricing.cache_clear()
+        with caplog.at_level(logging.WARNING):
+            assert _estimate_cost_from_tokens("unpriced-model-ghi", 0, 0) == 0.0
+
+        assert not [r for r in caplog.records if "unpriced-model-ghi" in r.message]
 
 
 # ---------------------------------------------------------------------------
