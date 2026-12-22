@@ -43,6 +43,7 @@ Examples: `examples/01_standalone_sdk/06_interactive_terminal_w_reasoning.py`, `
 - `S04.stats`: `conversation.conversation_stats` keeps `Metrics` per LLM `usage_id`, combines them with `get_combined_metrics()`, restores them on resume, and stats update events carry a snapshot rather than the full history. Unit: `tests/sdk/conversation/test_conversation_stats.py`, `tests/sdk/conversation/test_stats_update_event_snapshot.py`. Example: `examples/01_standalone_sdk/11_async.py` (prints cost). Real-LLM: none.
 - `S04.title-and-tags`: `generate_title(llm=None, max_length=50)` asks an LLM (the agent's by default) for a title from the first user message, falls back to truncation on error, and strips reasoning text; `tags={...}` keys must be lowercase alphanumeric. Unit: `tests/sdk/conversation/test_generate_title.py`, `tests/sdk/conversation/test_tags.py`. Example: `examples/01_standalone_sdk/48_conversation_fork.py` (`title=`). Real-LLM: none.
 - `S04.conversation-sender`: `conversation_sender(conversation_id)` (`openhands.sdk.conversation.types`) is `CONVERSATION_SENDER_PREFIX` (`"conversation:"`) plus the id's hex; `send_message(text, sender=...)` records it on the saved user `MessageEvent`, a plain `send_message` records no sender, and both survive a reload from `persistence_dir`. Unit: **none (untested)** in the SDK; `tests/agent_server/test_event_router.py` covers the server's use of it. Example: none. Real-LLM: none.
+- `S04.message-author`: `send_message(text, author=MessageAuthor(...))` retains display attribution on the saved user event across reload, leaves `sender` empty, and keeps attribution out of the model message. Plain and relayed events omit `author`. Unit: `tests/sdk/conversation/local/test_send_message_during_step.py`. Example: none. Real-LLM: none.
 - `S04.resolution-verdict`: `verdict_from_judgments(judgments)` (`openhands.sdk.conversation.resolution`) turns the seven yes/no judgments of `RESOLUTION_QUESTIONS` into a `ResolutionVerdict`: `owed` `nothing` (resolved) only when `handled` and `task_done` are both at least 0.85 and every hand-off stays below 0.2; otherwise the strongest hand-off at or above 0.5 (`answer`, `review`, `decide`, `check`), else `unfinished` when the work is not done, else `unclear`; `probability` is `min(handled, task_done, 1 - strongest hand-off)`, `needs_user` is true only for a question, review, choice or check (not a reported problem), and judgments are clamped to 0..1, a non-numeric one counting as 0. Unit: `tests/sdk/conversation/test_resolution.py`. Example: none. Real-LLM: none.
 - `S04.resolution-judge`: `resolution_judge(fallback_llm, LLMProfileStore(...), cipher=None)` loads the saved LLM profile `resolution_judge`, first saving a copy of the fallback LLM under that name (with its key, encrypted on disk when a cipher is given) when the store has none; an existing profile wins over a later fallback. The returned `LLMDecisionModel` runs on that profile with a 60 s timeout and no LLM-level retries (`usage_id` `resolution_judge`), and `await judge_resolution(judge, ResolutionState(...))` sends the turn and every question in one chat request and returns the verdict with the profile's model; a reply that is not JSON raises `ValueError` after one request. Unit: `tests/sdk/conversation/test_resolution.py`. Example: none. Real-LLM: none.
 
@@ -61,6 +62,7 @@ Examples: `examples/01_standalone_sdk/06_interactive_terminal_w_reasoning.py`, `
 - `conversation.fork(conversation_id=, agent=, title=, tags=, reset_metrics=True, from_event_id=)`, `conversation.navigate_to(event_id)`: `S04.fork`, `S04.fork-branch`; `LocalConversation(..., cipher=Cipher(key))` (`openhands.sdk.utils.cipher`; the `Conversation` factory does not take a cipher): `S04.fork-keeps-secrets`, `S04.cipher-any-key`.
 - `openhands.sdk.conversation.goal.run_goal`, `GoalController`, `judge_goal`: `S04.goal-loop`; `GoalAsked` (a round that ended on an `ask_user` question, `openhands.tools.ask_user`, see S16): `S04.goal-asked`, `S04.goal-asked-branch`.
 - `openhands.sdk.conversation.types.conversation_sender`, `CONVERSATION_SENDER_PREFIX`, `conversation.send_message(..., sender=...)`: `S04.conversation-sender`. `openhands.sdk.conversation.resolution` (`verdict_from_judgments`, `resolution_judge`, `judge_resolution`, `ResolutionState`, `ResolutionVerdict`, `LLMDecisionModel`, `RESOLUTION_JUDGE_PROFILE_NAME`): `S04.resolution-verdict`, `S04.resolution-judge`; the profile lives in an `LLMProfileStore` directory (see S03).
+- `openhands.sdk.event.MessageAuthor`, `conversation.send_message(..., author=...)` and `MessageEvent.to_llm_message()`: `S04.message-author`.
 - `openhands.sdk.conversation.response_utils.get_agent_final_response`: `S04.final-response`. `conversation.conversation_stats` / `conversation.state.stats`: `S04.stats`. `conversation.generate_title()`: `S04.title-and-tags`. `conversation.close()`: `S04.close`.
 - Env: `LLM_API_KEY` (required), `LLM_MODEL` (default `gpt-5.5`; `anthropic/claude-sonnet-4-5-20250929` in example 50), `LLM_BASE_URL`; example 50 also reads `AUTO_CANCEL_SECONDS` (default 8).
 
@@ -356,17 +358,23 @@ Scripted bullets use the SDK's `TestLLM` (`--script`, or `make_llm(script=...)` 
     --check first_run.agent_cost eq 0.28 --check first_run.secondary_cost eq 0.14 --check first_run.combined_cost eq 0.42 \
     --check resumed.restored_agent_cost eq 0.28 --check resumed.agent_cost_after eq 0.42 --check resumed.status eq finished
   ```
-- **A message from another conversation (`S04.conversation-sender`).** Two persisted conversations; the second gets one plain message and one sent with `sender=conversation_sender(first.id)`, then is closed and reopened from `persistence_dir`. Scripted: nothing runs.
+- **Conversation sender and member attribution (`S04.conversation-sender`, `S04.message-author`).** Send a plain message, a relay with `sender=conversation_sender(first.id)` and a user message with `MessageAuthor`. Close and reopen the receiving conversation. Nothing runs.
   ```sh
   export SDK_VERIFY_RUN=$(control-sdk new --field run)
   control-sdk program S04/sender \
     --check prefix eq "conversation:" --check value_is_prefix_plus_hex eq true --check hex_parses eq true \
-    --check in_memory len-eq 2 --check in_memory.0.text eq QA_S04_FROM_USER --check in_memory.0.sender eq null \
+    --check in_memory len-eq 3 --check in_memory.0.text eq QA_S04_FROM_USER --check in_memory.0.sender eq null \
     --check in_memory.1.text eq QA_S04_FROM_CONVERSATION --check in_memory.1.sender matches '^conversation:[0-9a-f]{32}$' \
-    --check after_reload len-eq 2 --check after_reload.0.sender eq null \
-    --check after_reload.1.sender matches '^conversation:[0-9a-f]{32}$'
+    --check in_memory.2.author.id eq member:qa --check in_memory.2.author.name eq 'QA Member' \
+    --check after_reload len-eq 3 --check after_reload.0.sender eq null \
+    --check after_reload.1.sender matches '^conversation:[0-9a-f]{32}$' \
+    --check after_reload.0.serialized_author eq false --check after_reload.1.serialized_author eq false \
+    --check after_reload.2.author.id eq member:qa --check after_reload.2.author.name eq 'QA Member' \
+    --check after_reload.2.serialized_author eq true --check after_reload.2.sender eq null \
+    --check after_reload.2.model_message.content.0.text eq QA_S04_FROM_MEMBER \
+    --check after_reload.2.model_message not-contains member:qa --check after_reload.2.model_message not-contains 'QA Member'
   ```
-  Expected: the helper's value is `conversation:` plus the sender's hex id; only the relayed message carries it, in memory and after the reload.
+  The helper returns `conversation:` plus the sender's hex ID. Only the relayed message carries that sender. The attributed user's name and ID remain available to clients after reload and are absent from the model message.
 - **Resolution verdicts (`S04.resolution-verdict`).** Fixed judgment sets through `verdict_from_judgments`, no model.
   ```sh
   export SDK_VERIFY_RUN=$(control-sdk new --field run)
