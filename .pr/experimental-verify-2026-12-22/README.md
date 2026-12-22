@@ -8,3 +8,9 @@ Server and SDK were verified from `7cabeab5dc30d21a2b69149fc0652c4b22c09424027df
 - [Server map validation](server-map-check.json) and [SDK map validation](sdk-map-check.json) passed.
 
 Both accepted baselines stay at `292b2a83e9cc5752d6e4b433a89f99c0c60dd532a0894fc7172f8c50948b78b3`. The broader bootstrap pass and linked-issue replays are incomplete. Provider-backed and hosted paths remain blocked. Retired reaction-switch references in F37 and remaining F18 recipes still need a separately verified update. The open documents PR #69 covers F36 document/tool verification and its own reaction setup. This change has no dependency PR.
+
+## Follow-up lifecycle replay
+
+`F05.pause-tool-step` originally timed out waiting for a third `full_state` frame. The old baseline took about 5.6 seconds to return from `POST /pause` and published two paused snapshots. The [non-blocking pause port in #34](https://github.com/enyst/openhands-agent-server/pull/34) makes a pause pending while the tool runs. On pinned main the reply returned within three seconds. The socket delivered the single tool observation, the paused status event and a final paused snapshot. The revised recipe checks that ordering, the unchanged tool outcome, and the single action, pause and provider request. [Baseline capture](f05-pause-baseline.json), [main capture](f05-pause-target.json)
+
+`F05.restart-hard-tool-call` reported the same recovery text already present at the accepted baseline. The updated assertion verifies the actual text along with the same tool call ID, `server_restart`, non-retryable internal classification, REST readback and replay. `F05.interrupt-tool-call` passed as an adjacent check. [Lifecycle ledger](f05-ledger.jsonl), [recovered tool record](f05-recovered-tool.json)
