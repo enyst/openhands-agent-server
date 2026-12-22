@@ -1,0 +1,19 @@
+{
+  "status": 200,
+  "body": {
+    "items": [
+      {
+        "kind": "AgentErrorEvent",
+        "tool_name": "terminal",
+        "tool_call_id": "call_qa_2f13ad7b",
+        "recovery_reason": "server_restart",
+        "classification": {
+          "kind": "internal",
+          "retryable": false,
+          "user_action": "none"
+        },
+        "error": "A restart occurred before the tool result was recorded. This may indicate a fatal memory error or system crash."
+      }
+    ]
+  }
+}

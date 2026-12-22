@@ -504,30 +504,36 @@ control-agent-server api GET /api/conversations/count --query status=idle --chec
   `/run` is accepted at once (no lingering 409), the resumed run calls the
   model again and ends `finished` with the stub's `finish` message.
 - **Pause during a tool call (`F05.pause-tool-step`).** `W`'s model asks for
-  `terminal` `sleep 6 && echo QA_F05_STEP_DONE` on every call; the pause
-  lands while the command runs. The socket gets a `full_state` frame on
-  connect, after the pause and when the run ends, so three of them prove the
-  run stopped.
+  `terminal` `sleep 6 && echo QA_F05_STEP_DONE` on every call. The pause
+  request returns while the command runs. The socket reports an idle
+  snapshot on connect and a paused snapshot after the observation.
   ```sh
   control-agent-server conversation send "$W" --text 'hi' --no-run
   control-agent-server ws start "/sockets/events/$W" --name f05-w-step --duration 300
+  control-agent-server ws read f05-w-step --contains '"key": "full_state"' --wait 30
   control-agent-server api POST "/api/conversations/$W/run" --expect 200 --check success eq true
   control-agent-server api GET "/api/conversations/$W/events/count" --query kind=$ACTION_KIND --check . eq 1 --until-ok 30
-  control-agent-server api POST "/api/conversations/$W/pause" --expect 200 --check success eq true --timeout 60 --save F05.pause-tool-step/pause
-  control-agent-server ws read f05-w-step --contains '"key": "full_state"' --expect-min 3 --wait 30
+  control-agent-server api POST "/api/conversations/$W/pause" --expect 200 --check success eq true \
+    --expect-max-ms 3000 --save F05.pause-tool-step/pause
+  control-agent-server ws read f05-w-step --contains '"key": "full_state"' --expect-min 2 --wait 30
   control-agent-server api GET "/api/conversations/$W" --check execution_status eq paused --save F05.pause-tool-step/get
   control-agent-server api GET "/api/conversations/$W/events/search" --query kind=$OBSERVATION_KIND \
     --check items len-eq 1 --check items.0.observation.content.0.text contains QA_F05_STEP_DONE --save F05.pause-tool-step/observation
   control-agent-server api GET "/api/conversations/$W/events/count" --query kind=$PAUSE_KIND --check . eq 1
   control-agent-server api GET "/api/conversations/$W/events/count" --query kind=$ACTION_KIND --check . eq 1
   control-agent-server sink read --name qa-f05-step --expect-min 1 --expect-max 1
-  control-agent-server ws stop f05-w-step --contains '"key": "execution_status", "value": "paused"' --save F05.pause-tool-step/frames
+  PAUSE_FRAMES=$(control-agent-server ws stop f05-w-step \
+    --contains '"key": "execution_status", "value": "paused"' --save F05.pause-tool-step/frames | jq -er .saved)
+  jq -e '[.frames[].frame | objects] as $frames |
+    ([$frames[] | select(.key == "full_state") | .value.execution_status]) as $states |
+    ($frames | map(.kind) | index("ObservationEvent")) as $observation |
+    ($observation != null and $states[0] == "idle" and $states[-1] == "paused" and
+      any($frames[($observation + 1):][]; .key == "full_state" and .value.execution_status == "paused"))' "$PAUSE_FRAMES"
   ```
   The command finishes (its observation holds `QA_F05_STEP_DONE`), then the
   loop stops: `paused`, one `PauseEvent`, still one action and one model
-  request, and the socket pushed `paused`. Today the `/pause` request itself
-  returns only when the command ends (about 5 s here): the run loop holds the
-  state lock for the whole tool call, and pause waits for it.
+  request, and the socket pushed `paused` with a final snapshot. The pause
+  reply arrives within three seconds while the six-second tool step runs.
 - **Interrupt during a tool call (`F05.interrupt-tool-call`).** `T`'s model
   asks for `terminal` `sleep 30`; the interrupt lands while it runs. Then the
   stub is rewritten to call `finish` and the run resumes.
@@ -744,7 +750,7 @@ control-agent-server api GET /api/conversations/count --query status=idle --chec
   control-agent-server api GET "/api/conversations/$X/events/search" --query kind=$AGENT_ERROR_KIND \
     --check items len-eq 1 --check items.0.tool_call_id eq "$XCALL" --check items.0.recovery_reason eq server_restart \
     --check items.0.classification.kind eq internal --check items.0.classification.retryable eq false \
-    --check items.0.error contains 'A restart occurred while this tool was in progress' --save F05.restart-hard-tool-call/agent-error
+    --check items.0.error contains 'A restart occurred before the tool result was recorded' --save F05.restart-hard-tool-call/agent-error
   XERR=$(control-agent-server api GET "/api/conversations/$X/events/search" --query kind=$AGENT_ERROR_KIND --field items.0.id)
   control-agent-server api GET "/api/conversations/$X/events/$XERR" --check recovery_reason eq server_restart --save F05.restart-hard-tool-call/get-one
   control-agent-server api GET "/api/conversations/$X/events/count" --query kind=$OBSERVATION_KIND --check . eq 0
@@ -754,8 +760,8 @@ control-agent-server api GET /api/conversations/count --query status=idle --chec
   ```
   Before the crash `X` is `running` with one `ActionEvent` and no result.
   After it, `X` is `error` and carries exactly one `AgentErrorEvent`
-  answering `XCALL` ("A restart occurred while this tool was in
-  progress..."), marked `recovery_reason` `server_restart` and classified
+  answering `XCALL` ("A restart occurred before the tool result was
+  recorded..."), marked `recovery_reason` `server_restart` and classified
   `internal`, not retryable, the same on search, get-one and the socket
   replay, and no observation. `T`'s `AgentErrorEvent` from an interrupt has
   no `recovery_reason` (search omits null fields), so a consumer can tell a

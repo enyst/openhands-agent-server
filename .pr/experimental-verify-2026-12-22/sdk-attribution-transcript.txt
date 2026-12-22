@@ -1,0 +1,274 @@
+$ export SDK_VERIFY_RUN=$(control-sdk new --field run)
+control-sdk program S04/sender \
+  --check prefix eq "conversation:" --check value_is_prefix_plus_hex eq true --check hex_parses eq true \
+  --check in_memory len-eq 3 --check in_memory.0.text eq QA_S04_FROM_USER --check in_memory.0.sender eq null \
+  --check in_memory.1.text eq QA_S04_FROM_CONVERSATION --check in_memory.1.sender matches '^conversation:[0-9a-f]{32}$' \
+  --check in_memory.2.author.id eq member:qa --check in_memory.2.author.name eq 'QA Member' \
+  --check after_reload len-eq 3 --check after_reload.0.sender eq null \
+  --check after_reload.1.sender matches '^conversation:[0-9a-f]{32}$' \
+  --check after_reload.0.serialized_author eq false --check after_reload.1.serialized_author eq false \
+  --check after_reload.2.author.id eq member:qa --check after_reload.2.author.name eq 'QA Member' \
+  --check after_reload.2.serialized_author eq true --check after_reload.2.sender eq null \
+  --check after_reload.2.model_message.content.0.text eq QA_S04_FROM_MEMBER \
+  --check after_reload.2.model_message not-contains member:qa --check after_reload.2.model_message not-contains 'QA Member'
+{
+  "prefix": "conversation:",
+  "value": "conversation:4a96f88cc8a944f9a223a366879d98e7",
+  "value_is_prefix_plus_hex": true,
+  "hex_parses": true,
+  "in_memory": [
+    {
+      "text": "QA_S04_FROM_USER",
+      "sender": null,
+      "serialized_author": false,
+      "model_message": {
+        "role": "user",
+        "content": [
+          {
+            "cache_prompt": false,
+            "type": "text",
+            "text": "QA_S04_FROM_USER"
+          }
+        ],
+        "tool_calls": null,
+        "tool_call_id": null,
+        "name": null,
+        "reasoning_content": null,
+        "thinking_blocks": [],
+        "responses_reasoning_item": null
+      }
+    },
+    {
+      "text": "QA_S04_FROM_CONVERSATION",
+      "sender": "conversation:4a96f88cc8a944f9a223a366879d98e7",
+      "serialized_author": false,
+      "model_message": {
+        "role": "user",
+        "content": [
+          {
+            "cache_prompt": false,
+            "type": "text",
+            "text": "QA_S04_FROM_CONVERSATION"
+          }
+        ],
+        "tool_calls": null,
+        "tool_call_id": null,
+        "name": null,
+        "reasoning_content": null,
+        "thinking_blocks": [],
+        "responses_reasoning_item": null
+      }
+    },
+    {
+      "text": "QA_S04_FROM_MEMBER",
+      "sender": null,
+      "author": {
+        "id": "member:qa",
+        "name": "QA Member"
+      },
+      "serialized_author": true,
+      "model_message": {
+        "role": "user",
+        "content": [
+          {
+            "cache_prompt": false,
+            "type": "text",
+            "text": "QA_S04_FROM_MEMBER"
+          }
+        ],
+        "tool_calls": null,
+        "tool_call_id": null,
+        "name": null,
+        "reasoning_content": null,
+        "thinking_blocks": [],
+        "responses_reasoning_item": null
+      }
+    }
+  ],
+  "after_reload": [
+    {
+      "text": "QA_S04_FROM_USER",
+      "sender": null,
+      "serialized_author": false,
+      "model_message": {
+        "role": "user",
+        "content": [
+          {
+            "cache_prompt": false,
+            "type": "text",
+            "text": "QA_S04_FROM_USER"
+          }
+        ],
+        "tool_calls": null,
+        "tool_call_id": null,
+        "name": null,
+        "reasoning_content": null,
+        "thinking_blocks": [],
+        "responses_reasoning_item": null
+      }
+    },
+    {
+      "text": "QA_S04_FROM_CONVERSATION",
+      "sender": "conversation:4a96f88cc8a944f9a223a366879d98e7",
+      "serialized_author": false,
+      "model_message": {
+        "role": "user",
+        "content": [
+          {
+            "cache_prompt": false,
+            "type": "text",
+            "text": "QA_S04_FROM_CONVERSATION"
+          }
+        ],
+        "tool_calls": null,
+        "tool_call_id": null,
+        "name": null,
+        "reasoning_content": null,
+        "thinking_blocks": [],
+        "responses_reasoning_item": null
+      }
+    },
+    {
+      "text": "QA_S04_FROM_MEMBER",
+      "sender": null,
+      "author": {
+        "id": "member:qa",
+        "name": "QA Member"
+      },
+      "serialized_author": true,
+      "model_message": {
+        "role": "user",
+        "content": [
+          {
+            "cache_prompt": false,
+            "type": "text",
+            "text": "QA_S04_FROM_MEMBER"
+          }
+        ],
+        "tool_calls": null,
+        "tool_call_id": null,
+        "name": null,
+        "reasoning_content": null,
+        "thinking_blocks": [],
+        "responses_reasoning_item": null
+      }
+    }
+  ],
+  "ok": true,
+  "_exit": 0,
+  "_seconds": 8.1,
+  "checks": [
+    {
+      "check": "prefix eq conversation:",
+      "ok": true,
+      "actual": "conversation:"
+    },
+    {
+      "check": "value_is_prefix_plus_hex eq true",
+      "ok": true,
+      "actual": "true"
+    },
+    {
+      "check": "hex_parses eq true",
+      "ok": true,
+      "actual": "true"
+    },
+    {
+      "check": "in_memory len-eq 3",
+      "ok": true,
+      "actual": "[{\"text\": \"QA_S04_FROM_USER\", \"sender\": null, \"serialized_author\": false, \"model_message\": {\"role\": \"user\", \"content\": [{\"cache_prompt\": false, \"type\": \"text\", \"text\": \"QA_S04_FROM_USER\"}], \"tool_call"
+    },
+    {
+      "check": "in_memory.0.text eq QA_S04_FROM_USER",
+      "ok": true,
+      "actual": "QA_S04_FROM_USER"
+    },
+    {
+      "check": "in_memory.0.sender eq null",
+      "ok": true,
+      "actual": "null"
+    },
+    {
+      "check": "in_memory.1.text eq QA_S04_FROM_CONVERSATION",
+      "ok": true,
+      "actual": "QA_S04_FROM_CONVERSATION"
+    },
+    {
+      "check": "in_memory.1.sender matches ^conversation:[0-9a-f]{32}$",
+      "ok": true,
+      "actual": "conversation:4a96f88cc8a944f9a223a366879d98e7"
+    },
+    {
+      "check": "in_memory.2.author.id eq member:qa",
+      "ok": true,
+      "actual": "member:qa"
+    },
+    {
+      "check": "in_memory.2.author.name eq QA Member",
+      "ok": true,
+      "actual": "QA Member"
+    },
+    {
+      "check": "after_reload len-eq 3",
+      "ok": true,
+      "actual": "[{\"text\": \"QA_S04_FROM_USER\", \"sender\": null, \"serialized_author\": false, \"model_message\": {\"role\": \"user\", \"content\": [{\"cache_prompt\": false, \"type\": \"text\", \"text\": \"QA_S04_FROM_USER\"}], \"tool_call"
+    },
+    {
+      "check": "after_reload.0.sender eq null",
+      "ok": true,
+      "actual": "null"
+    },
+    {
+      "check": "after_reload.1.sender matches ^conversation:[0-9a-f]{32}$",
+      "ok": true,
+      "actual": "conversation:4a96f88cc8a944f9a223a366879d98e7"
+    },
+    {
+      "check": "after_reload.0.serialized_author eq false",
+      "ok": true,
+      "actual": "false"
+    },
+    {
+      "check": "after_reload.1.serialized_author eq false",
+      "ok": true,
+      "actual": "false"
+    },
+    {
+      "check": "after_reload.2.author.id eq member:qa",
+      "ok": true,
+      "actual": "member:qa"
+    },
+    {
+      "check": "after_reload.2.author.name eq QA Member",
+      "ok": true,
+      "actual": "QA Member"
+    },
+    {
+      "check": "after_reload.2.serialized_author eq true",
+      "ok": true,
+      "actual": "true"
+    },
+    {
+      "check": "after_reload.2.sender eq null",
+      "ok": true,
+      "actual": "null"
+    },
+    {
+      "check": "after_reload.2.model_message.content.0.text eq QA_S04_FROM_MEMBER",
+      "ok": true,
+      "actual": "QA_S04_FROM_MEMBER"
+    },
+    {
+      "check": "after_reload.2.model_message not-contains member:qa",
+      "ok": true,
+      "actual": "{\"role\": \"user\", \"content\": [{\"cache_prompt\": false, \"type\": \"text\", \"text\": \"QA_S04_FROM_MEMBER\"}], \"tool_calls\": null, \"tool_call_id\": null, \"name\": null, \"reasoning_content\": null, \"thinking_blocks"
+    },
+    {
+      "check": "after_reload.2.model_message not-contains QA Member",
+      "ok": true,
+      "actual": "{\"role\": \"user\", \"content\": [{\"cache_prompt\": false, \"type\": \"text\", \"text\": \"QA_S04_FROM_MEMBER\"}], \"tool_calls\": null, \"tool_call_id\": null, \"name\": null, \"reasoning_content\": null, \"thinking_blocks"
+    }
+  ]
+}
+
+[exit 0 after 8s]
