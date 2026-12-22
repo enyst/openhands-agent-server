@@ -310,6 +310,7 @@ class HookEventProcessor:
                 activated_skills=event.activated_skills,
                 extended_content=new_extended_content,
                 sender=event.sender,
+                author=event.author,
             )
 
         return event

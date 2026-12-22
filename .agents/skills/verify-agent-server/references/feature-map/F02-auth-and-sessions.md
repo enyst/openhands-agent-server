@@ -69,6 +69,7 @@ Routes: `POST /api/auth/workspace-session`, `DELETE /api/auth/workspace-session`
 - `F02.role-sockets`: an `api:read` token opens `/sockets/events/{id}`, `/sockets/session/{id}` and `/sockets/bash-events` and receives, but each frame it sends is answered with an error frame (`ServerErrorEvent`, `error`, `BashError`) with code `Forbidden`, the socket stays open, and no message is sent and no command runs. A token's socket is closed with 4001 `Token expired` when the token lapses, idle or not, so a removed or demoted member must reconnect with a fresh token.
 - `F02.role-idle`: a reader never wakes a conversation that is not running. Its event reads (`events/search`, `count`, `{event_id}`, `batch`) come from the saved history, and its workspace files from the saved record. Runtime routes (Git, bash history, trajectory), `agent_final_response`, `model_router` and a project transcript get 409 `This conversation is not running. Its history can still be read.`. `/sockets/events/{id}` and `/sockets/session/{id}` close with 1013 `conversation_not_running` (4004 when the conversation doesn't exist). Once a writer wakes the conversation, the reader's next socket attaches.
 - `F02.write-log`: once issuer keys are trusted (`OH_AUTH_PUBLIC_KEYS_*`; a `--jwt-issuer` run's log is `<run>/home/.openhands/auth_log.jsonl`), each write that passes the role check (HTTP, or a socket frame as method `WS`) appends one line: time, credential kind, token subject, the token's display name (its `name` claim, so a member's writes read by name; `null` without one), method, route template and path parameters, never bodies, queries or secret values; reads add nothing. When the line cannot be saved the write is refused with 503 and reads still work. There is no setting for its location, and a server without issuer keys keeps no such log.
+- `F02.message-author`: a user message sent with a signed token, over REST or either conversation socket, is saved with `author: {"id": <token subject>, "name": <its name claim>}`; `sender` stays `null`, so the message still counts as the user's own. An `author` in the request body is ignored. Without a member token (a session key, the server's own calls) the field is absent.
 - `F02.workspace-session-ipv6-loopback`: a mint reached through the IPv6 loopback (`Host: [::1]:PORT`) gets `Secure; Partitioned`, like `localhost` and `127.0.0.1`.
 
 ## How to get to it (agent POV)
@@ -634,6 +635,25 @@ Preconditions:
   files but wakes nothing (the "Confirmation policy set" log line, written
   each time a conversation loads, does not appear), until a writer's read
   loads it and the reader's socket attaches.
+- **Who sent a message (`F02.message-author`).** REST with a forged `author`,
+  then each socket, then the family's session-key server for contrast.
+
+  Needs: `tmux`
+  ```sh
+  AUTHOR=$(control-agent-server launch --new --jwt-issuer --name f02-author --print-run)
+  trap 'control-agent-server stop --run "$AUTHOR" >/dev/null' EXIT
+  ACID=$(control-agent-server conversation start --run "$AUTHOR" --no-run --placeholder-agent --tools none --no-autotitle --print-id)
+  control-agent-server api POST "/api/conversations/$ACID/events" --run "$AUTHOR" --auth jwt --json '{"content":[{"type":"text","text":"qa-f02-rest"}],"author":{"id":"member:forged","name":"Forged"}}' --expect 200
+  for s in events session; do
+    control-agent-server ws listen "/sockets/$s/$ACID" --run "$AUTHOR" --auth jwt-frame --send "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"qa-f02-$s\"}]}" --duration 5
+  done
+  control-agent-server api GET "/api/conversations/$ACID/events/search?source=user" --run "$AUTHOR" --auth jwt-read --expect 200 --save F02.message-author/members \
+    | jq -e '[.response.body.items[] | select(.kind == "MessageEvent")] | length == 3 and all(.author.name == "QA Member" and (.author.id | . != null and . != "member:forged") and .sender == null)'
+  KCID=$(control-agent-server conversation start --no-run --placeholder-agent --tools none --no-autotitle --print-id)
+  control-agent-server api POST "/api/conversations/$KCID/events" --json '{"content":[{"type":"text","text":"qa-f02-key"}]}' --expect 200
+  control-agent-server api GET "/api/conversations/$KCID/events/search?source=user" --expect 200 --save F02.message-author/session-key \
+    | jq -e '[.response.body.items[] | select(.kind == "MessageEvent")] | length == 1 and all(has("author") | not)'
+  ```
 - **Legacy `SESSION_API_KEY` (`F02.legacy-env-key`).** A second server whose
   only key is the legacy variable.
 

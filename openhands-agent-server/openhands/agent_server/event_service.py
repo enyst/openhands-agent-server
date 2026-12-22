@@ -95,6 +95,7 @@ from openhands.sdk.credential import (
 from openhands.sdk.event import (
     ActionEvent,
     AgentErrorEvent,
+    MessageAuthor,
     ObservationEvent,
     ReactionEvent,
     StreamingDeltaEvent,
@@ -1050,11 +1051,13 @@ class EventService:
         run_slot: RunSlot | None = None,
         sender: str | None = None,
         keep_goal_loop: bool = False,
+        author: MessageAuthor | None = None,
     ):
         """Append a message and, with ``run``, start a run to handle it.
 
         ``sender`` is recorded on the saved event; see
         :data:`openhands.sdk.conversation.types.CONVERSATION_SENDER_PREFIX`.
+        ``author`` is the signed-in member who sent it, recorded for display.
 
         ``keep_goal_loop`` leaves an active ``/goal`` loop running, for
         messages the server delivers rather than the user writes.
@@ -1069,8 +1072,8 @@ class EventService:
         if _from_goal_loop and sender is None:
             sender = GOAL_LOOP_SENDER
         send_message = (
-            partial(self._conversation.send_message, sender=sender)
-            if sender is not None
+            partial(self._conversation.send_message, sender=sender, author=author)
+            if sender is not None or author is not None
             else self._conversation.send_message
         )
         await self.run_state_op(send_message, message)
@@ -2448,6 +2451,7 @@ class EventService:
         text: str | None = None,
         *,
         sender: str | None = None,
+        author: MessageAuthor | None = None,
     ) -> AskUserAnswerEvent:
         """Record the user's answer to a pending ``ask_user`` question and run.
 
@@ -2469,6 +2473,7 @@ class EventService:
             run=True,
             sender=sender,
             keep_goal_loop=sender is not None,
+            author=author,
         )
         return answer
 

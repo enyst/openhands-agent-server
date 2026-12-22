@@ -13,10 +13,14 @@ from fastapi.testclient import TestClient
 
 from openhands.agent_server import project_service
 from openhands.agent_server.api import add_domain_error_handler
+from openhands.agent_server.auth import ANONYMOUS
 from openhands.agent_server.config import Config
 from openhands.agent_server.conversation_router import conversation_router
 from openhands.agent_server.conversation_service import ConversationService
-from openhands.agent_server.dependencies import get_conversation_service
+from openhands.agent_server.dependencies import (
+    check_api_credential,
+    get_conversation_service,
+)
 from openhands.agent_server.event_service import EventService, RunSlot
 from openhands.agent_server.exceptions import (
     ConversationRunLimitExceeded,
@@ -263,6 +267,7 @@ def test_router_maps_invalid_parent_to_422(tmp_path):
         f"Parent conversation {uuid4()} not found"
     )
     app.dependency_overrides[get_conversation_service] = lambda: service
+    app.dependency_overrides[check_api_credential] = lambda: ANONYMOUS
     client = TestClient(app)
 
     payload = _start_request(tmp_path, parent_conversation_id=uuid4()).model_dump(
@@ -435,6 +440,7 @@ async def test_start_child_conversation_delivers_task_as_first_message(
         Message(role="user", content=[TextContent(text="Write the docs")]),
         False,
         sender=f"conversation:{launch.parent_id.hex}",
+        author=None,
     )
     # The run is admitted with the slot acquired before the child was persisted.
     child_service.run.assert_awaited_once()
@@ -1239,6 +1245,7 @@ def test_router_maps_an_unknown_sender_to_422(tmp_path):
         "Sender conversation not found"
     )
     app.dependency_overrides[get_conversation_service] = lambda: service
+    app.dependency_overrides[check_api_credential] = lambda: ANONYMOUS
     client = TestClient(app)
 
     payload = _first_message_from(tmp_path, uuid4()).model_dump(mode="json")

@@ -62,7 +62,7 @@ from openhands.sdk.agent.stream_context import (
 )
 from openhands.sdk.conversation.event_store import EventLog
 from openhands.sdk.errors import Conflict
-from openhands.sdk.event import StreamingDeltaEvent
+from openhands.sdk.event import MessageAuthor, StreamingDeltaEvent
 from openhands.sdk.event.conversation_state import ConversationStateUpdateEvent
 
 
@@ -559,14 +559,18 @@ def _log_orphaned_send(send: asyncio.Future) -> None:
         )
 
 
-async def _deliver(event_service, message: Message) -> None:
+async def _deliver(
+    event_service, message: Message, author: MessageAuthor | None
+) -> None:
     """Save and run ``message``, even if this socket's reader is cancelled.
 
     The send waits for the conversation's state lock, which a running step
     holds; the reader may be cancelled meanwhile (the socket closed), but the
     person sent this message, so it is kept and saved when the lock frees.
     """
-    send = asyncio.ensure_future(event_service.send_message(message, True))
+    send = asyncio.ensure_future(
+        event_service.send_message(message, True, author=author)
+    )
     _pending_sends.add(send)
     send.add_done_callback(_log_orphaned_send)
     await asyncio.shield(send)
@@ -630,7 +634,7 @@ async def _inbound_loop(
             try:
                 authorize(config, principal, websocket)
                 message = Message.model_validate(data)
-                await _deliver(event_service, message)
+                await _deliver(event_service, message, principal.author)
             except WebSocketDisconnect:
                 return
             except Exception as e:

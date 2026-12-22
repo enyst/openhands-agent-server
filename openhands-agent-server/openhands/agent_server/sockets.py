@@ -372,7 +372,7 @@ async def events_socket(
                 logger.info(f"Received message: {conversation_id}")
                 authorize(config, principal, websocket)
                 message = Message.model_validate(data)
-                await event_service.send_message(message, True)
+                await event_service.send_message(message, True, author=principal.author)
             except WebSocketDisconnect:
                 logger.info("Event websocket disconnected")
                 return

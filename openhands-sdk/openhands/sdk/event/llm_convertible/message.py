@@ -11,7 +11,7 @@ from openhands.sdk.event.llm_convertible.reasoning_utils import (
     append_visible_responses_reasoning,
     has_visible_responses_reasoning,
 )
-from openhands.sdk.event.types import SourceType
+from openhands.sdk.event.types import MessageAuthor, SourceType
 from openhands.sdk.llm import (
     ImageContent,
     Message,
@@ -61,6 +61,15 @@ class MessageEvent(LLMConvertibleEvent):
         description=(
             "Optional identifier of the sender. "
             "Can be used to track message origin in multi-agent scenarios."
+        ),
+    )
+    author: MessageAuthor | None = Field(
+        default=None,
+        exclude_if=lambda author: author is None,
+        description=(
+            "The signed-in member who sent this user message, as the server "
+            "authenticated them. For display: `sender` is `None` either way, "
+            "and the LLM does not see it."
         ),
     )
 

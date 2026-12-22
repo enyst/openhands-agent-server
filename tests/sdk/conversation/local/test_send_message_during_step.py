@@ -17,6 +17,7 @@ from openhands.sdk.event import (
     ActionEvent,
     AgentErrorEvent,
     InterruptEvent,
+    MessageAuthor,
     MessageEvent,
     ObservationEvent,
 )
@@ -273,3 +274,25 @@ async def test_arun_message_queued_before_interrupt_follows_the_cancelled_call(
     assert trace[-1] == "user:follow-up"
     assert trace.index("AgentErrorEvent") < trace.index("user:follow-up")
     assert conversation.state.execution_status == ConversationExecutionStatus.PAUSED
+
+
+def test_a_message_sent_during_a_step_keeps_its_author(tmp_path):
+    llm = TestLLM.from_messages([_tool_call_message(), _text("answered")])
+    conversation = _conversation(tmp_path, llm)
+    conversation.send_message("start")
+    runner, errors = _run_in_thread(conversation)
+    assert GATE.started.wait(TOOL_TIMEOUT_SECS)
+    author = MessageAuthor(id="member:1", name="Engel")
+    conversation.send_message("and this", author=author)
+
+    GATE.release.set()
+    runner.join(TOOL_TIMEOUT_SECS)
+    assert not errors
+    users = [
+        e
+        for e in conversation.state.events
+        if isinstance(e, MessageEvent) and e.source == "user"
+    ]
+    assert [e.author for e in users] == [None, author]
+    # Display only: the LLM is not told who wrote it.
+    assert "Engel" not in users[1].to_llm_message().model_dump_json()
