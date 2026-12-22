@@ -1,0 +1,137 @@
+{
+  "sdk-full-S01": {
+    "revision": "de3d177354eee28fa64856d030c73cfb8cee488bc88b8f02f7d1c1ec26d66d9d",
+    "rows": [
+      {
+        "ids": [
+          "S01.max-budget"
+        ],
+        "result": "pass",
+        "proof": [
+          "scripted"
+        ],
+        "note": ""
+      }
+    ]
+  },
+  "sdk-recovery-S04": {
+    "revision": "de3d177354eee28fa64856d030c73cfb8cee488bc88b8f02f7d1c1ec26d66d9d",
+    "rows": [
+      {
+        "ids": [
+          "S04.persist-events"
+        ],
+        "result": "pass",
+        "proof": [
+          "scripted"
+        ],
+        "note": ""
+      },
+      {
+        "ids": [
+          "S04.persist-events"
+        ],
+        "result": "pass",
+        "proof": [
+          "scripted"
+        ],
+        "note": ""
+      },
+      {
+        "ids": [
+          "S04.ask-agent-usage-saved"
+        ],
+        "result": "pass",
+        "proof": [
+          "scripted"
+        ],
+        "note": ""
+      },
+      {
+        "ids": [
+          "S04.persist-events"
+        ],
+        "result": "blocked",
+        "proof": [],
+        "note": "1 model-backed block(s) skipped (no DEEPSEEK_API_KEY or LLM_API_KEY)"
+      }
+    ]
+  },
+  "sdk-recovery-S05": {
+    "revision": "de3d177354eee28fa64856d030c73cfb8cee488bc88b8f02f7d1c1ec26d66d9d",
+    "rows": [
+      {
+        "ids": [
+          "S05.event-log-recovery"
+        ],
+        "result": "pass",
+        "proof": [
+          "scripted"
+        ],
+        "note": ""
+      }
+    ]
+  },
+  "sdk-reasoning-base": {
+    "revision": "292b2a83e9cc5752d6e4b433a89f99c0c60dd532a0894fc7172f8c50948b78b3",
+    "rows": [
+      {
+        "ids": [
+          "S02.responses-reasoning"
+        ],
+        "result": "pass",
+        "proof": [
+          "scripted"
+        ],
+        "note": ""
+      },
+      {
+        "ids": [
+          "S02.responses-reasoning"
+        ],
+        "result": "fail",
+        "proof": [],
+        "note": "block 1 exited 1"
+      },
+      {
+        "ids": [
+          "S02.responses-reasoning"
+        ],
+        "result": "blocked",
+        "proof": [],
+        "note": "bullet is labeled blocked"
+      }
+    ]
+  },
+  "sdk-reasoning-target": {
+    "revision": "de3d177354eee28fa64856d030c73cfb8cee488bc88b8f02f7d1c1ec26d66d9d",
+    "rows": [
+      {
+        "ids": [
+          "S02.responses-reasoning"
+        ],
+        "result": "pass",
+        "proof": [
+          "scripted"
+        ],
+        "note": ""
+      },
+      {
+        "ids": [
+          "S02.responses-reasoning"
+        ],
+        "result": "fail",
+        "proof": [],
+        "note": "block 1 exited 1"
+      },
+      {
+        "ids": [
+          "S02.responses-reasoning"
+        ],
+        "result": "blocked",
+        "proof": [],
+        "note": "bullet is labeled blocked"
+      }
+    ]
+  }
+}

@@ -3,7 +3,12 @@
 import pytest
 
 from openhands.sdk.conversation.state import ConversationState
-from openhands.sdk.event import ActionEvent, HookExecutionEvent, MessageEvent
+from openhands.sdk.event import (
+    ActionEvent,
+    HookExecutionEvent,
+    MessageAuthor,
+    MessageEvent,
+)
 from openhands.sdk.hooks.config import HookConfig
 from openhands.sdk.hooks.conversation_hooks import (
     HookEventProcessor,
@@ -524,13 +529,15 @@ class TestLocalConversationHookCallbackWiring:
             visualizer=None,
         )
 
-        conversation.send_message("Hello")
+        author = MessageAuthor(id="member:1", name="Engel")
+        conversation.send_message("Hello", author=author)
 
         # Verify the MODIFIED event (with extended_content) was persisted
         events = list(conversation.state.events)
         message_events = [e for e in events if isinstance(e, MessageEvent)]
 
         assert len(message_events) == 1
+        assert message_events[0].author == author
         assert len(message_events[0].extended_content) > 0
         assert any(
             "HOOK_INJECTED_CONTEXT" in c.text

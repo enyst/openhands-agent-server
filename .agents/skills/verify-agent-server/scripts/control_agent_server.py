@@ -4900,6 +4900,7 @@ def execute_recipe(
 
 NEEDS = (
     "llm",
+    "deepseek",
     "tmux",
     "git",
     "node",
@@ -4984,8 +4985,19 @@ def machine_capabilities() -> dict[str, dict[str, Any]]:
     key = next(
         (n for n in ("DEEPSEEK_API_KEY", "LLM_API_KEY") if os.environ.get(n)), None
     )
+    deepseek_route = preset_route(
+        PRESETS["deepseek"], argparse.Namespace(api_key_env=None, api_key_file=None)
+    )
+    deepseek_key_env = str(deepseek_route["env"])
+    deepseek_available = bool(os.environ.get(deepseek_key_env))
     found = {
         "llm": (key is not None, key or "set DEEPSEEK_API_KEY"),
+        "deepseek": (
+            deepseek_available,
+            deepseek_key_env
+            if deepseek_available
+            else "set DEEPSEEK_API_KEY or both LLM_BASE_URL and LLM_API_KEY",
+        ),
         "tmux": (bool(shutil.which("tmux")), shutil.which("tmux")),
         "git": (bool(shutil.which("git")), shutil.which("git")),
         "node": (

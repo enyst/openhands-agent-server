@@ -307,6 +307,7 @@ async def send_message(
     request: SendMessageRequest,
     event_service: EventService = Depends(get_event_service),
     context: ServerContext = Depends(get_server_context),
+    principal: Principal = Depends(check_api_credential),
 ) -> Success:
     """Send a message to a conversation.
 
@@ -320,6 +321,9 @@ async def send_message(
     from the user's words. The sender must be another existing conversation,
     and a sender in a project may only message its own project's
     conversations (422 otherwise).
+
+    When a signed-in member sends it, the saved message records them as its
+    ``author`` (id and name), from their token and never from the request.
     """
     content = list(request.content)
     sender: str | None = None
@@ -350,7 +354,9 @@ async def send_message(
     _refuse_during_gateway_run(event_service)
     async with event_service._gateway_run_lock:
         _refuse_during_gateway_run(event_service)
-        await event_service.send_message(message, request.run, sender=sender)
+        await event_service.send_message(
+            message, request.run, sender=sender, author=principal.author
+        )
     return Success()
 
 
@@ -560,6 +566,7 @@ async def answer_ask_user(
     request: AskUserAnswerRequest,
     event_service: EventService = Depends(get_event_service),
     settings_store: FileSettingsStore = Depends(get_settings_store),
+    principal: Principal = Depends(check_api_credential),
 ) -> AskUserAnswerEvent:
     """Answer the agent's pending `ask_user` question, and run the agent.
 
@@ -579,7 +586,10 @@ async def answer_ask_user(
         _refuse_during_gateway_run(event_service)
         try:
             return await event_service.answer_ask(
-                request.ask_id, request.option_index, request.text
+                request.ask_id,
+                request.option_index,
+                request.text,
+                author=principal.author,
             )
         except ServiceInactive:
             raise

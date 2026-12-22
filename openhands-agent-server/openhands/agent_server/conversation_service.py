@@ -121,7 +121,7 @@ from openhands.sdk.credential import (
     VersionedCredentialBinding,
 )
 from openhands.sdk.errors import Conflict, NotFound, OperationFailed
-from openhands.sdk.event import MessageEvent
+from openhands.sdk.event import MessageAuthor, MessageEvent
 from openhands.sdk.event.conversation_state import ConversationStateUpdateEvent
 from openhands.sdk.git.exceptions import GitCommandError, GitRepositoryError
 from openhands.sdk.git.utils import run_git_command, validate_git_repository
@@ -1691,12 +1691,14 @@ class ConversationService:
         *,
         gateway_run: bool = False,
         project_role: ProjectRole | None = None,
+        author: MessageAuthor | None = None,
     ) -> tuple[ConversationInfo, bool]:
         """Start a conversation. ``project_role`` gives a project's
         coordinator or worker its prompt, project context and tools; only the
-        server sets it."""
+        server sets it. ``author`` is the signed-in member who sent its first
+        message."""
         return await self._start_conversation(
-            request, gateway_run=gateway_run, project_role=project_role
+            request, gateway_run=gateway_run, project_role=project_role, author=author
         )
 
     async def start_acp_conversation(
@@ -1710,6 +1712,7 @@ class ConversationService:
         *,
         gateway_run: bool = False,
         project_role: ProjectRole | None = None,
+        author: MessageAuthor | None = None,
     ) -> tuple[ConversationInfo, bool]:
         """Start a local event_service and return its id."""
         if self._event_services is None:
@@ -1728,6 +1731,7 @@ class ConversationService:
                 run_slot,
                 gateway_run=gateway_run,
                 project_role=project_role,
+                author=author,
             )
 
     async def _create_conversation(
@@ -1738,6 +1742,7 @@ class ConversationService:
         *,
         gateway_run: bool = False,
         project_role: ProjectRole | None = None,
+        author: MessageAuthor | None = None,
     ) -> tuple[ConversationInfo, bool]:
         # The link is immutable after creation, so cycles beyond self-parent are
         # impossible; allowing reparenting would require a real ancestor walk.
@@ -1962,6 +1967,7 @@ class ConversationService:
             gateway_run=gateway_run,
             initial_message=first_message,
             initial_sender=initial_sender,
+            initial_author=author,
             reuse_request=request,
             max_budget_per_run=request.max_budget_per_run,
         )
@@ -1974,6 +1980,7 @@ class ConversationService:
         run_slot: RunSlot,
         initial_message: Message | None,
         initial_sender: str | None = None,
+        initial_author: MessageAuthor | None = None,
         reuse_request: StartConversationRequest | None = None,
         max_budget_per_run: float | None = None,
         gateway_run: bool = False,
@@ -2015,7 +2022,10 @@ class ConversationService:
         try:
             if initial_message is not None:
                 await event_service.send_message(
-                    initial_message, False, sender=initial_sender
+                    initial_message,
+                    False,
+                    sender=initial_sender,
+                    author=initial_author,
                 )
                 await event_service.run(run_slot=run_slot)
 

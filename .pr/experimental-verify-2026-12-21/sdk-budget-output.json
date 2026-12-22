@@ -1,0 +1,18 @@
+{
+  "revision": "de3d177354eee28fa64856d030c73cfb8cee488bc88b8f02f7d1c1ec26d66d9d",
+  "factory_accepts_budget": true,
+  "over_budget": {
+    "status": "error",
+    "codes": [
+      "MaxBudgetReached"
+    ],
+    "llm_calls": 2,
+    "cost": 0.28
+  },
+  "finish_over_budget": {
+    "status": "finished",
+    "codes": [],
+    "llm_calls": 1,
+    "cost": 0.14
+  }
+}

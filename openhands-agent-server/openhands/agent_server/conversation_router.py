@@ -402,6 +402,7 @@ async def start_conversation(
         str | None, Header(alias="X-OpenHands-Observability-Parent-Span-Context")
     ] = None,
     conversation_service: ConversationService = Depends(get_conversation_service),
+    principal: Principal = Depends(check_api_credential),
 ) -> ConversationInfo:
     """Start a conversation in the local environment."""
     if request.conversation_runtime not in (None, "local"):
@@ -415,7 +416,9 @@ async def start_conversation(
         parent_span_context=x_openhands_observability_parent_span_context,
     )
     try:
-        info, is_new = await conversation_service.start_conversation(request)
+        info, is_new = await conversation_service.start_conversation(
+            request, author=principal.author
+        )
     except (ProfileNotFound, AgentLaunchError, LaunchStoreError) as e:
         raise launch_error(e) from e
     except ClientToolRegistrationError as e:

@@ -969,7 +969,7 @@ class TestEventServiceSendMessage:
         (_, send, sent), _ = mock_loop.run_in_executor.call_args
         assert sent is message
         assert send.func is conversation.send_message
-        assert send.keywords == {"sender": "conversation:abc"}
+        assert send.keywords == {"sender": "conversation:abc", "author": None}
 
     @pytest.mark.asyncio
     async def test_send_message_with_run_true_agent_already_running(

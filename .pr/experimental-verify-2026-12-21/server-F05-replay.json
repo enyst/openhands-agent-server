@@ -1,0 +1,128 @@
+[
+  {
+    "run": "20261221-222410-8d3f-map-f05",
+    "buildSha": "de3d177354eee28fa64856d030c73cfb8cee488bc88b8f02f7d1c1ec26d66d9d",
+    "doctorPassed": true,
+    "ledger": [
+      {
+        "feature": "F05.run-queued",
+        "result": "blocked",
+        "actual": "blocked: needs llm"
+      },
+      {
+        "feature": "F05.run-finished-noop",
+        "result": "blocked",
+        "actual": "blocked: needs llm"
+      },
+      {
+        "feature": "F05.pause-idle",
+        "result": "pass",
+        "actual": "exit 0"
+      },
+      {
+        "feature": "F05.pause-repeat",
+        "result": "pass",
+        "actual": "exit 0"
+      },
+      {
+        "feature": "F05.run-resume-paused",
+        "result": "blocked",
+        "actual": "blocked: needs llm"
+      },
+      {
+        "feature": "F05.interrupt-idle",
+        "result": "pass",
+        "actual": "exit 0"
+      },
+      {
+        "feature": "F05.run-error",
+        "result": "pass",
+        "actual": "exit 0"
+      },
+      {
+        "feature": "F05.pause-terminal",
+        "result": "blocked",
+        "actual": "blocked: needs llm"
+      }
+    ],
+    "pauseFrames": [
+      {
+        "key": "full_state",
+        "status": "idle"
+      },
+      {
+        "key": "execution_status",
+        "status": "paused"
+      },
+      {
+        "key": "full_state",
+        "status": "paused"
+      }
+    ],
+    "version": "1.67.0",
+    "sdkVersion": "1.67.0"
+  },
+  {
+    "run": "20261221-222818-0938-map-f05",
+    "buildSha": "de3d177354eee28fa64856d030c73cfb8cee488bc88b8f02f7d1c1ec26d66d9d",
+    "doctorPassed": true,
+    "ledger": [
+      {
+        "feature": "F05.run-queued",
+        "result": "blocked",
+        "actual": "blocked: needs llm"
+      },
+      {
+        "feature": "F05.run-finished-noop",
+        "result": "blocked",
+        "actual": "blocked: needs llm"
+      },
+      {
+        "feature": "F05.pause-idle",
+        "result": "pass",
+        "actual": "exit 0"
+      },
+      {
+        "feature": "F05.pause-repeat",
+        "result": "pass",
+        "actual": "exit 0"
+      },
+      {
+        "feature": "F05.run-resume-paused",
+        "result": "blocked",
+        "actual": "blocked: needs llm"
+      },
+      {
+        "feature": "F05.interrupt-idle",
+        "result": "pass",
+        "actual": "exit 0"
+      },
+      {
+        "feature": "F05.run-error",
+        "result": "pass",
+        "actual": "exit 0"
+      },
+      {
+        "feature": "F05.pause-terminal",
+        "result": "blocked",
+        "actual": "blocked: needs llm"
+      }
+    ],
+    "pauseFrames": [
+      {
+        "key": "full_state",
+        "status": "idle"
+      },
+      {
+        "key": "execution_status",
+        "status": "paused"
+      },
+      {
+        "key": "full_state",
+        "status": "paused"
+      }
+    ],
+    "version": "1.67.0",
+    "sdkVersion": "1.67.0"
+  }
+]

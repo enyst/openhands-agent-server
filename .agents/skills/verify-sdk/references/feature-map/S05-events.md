@@ -136,9 +136,9 @@ Preconditions:
   CID=$(control-sdk conversation new --script S05/write_and_read.json --field id)
   control-sdk conversation send "$CID" --text "Write notes.txt" --run --check execution_status eq finished
   control-sdk program S05/damaged_log --arg "$CID" --arg delete \
-    --check reopen_error missing --check lost_beyond_damaged eq 0
+    --check reopen_error missing --check lost_beyond_damaged eq 0 --check stand_ins eq 0
   ```
-  Expected: the conversation reopens with every readable event, and the damaged file is reported once in the log. A corrupted, empty or deleted event file does not stop the reopen. The event log reads an unreadable file as a `ConversationErrorEvent` stand-in (code `UnreadableEventFile`) with the same id and place, so the event count is unchanged.
+  Expected: the conversation reopens with every readable event. The corrupted file leaves a `ConversationErrorEvent` stand-in (code `UnreadableEventFile`) with the same id and position. A file deleted before reopen leaves one fewer event and no stand-in. Both cases preserve the readable neighbors.
 - **The same, live (`S05.json-roundtrip`, `S05.events-to-messages`, `S05.openai-format`).** A real model does the task its own way; the reload must hold for whatever it produced.
   ```sh
   export SDK_VERIFY_RUN=$(control-sdk new --llm deepseek-flash --field run)
