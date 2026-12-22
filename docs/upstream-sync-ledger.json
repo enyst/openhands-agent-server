@@ -7347,8 +7347,16 @@
               "disposition": "hold",
               "landing_state": "outstanding",
               "evidence_level": "current_source"
+            },
+            {
+              "date": "2026-12-22",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "current_source",
+              "receipt": "Pinned fork SDK has no confirmation event module; TS event types lack the new event. Pinned Canvas rendering and existing confirmation tests rely on action/rejection observations and do not establish durable approval history. Upstream issue #20925 remains open; contributor offer and separate PR searches checked, no matching implementation PR found. Exact npm event-exporting publication not verified."
             }
-          ]
+          ],
+          "receipt": "Pinned fork SDK has no confirmation event module; TS event types lack the new event. Pinned Canvas rendering and existing confirmation tests rely on action/rejection observations and do not establish durable approval history. Upstream issue #20925 remains open; contributor offer and separate PR searches checked, no matching implementation PR found. Exact npm event-exporting publication not verified."
         }
       ]
     },
@@ -7421,8 +7429,16 @@
               "disposition": "hold",
               "landing_state": "outstanding",
               "evidence_level": "current_source"
+            },
+            {
+              "date": "2026-12-22",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "current_source",
+              "receipt": "Pinned fork SDK has no confirmation event module; TS event types lack the new event. Pinned Canvas rendering and existing confirmation tests rely on action/rejection observations and do not establish durable approval history. Upstream issue #20925 remains open; contributor offer and separate PR searches checked, no matching implementation PR found. Exact npm event-exporting publication not verified."
             }
-          ]
+          ],
+          "receipt": "Pinned fork SDK has no confirmation event module; TS event types lack the new event. Pinned Canvas rendering and existing confirmation tests rely on action/rejection observations and do not establish durable approval history. Upstream issue #20925 remains open; contributor offer and separate PR searches checked, no matching implementation PR found. Exact npm event-exporting publication not verified."
         }
       ]
     },
