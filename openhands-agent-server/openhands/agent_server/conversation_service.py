@@ -1968,6 +1968,7 @@ class ConversationService:
             initial_message=first_message,
             initial_sender=initial_sender,
             initial_author=author,
+            initial_message_id=initial_message.message_id if initial_message else None,
             reuse_request=request,
             max_budget_per_run=request.max_budget_per_run,
         )
@@ -1981,6 +1982,7 @@ class ConversationService:
         initial_message: Message | None,
         initial_sender: str | None = None,
         initial_author: MessageAuthor | None = None,
+        initial_message_id: UUID | None = None,
         reuse_request: StartConversationRequest | None = None,
         max_budget_per_run: float | None = None,
         gateway_run: bool = False,
@@ -2026,6 +2028,7 @@ class ConversationService:
                     False,
                     sender=initial_sender,
                     author=initial_author,
+                    message_id=initial_message_id,
                 )
                 await event_service.run(run_slot=run_slot)
 

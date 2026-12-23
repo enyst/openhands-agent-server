@@ -327,6 +327,13 @@ async def send_message(
     An agent posting for a person outside this server, such as a Slack bridge,
     names them in ``X-OpenHands-On-Behalf-Of``
     (``id=slack%3AU123&name=Dana``), and they become the ``author``.
+
+    With ``message_id``, the request can be sent again after a lost or failed
+    response: the message is saved once, under that id. Sending it again with
+    ``run`` starts a run only while the conversation is idle and the message is
+    still the latest one the agent would read; otherwise it answers 200 without
+    starting one. If the message still waits for a run then, as in a paused
+    conversation or with a later message saved after it, call the /run endpoint.
     """
     content = list(request.content)
     sender: str | None = None
@@ -358,7 +365,11 @@ async def send_message(
     async with event_service._gateway_run_lock:
         _refuse_during_gateway_run(event_service)
         await event_service.send_message(
-            message, request.run, sender=sender, author=principal.author
+            message,
+            request.run,
+            sender=sender,
+            author=principal.author,
+            message_id=request.message_id,
         )
     return Success()
 
@@ -388,6 +399,8 @@ async def _gateway_run_endpoint(
 ) -> dict[str, Any]:
     if request.sender_conversation_id is not None:
         raise Unprocessable("A gateway turn is not sent by another conversation")
+    if request.message_id is not None:
+        raise Unprocessable("A gateway turn does not take a message_id")
     event_service, deadline = context
     return await run_gateway_message(request, event_service, deadline=deadline)
 

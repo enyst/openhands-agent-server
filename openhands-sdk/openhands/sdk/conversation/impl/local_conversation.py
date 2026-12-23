@@ -12,6 +12,7 @@ from datetime import datetime
 from os import getenv
 from pathlib import Path, PurePath
 from typing import Any, Final, TypeGuard, cast
+from uuid import UUID
 
 from openhands.sdk.agent.acp_agent import ACPAgent
 from openhands.sdk.agent.base import AgentBase
@@ -443,7 +444,9 @@ class LocalConversation(BaseConversation):
         self._pause_requests = 0
         self._step_holds_state_lock = False
         # Messages sent while a step holds the state lock, saved when it ends.
-        self._inbox: list[tuple[Message, str | None, MessageAuthor | None]] = []
+        self._inbox: list[
+            tuple[Message, str | None, MessageAuthor | None, UUID | None]
+        ] = []
         self._inbox_lock = threading.Lock()
         self._pause_pending = False
 
@@ -2661,6 +2664,7 @@ class LocalConversation(BaseConversation):
         self,
         message: str | Message,
         sender: str | None = None,
+        message_id: UUID | None = None,
         author: MessageAuthor | None = None,
     ) -> None:
         """Send a message to the agent.
@@ -2675,6 +2679,8 @@ class LocalConversation(BaseConversation):
                    message origin in multi-agent scenarios. For example, when
                    one agent delegates to another, the sender can be set to
                    identify which agent is sending the message.
+            message_id: Optional id for the saved message event. A message
+                   whose id is already in the conversation is not saved again.
         """
         # ACPAgent startup can take much longer than a normal send_message()
         # round-trip because it launches and initializes a subprocess-backed
@@ -2690,13 +2696,13 @@ class LocalConversation(BaseConversation):
             "Only user messages are allowed to be sent to the agent."
         )
         if self._park_or_lock_state(
-            lambda: self._inbox.append((message, sender, author)),
+            lambda: self._inbox.append((message, sender, author, message_id)),
         ):
             return
         try:
             if not self._step_holds_state_lock:
                 self._drain_inbox()
-            self._append_user_message(message, sender, author)
+            self._append_user_message(message, sender, author, message_id)
         finally:
             self._state.release()
 
@@ -2754,8 +2760,12 @@ class LocalConversation(BaseConversation):
         message: Message,
         sender: str | None,
         author: MessageAuthor | None,
+        message_id: UUID | None,
     ) -> None:
+        event_id = str(message_id or uuid.uuid4())
         with self._state:
+            if event_id in self._state.events:
+                return  # sent again under the same id
             if self._state.execution_status in (
                 ConversationExecutionStatus.FINISHED,
                 ConversationExecutionStatus.STUCK,
@@ -2788,6 +2798,7 @@ class LocalConversation(BaseConversation):
                     self._state.activated_knowledge_skills.extend(activated_skill_names)
 
             user_msg_event = MessageEvent(
+                id=event_id,
                 source="user",
                 llm_message=message,
                 activated_skills=activated_skill_names,
