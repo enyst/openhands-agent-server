@@ -1,0 +1,43 @@
+{
+  "scope": "target",
+  "revision": "7cabeab5dc30d21a2b69149fc0652c4b22c09424027df75304ec6935c763c055",
+  "pause": {
+    "status": 200,
+    "elapsed_ms": 187
+  },
+  "received": [
+    {
+      "kind": "ConversationStateUpdateEvent",
+      "key": "full_state",
+      "status": "idle"
+    },
+    {
+      "kind": "ConversationStateUpdateEvent",
+      "key": "execution_status",
+      "status": "running"
+    },
+    {
+      "kind": "ActionEvent"
+    },
+    {
+      "kind": "ConversationStateUpdateEvent",
+      "key": "stats"
+    },
+    {
+      "kind": "ObservationEvent"
+    },
+    {
+      "kind": "ConversationStateUpdateEvent",
+      "key": "execution_status",
+      "status": "paused"
+    },
+    {
+      "kind": "PauseEvent"
+    },
+    {
+      "kind": "ConversationStateUpdateEvent",
+      "key": "full_state",
+      "status": "paused"
+    }
+  ]
+}

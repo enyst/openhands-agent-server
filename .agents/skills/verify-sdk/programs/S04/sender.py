@@ -2,10 +2,9 @@
 
 Usage: sender.py
 
-Two persisted conversations; the second gets one message from the user and
-one sent with `sender=conversation_sender(first.id)`. The program reports the
-helper's value and the `sender` of both saved messages, in memory and after a
-reload from `persistence_dir`. Scripted: no model call is made.
+The receiving conversation gets a plain user message, a relayed message and
+a user message with display attribution. Inspect the saved events before
+and after a reload and the message the model would receive.
 """
 
 import uuid
@@ -17,7 +16,7 @@ from openhands.sdk.conversation.types import (
     CONVERSATION_SENDER_PREFIX,
     conversation_sender,
 )
-from openhands.sdk.event import MessageEvent
+from openhands.sdk.event import MessageAuthor, MessageEvent
 
 
 paths = run_paths()
@@ -38,11 +37,14 @@ def user_messages(conversation) -> list[dict]:
     with conversation.state:
         return [
             {
-                "text": e.llm_message.content[0].text,
-                "sender": e.sender,
+                "text": event.llm_message.content[0].text,
+                "sender": event.sender,
+                **({"author": event.author.model_dump()} if event.author else {}),
+                "serialized_author": "author" in event.model_dump(),
+                "model_message": event.to_llm_message().model_dump(mode="json"),
             }
-            for e in conversation.state.events
-            if isinstance(e, MessageEvent) and e.source == "user"
+            for event in conversation.state.events
+            if isinstance(event, MessageEvent) and event.source == "user"
         ]
 
 
@@ -52,10 +54,15 @@ receiver_id = receiver.id
 value = conversation_sender(sender_conv.id)
 receiver.send_message("QA_S04_FROM_USER")
 receiver.send_message("QA_S04_FROM_CONVERSATION", sender=value)
+receiver.send_message(
+    "QA_S04_FROM_MEMBER", author=MessageAuthor(id="member:qa", name="QA Member")
+)
 in_memory = user_messages(receiver)
 receiver.close()
 reloaded = open_conversation(receiver_id)
 after_reload = user_messages(reloaded)
+reloaded.close()
+sender_conv.close()
 
 emit(
     {

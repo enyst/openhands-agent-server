@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/conversations/406b2525-62fd-4e31-aedc-b87b7dde5af5/reactions",
+    "body": {
+      "emoji": "+1",
+      "target_event_id": "8fbf4f6b-5d48-42b9-9c99-0dae1847368c"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "61083c4e-dfb4-42b6-9b28-a101fcbf90e3",
+      "timestamp": "2026-12-22T22:06:08.403985",
+      "source": "user",
+      "parent_id": "7114dc87-9916-4bb1-9d5e-3f7f1f6276a2",
+      "target_event_id": "8fbf4f6b-5d48-42b9-9c99-0dae1847368c",
+      "emoji": "+1",
+      "removed": false,
+      "target_text_ending": "QA_F39_ASK ~~Should I use port 8080?~~ [Edit: Using 8080.]",
+      "target_text_clipped": false,
+      "kind": "ReactionEvent"
+    }
+  }
+}

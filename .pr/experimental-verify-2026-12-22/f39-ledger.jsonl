@@ -1,0 +1,5 @@
+{"feature":"F39.flag-gates","result":"pass","actual":"exit 0","expected":"every command in the bullet exits 0 (its --expect/--check assertions hold)","note":"automated map run; prose-only expectations were not re-judged"}
+{"feature":"F39.tool","result":"blocked","actual":"blocked: needs llm","expected":"prerequisite available","note":"the recipe's Needs: (or a Requires: recipe's) is unmet"}
+{"feature":"F39.agent-sees","result":"pass","actual":"exit 0","expected":"every command in the bullet exits 0 (its --expect/--check assertions hold)","note":"automated map run; prose-only expectations were not re-judged"}
+{"feature":"F39.miss","result":"pass","actual":"exit 0","expected":"every command in the bullet exits 0 (its --expect/--check assertions hold)","note":"automated map run; prose-only expectations were not re-judged"}
+{"feature":"F39.reaction-quotes-edit","result":"pass","actual":"exit 0","expected":"every command in the bullet exits 0 (its --expect/--check assertions hold)","note":"automated map run; prose-only expectations were not re-judged"}

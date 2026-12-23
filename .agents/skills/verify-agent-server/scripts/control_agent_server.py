@@ -350,7 +350,14 @@ def http_client(timeout: float = 60.0) -> Any:
 JWT_ISSUER = "https://qa-issuer.invalid"
 JWT_AUDIENCE = "agent-server"
 JWT_KID = "qa-es384"
-JWT_MODES = ["jwt", "jwt-read", "jwt-expired", "jwt-wrong-aud", "jwt-init-scope"]
+JWT_MODES = [
+    "jwt",
+    "jwt-read",
+    "jwt-agent",
+    "jwt-expired",
+    "jwt-wrong-aud",
+    "jwt-init-scope",
+]
 
 
 def jwt_issuer_path(run: Run) -> Path:
@@ -397,8 +404,9 @@ def mint_jwt(
     run: Run, mode: str = "jwt", *, subject: str = "qa-member", ttl: int = 300
 ) -> tuple[str, dict[str, Any]]:
     """Sign a token with the run's issuer key. ``jwt`` is a valid write
-    token and ``jwt-read`` a valid read token (scope ``api:read``, what a read
-    member or Guest gets); the other modes are each wrong in one way the
+    token, ``jwt-read`` a valid read token (scope ``api:read``, what a read
+    member or Guest gets) and ``jwt-agent`` an agent's write token (what the
+    front makes of an agent key); the other modes are each wrong in one way the
     server must refuse."""
     from joserfc import jwt
 
@@ -416,6 +424,8 @@ def mint_jwt(
     }
     if mode == "jwt-read":
         claims["scope"] = "api:read"
+    elif mode == "jwt-agent":
+        claims.update(sub="member:agent:qa-bridge", name="QA Bridge")
     elif mode == "jwt-expired":
         claims.update(nbf=now - 600, exp=now - 300)
     elif mode == "jwt-wrong-aud":
@@ -6075,7 +6085,7 @@ Output is redacted unless --print-token is given.""",
 
 --auth: header (default), none, bad (wrong key); with launch --jwt-issuer,
 jwt (a valid api-scope token as Authorization: Bearer), jwt-read (a valid
-api:read token: a read member), jwt-expired, jwt-wrong-aud, jwt-init-scope. --expect accepts 200, 2xx,
+api:read token: a read member), jwt-agent (an agent's write token), jwt-expired, jwt-wrong-aud, jwt-init-scope. --expect accepts 200, 2xx,
 or a list like 404,422. --check FIELD OP [VALUE] asserts on the JSON body
 (dotted paths; '.' is the whole body; numbers compare numerically; contains
 works on lists and strings). --field prints one value instead of JSON, for

@@ -1,0 +1,3 @@
+{"feature":"F05.pause-tool-step","result":"pass","expected":"every command in the bullet exits 0 (its --expect/--check assertions hold)","actual":"exit 0"}
+{"feature":"F05.interrupt-tool-call","result":"pass","expected":"every command in the bullet exits 0 (its --expect/--check assertions hold)","actual":"exit 0"}
+{"feature":"F05.restart-hard-tool-call","result":"pass","expected":"every command in the bullet exits 0 (its --expect/--check assertions hold)","actual":"exit 0"}

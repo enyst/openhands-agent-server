@@ -1,0 +1,23 @@
+{
+  "ok": true,
+  "revision": "7cabeab5dc30d21a2b69149fc0652c4b22c09424027df75304ec6935c763c055",
+  "with_llm": false,
+  "bullets": {
+    "pass": 1
+  },
+  "results": [
+    {
+      "family": "S04-local-conversation.md",
+      "bullet": 29,
+      "ids": [
+        "S04.conversation-sender",
+        "S04.message-author"
+      ],
+      "result": "pass",
+      "proof": [
+        "scripted"
+      ],
+      "note": ""
+    }
+  ]
+}
