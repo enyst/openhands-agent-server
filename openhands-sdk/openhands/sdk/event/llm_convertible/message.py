@@ -68,8 +68,9 @@ class MessageEvent(LLMConvertibleEvent):
         exclude_if=lambda author: author is None,
         description=(
             "The signed-in member who sent this user message, as the server "
-            "authenticated them. For display: `sender` is `None` either way, "
-            "and the LLM does not see it."
+            "authenticated them, or the outside person (`slack:U123`) an agent "
+            "such as a chat bridge says it posted for. For display: `sender` is "
+            "`None` either way, and the LLM does not see it."
         ),
     )
 

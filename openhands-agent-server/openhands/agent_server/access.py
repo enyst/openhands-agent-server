@@ -32,19 +32,25 @@ with the credential kind, the token's subject and display name (its ``name``
 claim, so a member's writes read by name), the method, route and path
 parameters. A caller with no subject (a project tool on the internal
 credential) may name the conversation it acts for in
-``X-OpenHands-Conversation``; the line keeps it as ``conversation``. A
-write whose line cannot be saved is refused, so the log never misses one.
+``X-OpenHands-Conversation``; the line keeps it as ``conversation``. An agent
+that posts for a person outside this server (a Slack bridge) names them in
+``X-OpenHands-On-Behalf-Of``; the line keeps both, the agent as the caller and
+the person as ``on_behalf_of``. A write whose line cannot be saved is refused,
+so the log never misses one.
 """
 
 import json
 import logging
 import os
+import re
 import stat
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
+from urllib.parse import parse_qsl
 
 from fastapi.routing import APIRoute, APIWebSocketRoute
 from starlette.requests import HTTPConnection
@@ -52,13 +58,19 @@ from starlette.requests import HTTPConnection
 from openhands.agent_server.auth import Principal, Role
 from openhands.agent_server.config import Config
 from openhands.sdk.conversation.types import ACTING_CONVERSATION_HEADER
-from openhands.sdk.errors import Forbidden, Unavailable
+from openhands.sdk.errors import Forbidden, Unavailable, Unprocessable
+from openhands.sdk.event import MessageAuthor
 from openhands.sdk.utils.path import get_user_persistence_dir
 
 
 logger = logging.getLogger(__name__)
 
 WEBSOCKET_METHOD: Final = "WS"
+
+ON_BEHALF_OF_HEADER: Final = "X-OpenHands-On-Behalf-Of"
+# An outside person's id names their platform (``slack:U123``), so it can never
+# be a member's or a conversation's.
+_OUTSIDE_PERSON_ID: Final = re.compile(r"(?!member:|conversation:)[a-z0-9]+:\S{1,200}")
 
 # The endpoint objects themselves, not an attribute on them: functools.wraps
 # copies attributes, so a wrapper around a marked endpoint would read too.
@@ -136,6 +148,26 @@ def authorize(config: Config, principal: Principal, connection: HTTPConnection) 
         raise Unavailable("The write could not be logged, so it was refused")
 
 
+def with_on_behalf_of(principal: Principal, connection: HTTPConnection) -> Principal:
+    """``principal``, with the outside person it says this request is for.
+
+    The header is URL-encoded (``id=slack%3AU123&name=Dana``), so any name fits
+    in it. Only agents may send it: everyone else posts as themselves.
+    """
+    value = connection.headers.get(ON_BEHALF_OF_HEADER)
+    if value is None:
+        return principal
+    if not principal.is_agent:
+        raise Forbidden("Only an agent may post on someone's behalf")
+    fields = dict(parse_qsl(value))
+    person_id, name = fields.get("id", ""), fields.get("name", "").strip()
+    if not _OUTSIDE_PERSON_ID.fullmatch(person_id) or not 0 < len(name) <= 200:
+        raise Unprocessable(
+            f"{ON_BEHALF_OF_HEADER} needs an id such as slack:U123 and a name"
+        )
+    return replace(principal, on_behalf_of=MessageAuthor(id=person_id, name=name))
+
+
 def acting_conversation(principal: Principal, connection: HTTPConnection) -> str | None:
     """The conversation a caller without a subject says it acts for.
 
@@ -177,7 +209,7 @@ def append_write(
     conversation: str | None = None,
 ) -> None:
     """Append one line for a write. Never holds bodies, queries or headers
-    other than the acting conversation."""
+    other than the acting conversation and the person an agent posts for."""
     entry: dict[str, object] = {
         "time": datetime.now(UTC).isoformat(timespec="milliseconds"),
         "credential": principal.kind.value,
@@ -189,6 +221,8 @@ def append_write(
     }
     if conversation:
         entry["conversation"] = conversation
+    if principal.on_behalf_of:
+        entry["on_behalf_of"] = principal.on_behalf_of.model_dump()
     line = json.dumps(entry, separators=(",", ":"))
     data = (line + "\n").encode()
     # O_APPEND: concurrent writers never interleave within a line. A short

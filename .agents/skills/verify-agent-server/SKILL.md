@@ -146,10 +146,10 @@ control-agent-server stop                       # stops only this run; evidence 
   it), `config` and `capabilities`, and `exec -- <program>` (an SDK or
   TypeScript-client program with `AGENT_SERVER_URL` and `SESSION_API_KEY`
   injected). `logs --grep` reads the server log with secrets redacted.
-  On a `--jwt-issuer` run, `api --auth jwt|jwt-read|jwt-expired|jwt-wrong-aud|jwt-init-scope`
+  On a `--jwt-issuer` run, `api --auth jwt|jwt-read|jwt-agent|jwt-expired|jwt-wrong-aud|jwt-init-scope`
   and `ws --auth jwt-header|jwt-frame|jwt-read-header|jwt-read-frame|jwt-bad-header|jwt-bad-frame`
   sign tokens with the run's key (`jwt-read` is an `api:read` token, a read
-  member), `jwt --print-token` prints one for other clients, and the server
+  member; `jwt-agent` an agent's write token), `jwt --print-token` prints one for other clients, and the server
   logs every write to `<run>/home/.openhands/auth_log.jsonl`.
 - **Arrange, don't fake.** `llm`, `fixture` and setup calls through `api` exist
   to reach preconditions (a configured profile, a git repository, a skill, a

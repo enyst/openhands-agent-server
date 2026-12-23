@@ -7,6 +7,7 @@ import re
 import time
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
+from urllib.parse import urlencode
 from uuid import uuid4
 
 import pytest
@@ -691,3 +692,65 @@ def test_a_members_messages_carry_their_name(make_client, writer, tmp_path):
     engel = {"id": "member:6080905", "name": "Engel"}
     assert [m.get("author") for m in messages] == [engel, engel, None]
     assert all(m.get("sender") is None for m in messages)
+
+
+DANA = {"id": "slack:U123", "name": "Dana Ștefan"}
+
+
+def _on_behalf_of(**person: str) -> dict[str, str]:
+    return {access.ON_BEHALF_OF_HEADER: urlencode(person)}
+
+
+def test_an_agent_posts_for_an_outside_person(make_client, es384, tmp_path):
+    """The message shows the person; the log keeps the agent and the person."""
+    bridge = bearer(es384.token(scope="api", sub="member:agent:b1", name="Slack"))
+    text = {"content": [{"type": "text", "text": "hi"}]}
+    with make_client(conversations_path=tmp_path / "c") as client:
+        started = client.post(
+            "/api/conversations",
+            headers=bridge,
+            json={
+                "agent": {"kind": "Agent", "llm": {"model": "test"}, "tools": []},
+                "workspace": {"kind": "LocalWorkspace", "working_dir": str(tmp_path)},
+            },
+        )
+        events = f"/api/conversations/{started.json()['id']}/events"
+        for_dana = bridge | _on_behalf_of(**DANA)
+        assert client.post(events, headers=for_dana, json=text).is_success
+        assert client.post(events, headers=bridge, json=text).is_success
+        page = client.get(f"{events}/search", headers=bridge).json()["items"]
+
+    messages = [e for e in page if e["kind"] == "MessageEvent"]
+    slack = {"id": "member:agent:b1", "name": "Slack"}
+    assert [m["author"] for m in messages] == [DANA, slack]
+    assert all(m.get("sender") is None for m in messages)
+    entries = [json.loads(e) for e in access.auth_log_path().read_text().splitlines()]
+    assert [e.get("on_behalf_of") for e in entries] == [None, DANA, None]
+    assert {(e["subject"], e["name"]) for e in entries} == {tuple(slack.values())}
+
+
+def test_only_an_agent_posts_for_someone_else(make_client, writer):
+    url = "/api/settings/secrets/GITHUB_TOKEN"
+    for caller in (writer, internal_credential_headers()):
+        refused = make_client().delete(url, headers=caller | _on_behalf_of(**DANA))
+        assert refused.status_code == 403
+    assert not access.auth_log_path().exists()
+
+
+@pytest.mark.parametrize(
+    "person",
+    [
+        {"id": "member:6080905", "name": "Engel"},
+        {"id": "conversation:abc", "name": "Dana"},
+        {"id": "U123", "name": "Dana"},
+        {"id": "slack:U123", "name": " "},
+        {"id": "slack:U123"},
+        {"name": "Dana"},
+    ],
+)
+def test_an_agent_cannot_pass_for_a_member(make_client, es384, person):
+    agent = bearer(es384.token(scope="api", sub="member:agent:b1", name="Slack"))
+    refused = make_client().delete(
+        "/api/settings/secrets/GITHUB_TOKEN", headers=agent | _on_behalf_of(**person)
+    )
+    assert refused.status_code == 422

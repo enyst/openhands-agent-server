@@ -323,7 +323,10 @@ async def send_message(
     conversations (422 otherwise).
 
     When a signed-in member sends it, the saved message records them as its
-    ``author`` (id and name), from their token and never from the request.
+    ``author`` (id and name), from their token and never from the request body.
+    An agent posting for a person outside this server, such as a Slack bridge,
+    names them in ``X-OpenHands-On-Behalf-Of``
+    (``id=slack%3AU123&name=Dana``), and they become the ``author``.
     """
     content = list(request.content)
     sender: str | None = None

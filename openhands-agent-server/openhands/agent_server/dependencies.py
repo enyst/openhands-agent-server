@@ -23,7 +23,7 @@ from fastapi.security import (
 from pydantic import TypeAdapter, ValidationError
 from starlette.requests import HTTPConnection
 
-from openhands.agent_server.access import authorize
+from openhands.agent_server.access import authorize, with_on_behalf_of
 from openhands.agent_server.auth import Principal, Role, authenticate
 from openhands.agent_server.bash_service import BashEventService
 from openhands.agent_server.config import Config
@@ -163,6 +163,7 @@ def check_api_credential(
     )
     if principal is None:
         raise Unauthenticated()
+    principal = with_on_behalf_of(principal, request)
     authorize(config, principal, request)
     return principal
 
