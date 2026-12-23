@@ -555,7 +555,7 @@ class ReadArtifactExecutor(ToolExecutor[ReadArtifactAction, ReadArtifactObservat
             text = None if target else _as_small_text(data)
             if text is not None:
                 return ReadArtifactObservation.from_text(
-                    text=f"{heading}:\n{text}{comments}",
+                    text=f"Artifact {heading}:\n{text}{comments}",
                     project_id=project_id,
                     name=name,
                     version=version,
@@ -571,7 +571,7 @@ class ReadArtifactExecutor(ToolExecutor[ReadArtifactAction, ReadArtifactObservat
         except ProjectToolError as exc:
             return ReadArtifactObservation.from_text(text=str(exc), is_error=True)
         return ReadArtifactObservation.from_text(
-            text=f"Copied {heading} to {str(target)!r}.{comments}",
+            text=f"Copied artifact {heading} to {str(target)!r}.{comments}",
             project_id=project_id,
             name=name,
             version=version,
@@ -581,7 +581,7 @@ class ReadArtifactExecutor(ToolExecutor[ReadArtifactAction, ReadArtifactObservat
 
 def _artifact_heading(name: str, version: int, channel: str | None, data: bytes) -> str:
     filed = f", channel {channel!r}" if channel else ""
-    return f"Artifact {name!r} version {version} ({len(data)} bytes{filed})"
+    return f"{name!r} version {version} ({len(data)} bytes{filed})"
 
 
 def _comment_line(comment: dict[str, Any]) -> str:
