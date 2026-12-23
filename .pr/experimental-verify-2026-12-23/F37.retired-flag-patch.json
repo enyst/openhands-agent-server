@@ -1,0 +1,8 @@
+{
+  "method": "PATCH",
+  "path": "/api/settings/experimental/conversation_reactions",
+  "status": 404,
+  "body": {
+    "detail": "Unknown experimental feature: conversation_reactions"
+  }
+}

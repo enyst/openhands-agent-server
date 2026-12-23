@@ -1,0 +1,12 @@
+{
+  "method": "POST",
+  "path": "/api/conversations/27069181-e21c-40ce-a59b-02e9aba42ac0/reactions",
+  "status": 200,
+  "body": {
+    "kind": "ReactionEvent",
+    "source": "user",
+    "emoji": "heart",
+    "removed": false,
+    "target_event_id": "69ad6595-c137-437f-9bae-082659dd0ca5"
+  }
+}

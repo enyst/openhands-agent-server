@@ -1,0 +1,8 @@
+{
+  "method": "PATCH",
+  "path": "/api/settings/experimental/ask_user",
+  "status": 409,
+  "body": {
+    "detail": "Settings file is corrupted or encrypted with a different key"
+  }
+}

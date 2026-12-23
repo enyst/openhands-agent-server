@@ -1,0 +1,129 @@
+{
+  "ok": true,
+  "summary": {
+    "pass": 10,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "blocked": 3,
+    "skipped": 0,
+    "no-commands": 0
+  },
+  "bullets": [
+    {
+      "ids": [],
+      "bullet": "Preconditions",
+      "status": "pass",
+      "exit_code": 0,
+      "elapsed_ms": 4429
+    },
+    {
+      "ids": [
+        "F37.retired-flag"
+      ],
+      "bullet": "Retired switch (`F37.retired-flag`).",
+      "status": "pass",
+      "exit_code": 0,
+      "elapsed_ms": 2385
+    },
+    {
+      "ids": [
+        "F37.tool-selection"
+      ],
+      "bullet": "Tool selection (`F37.tool-selection`).",
+      "status": "pass",
+      "exit_code": 0,
+      "elapsed_ms": 5165
+    },
+    {
+      "ids": [
+        "F37.rest"
+      ],
+      "bullet": "React over REST (`F37.rest`).",
+      "status": "pass",
+      "exit_code": 0,
+      "elapsed_ms": 2321
+    },
+    {
+      "ids": [
+        "F37.rest-validation"
+      ],
+      "bullet": "Bad reactions (`F37.rest-validation`).",
+      "status": "pass",
+      "exit_code": 0,
+      "elapsed_ms": 2107
+    },
+    {
+      "ids": [
+        "F37.tool"
+      ],
+      "bullet": "Model-backed: the agent reacts (`F37.tool`).",
+      "status": "blocked",
+      "exit_code": null,
+      "elapsed_ms": null
+    },
+    {
+      "ids": [
+        "F37.rest-default"
+      ],
+      "bullet": "Default target is the agent's answer (`F37.rest-default`).",
+      "status": "blocked",
+      "exit_code": null,
+      "elapsed_ms": null
+    },
+    {
+      "ids": [
+        "F37.rest-while-confirming"
+      ],
+      "bullet": "Reacting while a tool call waits (`F37.rest-while-confirming`).",
+      "status": "blocked",
+      "exit_code": null,
+      "elapsed_ms": null
+    },
+    {
+      "ids": [
+        "F37.agent-sees-user-reactions"
+      ],
+      "bullet": "What the model sees (`F37.agent-sees-user-reactions`).",
+      "status": "pass",
+      "exit_code": 0,
+      "elapsed_ms": 8506
+    },
+    {
+      "ids": [
+        "F37.rest-active-branch"
+      ],
+      "bullet": "Targets come from the active branch (`F37.rest-active-branch`).",
+      "status": "pass",
+      "exit_code": 0,
+      "elapsed_ms": 7372
+    },
+    {
+      "ids": [
+        "F37.ts-client"
+      ],
+      "bullet": "TypeScript client (`F37.ts-client`).",
+      "status": "pass",
+      "exit_code": 0,
+      "elapsed_ms": 29215
+    },
+    {
+      "ids": [
+        "F37.runtime-env"
+      ],
+      "bullet": "Legacy Docker-runtime setting (`F37.runtime-env`).",
+      "status": "pass",
+      "exit_code": 0,
+      "elapsed_ms": 138548
+    },
+    {
+      "ids": [
+        "F37.rest-response-parent"
+      ],
+      "bullet": "The response is the stored event (`F37.rest-response-parent`).",
+      "status": "pass",
+      "exit_code": 0,
+      "elapsed_ms": 6176
+    }
+  ]
+}

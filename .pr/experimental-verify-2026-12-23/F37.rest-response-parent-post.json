@@ -1,0 +1,11 @@
+{
+  "method": "POST",
+  "path": "/api/conversations/bb1f9141-0808-43d9-8dac-713217ba8c4b/reactions",
+  "status": 200,
+  "body": {
+    "kind": "ReactionEvent",
+    "id": "767fcecb-a017-4c0b-ab89-0259f7643d6a",
+    "target_event_id": "23d25501-c79a-41b8-b6fb-d6e565adb7cf",
+    "parent_id": "1d7a1889-2a00-404b-a0a7-b243a258551a"
+  }
+}

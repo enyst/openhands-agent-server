@@ -16,29 +16,19 @@ thread. The user reacts through `POST /api/conversations/{id}/reactions`,
 which does not run the agent. Emoji are a fixed set of shortcodes: `eyes`,
 `+1`, `white_check_mark`, `tada`, `thinking_face`, `heart`.
 
-Reactions sit behind the user-facing feature flag `conversation_reactions`
-("Conversation reactions", off by default). While it is on, every new
-OpenHands-agent conversation gets `react` and `unreact` without naming them,
-and the REST route accepts reactions; while it is off, the route answers 409
-and new conversations do not get the tools. Flags are listed with
-`GET /api/settings/experimental` and switched with
-`PATCH /api/settings/experimental/{key}` `{"enabled": bool}`, stored in
-`PersistedSettings.experimental_features`, and read when a conversation starts.
-A server inside a Docker runtime has no settings of its own: the host passes
-the user's switches in `OH_RUNTIME_EXPERIMENTAL_FEATURES` (a JSON object), which
-then picks the tools of new conversations, and that server's REST route stops
-checking the switch because the host checks it before forwarding.
+The former `conversation_reactions` switch has been retired. Users can react
+through REST even when an agent does not expose reaction tools. An OpenHands
+agent profile can include `react` and `unreact` explicitly.
 
 Source: `openhands-sdk/openhands/sdk/event/reaction.py`, `openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py` (`react`), `openhands-sdk/openhands/sdk/agent/agent.py` (`follow_up_events`), `openhands-tools/openhands/tools/reaction/`, `openhands-agent-server/openhands/agent_server/event_router.py`, `openhands-agent-server/openhands/agent_server/experimental_features.py`, `openhands-agent-server/openhands/agent_server/experimental_features_router.py`, `openhands-sdk/openhands/sdk/launch/finalize.py` (`experimental_feature_tools`), `openhands-sdk/openhands/sdk/context/view/view.py`, `openhands-agent-server/openhands/agent_server/docker_runtime/routers.py`, `clients/typescript/src/client/conversation-client.ts`, `clients/typescript/src/client/settings-client.ts`
 
-Needs: `llm`
 
 Routes: `POST /api/conversations/{conversation_id}/reactions`
 
 ## Sub-features
 
-- `F37.flag`: `GET /api/settings/experimental` lists `conversation_reactions` with `enabled: false` on a fresh server; `PATCH .../conversation_reactions` `{"enabled": true}` returns it on and the list agrees; an unknown key is 404.
-- `F37.flag-gates`: with the flag off, `POST .../reactions` is 409 and a new conversation has no `react`/`unreact`; with it on, a new conversation started without naming them has both tools. Turning it off again refuses the route at once (409 `Conversation reactions are turned off`) while that conversation keeps its tools.
+- `F37.retired-flag`: `GET /api/settings/experimental` omits `conversation_reactions`. Attempts to enable the retired key and an unknown key return 404.
+- `F37.tool-selection`: an agent created with no tools has neither reaction tool, and an agent created with `react` and `unreact` has both. A user can react to a message in either conversation.
 - `F37.rest`: `POST .../reactions` with `{emoji, target_event_id}` saves a user `ReactionEvent` on that message and returns it; `removed: true` saves the removal; the conversation stays `idle`.
 - `F37.rest-validation`: an emoji outside the set is 422, an unknown target is 400, and leaving out the target with no agent message yet is 400; nothing is saved.
 - `F37.tool`: an agent with `react` reacts to the user's latest message when asked to react first, and leaves the reaction on after it answers: the log has the tool's `ObservationEvent` followed by one agent `ReactionEvent` whose target is that message, and no removal.
@@ -46,8 +36,8 @@ Routes: `POST /api/conversations/{conversation_id}/reactions`
 - `F37.rest-default`: after the agent has answered, a reaction without `target_event_id` goes on its answer: the latest agent message or `finish`.
 - `F37.agent-sees-user-reactions`: a user's reaction on the agent's `finish` keeps the answer's text in `target_text_ending`, and the next model request carries it as `[The user reacted ❤️ to this message:]` plus that text, while the agent's own `react` reaction never appears as a reaction line.
 - `F37.rest-active-branch`: after navigating back before the agent's answer, the abandoned answer is 400 `No message with id ...`, a reaction without a target is 400 `There is no agent message to react to.`, an event that is not a message is 400 `Event ... is not a message.`, and the user's message on the active branch still takes a reaction.
-- `F37.ts-client`: the TypeScript `SettingsClient` lists and switches the flag (an unknown key rejects with a 404 `HttpError`) and `ConversationClient.react` adds and removes a reaction that a GET of the event shows; a reaction with nothing to target rejects with a 400 `HttpError`.
-- `F37.runtime-env`: with `OH_RUNTIME_EXPERIMENTAL_FEATURES='{"conversation_reactions": true}'` and the stored flag off, new conversations get both tools and `POST .../reactions` answers 200; with `{}` new conversations get neither.
+- `F37.ts-client`: the TypeScript `SettingsClient` omits the retired flag and rejects updates to it or an unknown key with a 404 `HttpError` and `ConversationClient.react` adds and removes a reaction that a GET of the event shows; a reaction with nothing to target rejects with a 400 `HttpError`.
+- `F37.runtime-env`: a legacy `conversation_reactions` entry in `OH_RUNTIME_EXPERIMENTAL_FEATURES` does not add reaction tools to a new agent. User reactions work with the legacy entry, an empty override, and the override removed.
 - `F37.rest-response-parent`: the `ReactionEvent` that `POST .../reactions` returns is the event as stored, with the same `parent_id` (the reacted message when it is the active leaf) that search, get-one and the socket show.
 
 ## How to get to it (agent POV)
@@ -59,12 +49,11 @@ Routes: `POST /api/conversations/{conversation_id}/reactions`
   agent's latest message or `finish` action; any message on the active branch,
   the user's own included, can be targeted. It never runs the agent.
 - REST: `GET /api/settings/experimental` and
-  `PATCH /api/settings/experimental/{key}` (owned by F18) switch the flag.
+  `PATCH /api/settings/experimental/{key}` (owned by F18) expose the currently registered switches.
 - Agent tools (registered by the agent-server, not part of the default
   preset): `react` and `unreact` from `openhands.tools.reaction`, with
   `{"emoji", "message_id"?}`; without `message_id` they target the user's
-  latest message. The `conversation_reactions` feature flag adds them to
-  every new OpenHands-agent conversation; ACP agents do not get them.
+  latest message. Select the tools explicitly when configuring an OpenHands agent.
 - Events: `ReactionEvent` in search, get-one and the socket like other events;
   the latest event for a (message, emoji, source) is the current state.
 - SDK: `LocalConversation.react(emoji, target_event_id=None, removed=False)`.
@@ -73,51 +62,45 @@ Routes: `POST /api/conversations/{conversation_id}/reactions`
   and `updateExperimentalFeature(key, enabled)`; the `ReactionEvent` type and
   `isReactionEvent` guard (`clients/typescript/src/events/types.ts`). Recipe
   `F37.ts-client` runs them on the built package (`clients/typescript/dist`).
-- Configuration: `OH_RUNTIME_EXPERIMENTAL_FEATURES` (JSON object of switches,
-  set by a Docker-runtime host for its container's server) replaces the stored
-  switches for new conversations and turns off the route's own check
-  (`F37.runtime-env`).
+- Configuration: the Docker-runtime host supplies `OH_RUNTIME_EXPERIMENTAL_FEATURES`.
+  The legacy reactions key no longer controls tool selection or the route.
 
 ## Driving it with control-agent-server
 
 Preconditions:
 
-- A baseline run is live and exported, and `doctor` is ok. The block below
-  activates the DeepSeek profile (`$DEEPSEEK_API_KEY`) for `F37.tool`.
+- A fresh run is live and exported, and `doctor` is ok. The setup conversation
+  has an unused loopback placeholder model. Live recipes select a real model separately.
 
   ```sh
-  control-agent-server llm preset deepseek
-  RC=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
+  RC=$(control-agent-server conversation start --placeholder-agent --no-run --no-autotitle --tools none --print-id)
   control-agent-server api POST "/api/conversations/$RC/events" \
     --json '{"role":"user","content":[{"type":"text","text":"QA_F37 hello"}],"run":false}' --expect 200
   RM=$(control-agent-server api GET "/api/conversations/$RC/events/search" --query body=QA_F37 --field items.0.id)
   ```
 
-- **The feature flag (`F37.flag`, `F37.flag-gates`).**
+- **Retired switch (`F37.retired-flag`).**
   ```sh
-  control-agent-server api GET /api/settings/experimental \
-    --check 0.key eq conversation_reactions --check 0.enabled eq false --save F37.flag/list
-  OFF=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
-  control-agent-server api POST "/api/conversations/$OFF/reactions" --json '{"emoji": "eyes"}' --expect 409
+  control-agent-server api GET /api/settings/experimental --expect 200 --save F37.retired-flag/list \
+    | jq -e '.response.body | type == "array" and all(.key != "conversation_reactions")'
   control-agent-server api PATCH /api/settings/experimental/conversation_reactions --json '{"enabled": true}' \
-    --expect 200 --check enabled eq true
+    --expect 404 --check detail eq 'Unknown experimental feature: conversation_reactions' --save F37.retired-flag/patch
   control-agent-server api PATCH /api/settings/experimental/time_travel --json '{"enabled": true}' --expect 404
-  ON=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
-  control-agent-server api GET "/api/conversations/$ON" --check agent.tools len-eq 2 --check agent.tools.0.name eq react \
-    --check agent.tools.1.name eq unreact --save F37.flag-gates/tools
-  control-agent-server api GET "/api/conversations/$OFF" --check agent.tools len-eq 0
-  control-agent-server api PATCH /api/settings/experimental/conversation_reactions --json '{"enabled": false}' --expect 200
-  control-agent-server api POST "/api/conversations/$ON/reactions" --json '{"emoji": "eyes"}' --expect 409 \
-    --check detail eq 'Conversation reactions are turned off' --save F37.flag-gates/off-again
-  control-agent-server api GET "/api/conversations/$ON" --check agent.tools len-eq 2
-  control-agent-server api PATCH /api/settings/experimental/conversation_reactions --json '{"enabled": true}' --expect 200 \
-    --check enabled eq true
   ```
-  Switching the flag off again refuses the route at once, while the
-  conversation started under it keeps `react` and `unreact`. The flag is on
-  again, and stays on for the rest of this family.
+- **Tool selection (`F37.tool-selection`).**
+  ```sh
+  TOOL_CID=$(control-agent-server conversation start --placeholder-agent --no-run --no-autotitle --tools react,unreact --print-id)
+  control-agent-server api GET "/api/conversations/$TOOL_CID" --check agent.tools len-eq 2 --check agent.tools.0.name eq react \
+    --check agent.tools.1.name eq unreact --save F37.tool-selection/explicit-tools
+  control-agent-server api GET "/api/conversations/$RC" --check agent.tools len-eq 0 --save F37.tool-selection/no-tools
+  control-agent-server api POST "/api/conversations/$TOOL_CID/events" \
+    --json '{"content":[{"type":"text","text":"QA_F37 selectable tools"}],"run":false}' --expect 200
+  TOOL_MSG=$(control-agent-server api GET "/api/conversations/$TOOL_CID/events/search" --query body='QA_F37 selectable tools' --field items.0.id)
+  control-agent-server api POST "/api/conversations/$TOOL_CID/reactions" --json "{\"emoji\": \"eyes\", \"target_event_id\": \"$TOOL_MSG\"}" \
+    --expect 200 --check kind eq ReactionEvent --check source eq user --check target_event_id eq "$TOOL_MSG"
+  ```
+  The following REST recipe verifies the same user action in the no-tools conversation.
 - **React over REST (`F37.rest`).**
-  Requires: `F37.flag`
   ```sh
   control-agent-server api POST "/api/conversations/$RC/reactions" --json "{\"emoji\": \"heart\", \"target_event_id\": \"$RM\"}" \
     --expect 200 --check kind eq ReactionEvent --check source eq user --check emoji eq heart \
@@ -140,10 +123,9 @@ Preconditions:
   Nothing new is saved.
 - **Model-backed: the agent reacts (`F37.tool`).**
   Needs: `llm`
-  Requires: `F37.flag-gates` (it turns the reactions flag on; without it the
-  agent has no react tool)
   ```sh
-  AC=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
+  control-agent-server llm preset deepseek
+  AC=$(control-agent-server conversation start --no-autotitle --tools react,unreact --print-id)
   control-agent-server conversation send "$AC" --wait --timeout 300 --text 'QA_F37_TOOL Please react to this message with the eyes emoji first, then reply with the single word ok.'
   AM=$(control-agent-server api GET "/api/conversations/$AC/events/search" --query body=QA_F37_TOOL --field items.0.id)
   control-agent-server api GET "/api/conversations/$AC/events/search" --query kind=ReactionEvent \
@@ -172,8 +154,9 @@ Preconditions:
 - **Reacting while a tool call waits (`F37.rest-while-confirming`).** A
   conversation that confirms every action answers once, then stops at its
   next tool call; the user reacts to the first answer while it waits.
-  Requires: `F37.flag-gates`
+  Needs: `llm`
   ```sh
+  control-agent-server llm preset deepseek
   WC=$(control-agent-server conversation start --confirmation-policy always --prompt 'Run: echo first' --wait --until waiting_for_confirmation --print-id)
   control-agent-server api POST "/api/conversations/$WC/events/respond_to_confirmation" --json '{"accept": true}' --expect 200
   control-agent-server conversation wait "$WC" --until finished
@@ -201,11 +184,10 @@ Preconditions:
   stub reacts with `eyes`, then answers with `finish`; the user puts `heart`
   on that answer; the next request carries the user's reaction line and no
   line for the agent's own reaction.
-  Requires: `F37.flag`
   ```sh
   SEE=$(control-agent-server fixture llm-stub --name qa-f37-see --step 'tool:react:{"emoji":"eyes"}' \
     --step 'tool:finish:{"message":"QA_F37_ANSWER"}' --print-path)
-  SEE_AGENT="{\"llm\": {\"model\": \"openai/qa-stub\", \"api_key\": \"qa-stub-key\", \"base_url\": \"$SEE/v1\", \"num_retries\": 0}, \"tools\": []}"
+  SEE_AGENT="{\"llm\": {\"model\": \"openai/qa-stub\", \"api_key\": \"qa-stub-key\", \"base_url\": \"$SEE/v1\", \"num_retries\": 0}, \"tools\": [{\"name\":\"react\"}]}"
   SC=$(control-agent-server conversation start --no-autotitle --body-json "{\"agent\": $SEE_AGENT}" --prompt 'QA_F37_SEE first' \
     --wait --timeout 120 --print-id)
   control-agent-server api GET "/api/conversations/$SC/events/search" --query kind=ReactionEvent \
@@ -251,10 +233,9 @@ Preconditions:
 - **TypeScript client (`F37.ts-client`).** A program drives
   `SettingsClient` and `ConversationClient` against the run.
   Needs: `node`
-  Requires: `F37.flag`
   ```sh
   test -f clients/typescript/dist/clients.js || (cd clients/typescript && npm ci && npm run build)
-  TSC=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
+  TSC=$(control-agent-server conversation start --placeholder-agent --no-run --no-autotitle --tools none --print-id)
   cat > "$AGENT_SERVER_VERIFY_RUN/qa-f37-ts.mjs" <<'JS'
   import assert from 'node:assert/strict';
   import { resolve } from 'node:path';
@@ -269,8 +250,9 @@ Preconditions:
   const [cid, target, empty] = [process.env.QA_F37_CID, process.env.QA_F37_TARGET, process.env.QA_F37_EMPTY];
 
   const flags = await settings.listExperimentalFeatures();
-  assert.equal(flags.find((f) => f.key === 'conversation_reactions')?.enabled, true);
-  assert.equal((await settings.updateExperimentalFeature('conversation_reactions', true)).enabled, true);
+  assert.equal(flags.some((f) => f.key === 'conversation_reactions'), false);
+  await assert.rejects(settings.updateExperimentalFeature('conversation_reactions', true),
+    (err) => isHttpError(err) && err.status === 404);
   await assert.rejects(settings.updateExperimentalFeature('qa_f37_unknown', true),
     (err) => isHttpError(err) && err.status === 404);
 
@@ -291,42 +273,38 @@ Preconditions:
   control-agent-server api GET "/api/conversations/$RC/events/$TS_ADDED" --expect 200 --check kind eq ReactionEvent \
     --check emoji eq tada --check target_event_id eq "$RM" --save F37.ts-client/added
   ```
-  The flag reads on, the unknown key rejects with 404, and the reaction the
-  client added is in the conversation's log.
-- **Inside a Docker runtime (`F37.runtime-env`).** Translated: the env
-  variable a Docker-runtime host passes to its container's server is set on
-  this run's server directly, with the stored flag off.
-  Requires: `F37.flag`
+  The retired and unknown keys reject with 404. The reaction the client added
+  is in the conversation's log.
+- **Legacy Docker-runtime setting (`F37.runtime-env`).** Apply the environment
+  override directly to the run's server.
   ```sh
-  control-agent-server api PATCH /api/settings/experimental/conversation_reactions --json '{"enabled": false}' --expect 200
   control-agent-server restart --env 'OH_RUNTIME_EXPERIMENTAL_FEATURES={"conversation_reactions": true}'
-  control-agent-server api GET /api/settings/experimental --check 0.enabled eq false
-  RT=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
-  control-agent-server api GET "/api/conversations/$RT" --check agent.tools len-eq 2 --save F37.runtime-env/tools
+  control-agent-server api GET /api/settings/experimental --expect 200 \
+    | jq -e '.response.body | type == "array" and all(.key != "conversation_reactions")'
+  RT=$(control-agent-server conversation start --placeholder-agent --no-run --no-autotitle --tools none --print-id)
+  control-agent-server api GET "/api/conversations/$RT" --check agent.tools len-eq 0 --save F37.runtime-env/tools
   control-agent-server api POST "/api/conversations/$RC/reactions" --json "{\"emoji\": \"+1\", \"target_event_id\": \"$RM\"}" \
-    --expect 200 --check emoji eq '+1' --save F37.runtime-env/react
+    --expect 200 --check emoji eq '+1' --save F37.runtime-env/legacy
   control-agent-server restart --reset-config --env 'OH_RUNTIME_EXPERIMENTAL_FEATURES={}'
-  RT0=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
+  RT0=$(control-agent-server conversation start --placeholder-agent --no-run --no-autotitle --tools none --print-id)
   control-agent-server api GET "/api/conversations/$RT0" --check agent.tools len-eq 0
+  control-agent-server api POST "/api/conversations/$RC/reactions" --json "{\"emoji\": \"eyes\", \"target_event_id\": \"$RM\"}" \
+    --expect 200 --check emoji eq eyes --save F37.runtime-env/empty
   control-agent-server restart --reset-config
-  control-agent-server api POST "/api/conversations/$RC/reactions" --json "{\"emoji\": \"+1\", \"target_event_id\": \"$RM\"}" --expect 409
+  control-agent-server api POST "/api/conversations/$RC/reactions" --json "{\"emoji\": \"tada\", \"target_event_id\": \"$RM\"}" \
+    --expect 200 --check emoji eq tada --save F37.runtime-env/default
   ```
-  With the variable set, the server takes its switches from it and leaves
-  the route's check to the host; without it, the stored (off) flag applies
-  again.
 
 - **The response is the stored event (`F37.rest-response-parent`).**
   A reaction on the latest message is stamped with that message as its
   parent; the POST answer carries the same `parent_id` as the stored copy.
-  Requires: `F37.flag`
   ```sh
-  control-agent-server api PATCH /api/settings/experimental/conversation_reactions --json '{"enabled": true}' --expect 200
-  PC=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
+  PC=$(control-agent-server conversation start --placeholder-agent --no-run --no-autotitle --tools none --print-id)
   control-agent-server api POST "/api/conversations/$PC/events" \
     --json '{"role": "user", "content": [{"type": "text", "text": "QA_F37_PARENT"}], "run": false}' --expect 200
   PM=$(control-agent-server api GET "/api/conversations/$PC/events/search" --query body=QA_F37_PARENT --field items.0.id)
   PR=$(control-agent-server api POST "/api/conversations/$PC/reactions" --json "{\"emoji\": \"heart\", \"target_event_id\": \"$PM\"}" \
-    --expect 200 --field id)
+    --expect 200 --check parent_id eq "$PM" --field id)
   control-agent-server api GET "/api/conversations/$PC/events/$PR" --check parent_id eq "$PM" --save F37.rest-response-parent/stored
   control-agent-server api POST "/api/conversations/$PC/reactions" --json "{\"emoji\": \"+1\", \"target_event_id\": \"$PM\"}" \
     --expect 200 --check parent_id eq "$PR" --save F37.rest-response-parent/post
@@ -338,9 +316,7 @@ Preconditions:
 
 ## Gotchas
 
-- The flag is read when a conversation starts: turning it on or off does not
-  change the tools of running conversations, only the REST route. Child
-  conversations reuse their parent's agent, and so its tools.
+- Child conversations reuse their parent's agent and its tool selection.
 
 - Reactions do not wake the agent. A user's `+1` on a question is not an
   answer yet.
