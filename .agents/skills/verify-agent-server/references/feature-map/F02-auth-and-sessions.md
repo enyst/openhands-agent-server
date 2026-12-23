@@ -70,6 +70,7 @@ Routes: `POST /api/auth/workspace-session`, `DELETE /api/auth/workspace-session`
 - `F02.role-idle`: a reader never wakes a conversation that is not running. Its event reads (`events/search`, `count`, `{event_id}`, `batch`) come from the saved history, and its workspace files from the saved record. Runtime routes (Git, bash history, trajectory), `agent_final_response`, `model_router` and a project transcript get 409 `This conversation is not running. Its history can still be read.`. `/sockets/events/{id}` and `/sockets/session/{id}` close with 1013 `conversation_not_running` (4004 when the conversation doesn't exist). Once a writer wakes the conversation, the reader's next socket attaches.
 - `F02.write-log`: once issuer keys are trusted (`OH_AUTH_PUBLIC_KEYS_*`; a `--jwt-issuer` run's log is `<run>/home/.openhands/auth_log.jsonl`), each write that passes the role check (HTTP, or a socket frame as method `WS`) appends one line: time, credential kind, token subject, the token's display name (its `name` claim, so a member's writes read by name; `null` without one), method, route template and path parameters, never bodies, queries or secret values; reads add nothing. When the line cannot be saved the write is refused with 503 and reads still work. There is no setting for its location, and a server without issuer keys keeps no such log.
 - `F02.message-author`: a user message sent with a signed token, over REST or either conversation socket, is saved with `author: {"id": <token subject>, "name": <its name claim>}`; `sender` stays `null`, so the message still counts as the user's own. An `author` in the request body is ignored. Without a member token (a session key, the server's own calls) the field is absent.
+- `F02.on-behalf-of`: an agent (token subject `member:agent:...`), such as a Slack bridge, names the outside person a REST request is for in `X-OpenHands-On-Behalf-Of: id=slack%3AU123&name=Dana` (URL-encoded). That person becomes the message's `author` (posted messages, a new conversation's first message, answers), and the write-log line keeps the agent as `subject`/`name` and the person as `on_behalf_of: {"id", "name"}`. Without the header the agent is the author. Anyone else sending it gets 403 `Only an agent may post on someone's behalf`; an id without a platform prefix, a `member:` or `conversation:` id, or a missing name gets 422. Refused requests save and log nothing. Sockets do not read it.
 - `F02.workspace-session-ipv6-loopback`: a mint reached through the IPv6 loopback (`Host: [::1]:PORT`) gets `Secure; Partitioned`, like `localhost` and `127.0.0.1`.
 
 ## How to get to it (agent POV)
@@ -653,6 +654,24 @@ Preconditions:
   control-agent-server api POST "/api/conversations/$KCID/events" --json '{"content":[{"type":"text","text":"qa-f02-key"}]}' --expect 200
   control-agent-server api GET "/api/conversations/$KCID/events/search?source=user" --expect 200 --save F02.message-author/session-key \
     | jq -e '[.response.body.items[] | select(.kind == "MessageEvent")] | length == 1 and all(has("author") | not)'
+  ```
+- **An agent posts for an outside person (`F02.on-behalf-of`).** A bridge's
+  message with and without the header, then a member and a borrowed member id.
+
+  Needs: `tmux`
+  ```sh
+  BRIDGE=$(control-agent-server launch --new --jwt-issuer --name f02-bridge --print-run)
+  trap 'control-agent-server stop --run "$BRIDGE" >/dev/null' EXIT
+  BCID=$(control-agent-server conversation start --run "$BRIDGE" --no-run --placeholder-agent --tools none --no-autotitle --print-id)
+  MSG='{"content":[{"type":"text","text":"qa-f02-bridge"}]}'
+  DANA='X-OpenHands-On-Behalf-Of: id=slack%3AU123&name=Dana+%C8%98tefan'
+  control-agent-server api POST "/api/conversations/$BCID/events" --run "$BRIDGE" --auth jwt-agent --header "$DANA" --json "$MSG" --expect 200 --save F02.on-behalf-of/bridge
+  control-agent-server api POST "/api/conversations/$BCID/events" --run "$BRIDGE" --auth jwt-agent --json "$MSG" --expect 200
+  control-agent-server api POST "/api/conversations/$BCID/events" --run "$BRIDGE" --auth jwt --header "$DANA" --json "$MSG" --expect 403 --check detail eq "Only an agent may post on someone's behalf" --save F02.on-behalf-of/member
+  control-agent-server api POST "/api/conversations/$BCID/events" --run "$BRIDGE" --auth jwt-agent --header 'X-OpenHands-On-Behalf-Of: id=member%3A1&name=Forged' --json "$MSG" --expect 422 --save F02.on-behalf-of/member-id
+  control-agent-server api GET "/api/conversations/$BCID/events/search?source=user" --run "$BRIDGE" --auth jwt-read --expect 200 --save F02.on-behalf-of/authors \
+    | jq -e '[.response.body.items[] | select(.kind == "MessageEvent") | [.author.id, .author.name, .sender]] == [["slack:U123", "Dana Ștefan", null], ["member:agent:qa-bridge", "QA Bridge", null]]'
+  jq -se '[.[] | select(.route == "/api/conversations/{conversation_id}/events") | [.subject, .name, .on_behalf_of]] == [["member:agent:qa-bridge", "QA Bridge", {"id": "slack:U123", "name": "Dana Ștefan"}], ["member:agent:qa-bridge", "QA Bridge", null]]' "$BRIDGE/home/.openhands/auth_log.jsonl"
   ```
 - **Legacy `SESSION_API_KEY` (`F02.legacy-env-key`).** A second server whose
   only key is the legacy variable.

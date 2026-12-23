@@ -31,7 +31,8 @@ ToolCallID = UnmaskedID
 
 
 class MessageAuthor(BaseModel):
-    """The signed-in member who sent a user message, for display only."""
+    """Who sent a user message, for display only: a signed-in member, or the
+    outside person an agent posted it for."""
 
     id: UnmaskedID
     name: str | None = None

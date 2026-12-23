@@ -7,11 +7,16 @@ be added here.
 
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Final
 
 from openhands.agent_server.config import Config
 from openhands.agent_server.jwt_auth import API_READ_SCOPE, API_SCOPE, verify_token
 from openhands.sdk.event import MessageAuthor
 from openhands.sdk.utils.internal_credential import is_internal_credential
+
+
+# Subjects the member issuer gives agents: members that hold a key.
+_AGENT_SUBJECT_PREFIX: Final = "member:agent:"
 
 
 class CredentialKind(StrEnum):
@@ -42,10 +47,18 @@ class Principal:
     role: Role = Role.WRITE
     # A token's display name for its subject; nothing decides access by it.
     name: str | None = None
+    # The outside person an agent (a chat bridge) says this request is for.
+    on_behalf_of: MessageAuthor | None = None
+
+    @property
+    def is_agent(self) -> bool:
+        return (self.subject or "").startswith(_AGENT_SUBJECT_PREFIX)
 
     @property
     def author(self) -> MessageAuthor | None:
-        """The member to show on messages this caller sends; ``None`` for keys."""
+        """Who to show on messages this caller sends; ``None`` for keys."""
+        if self.on_behalf_of is not None:
+            return self.on_behalf_of
         if self.subject is None:
             return None
         return MessageAuthor(id=self.subject, name=self.name)
