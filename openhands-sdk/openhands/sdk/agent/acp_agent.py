@@ -2667,6 +2667,17 @@ class ACPAgent(AgentBase):
             # right call instead of defaulting to set_session_model.
             "acp_model_via_config_option": self._model_via_config_option,
         }
+        # Conversation totals can include token estimates and fork costs.
+        # Only the last provider report for this exact session is a baseline.
+        saved_cost = new_agent_state.get("acp_session_cost")
+        if (
+            self._session_id is not None
+            and self._session_id == state.agent_state.get("acp_session_id")
+            and isinstance(saved_cost, (int, float))
+        ):
+            self._client._last_cost_by_session[self._session_id] = saved_cost
+        else:
+            new_agent_state.pop("acp_session_cost", None)
         # When starting a fresh session, clear stale suffix marker so the next
         # launch knows to re-inject it (PR behavior: suffix state is per-session).
         if not self._resumed_existing_session:
@@ -4135,6 +4146,12 @@ class ACPAgent(AgentBase):
             elapsed=elapsed,
             usage_update=usage_update,
         )
+
+        if usage_update is not None and usage_update.cost is not None:
+            state.agent_state = {
+                **state.agent_state,
+                "acp_session_cost": usage_update.cost.amount,
+            }
 
         # Tool cards were already streamed live from
         # _OpenHandsACPBridge.session_update: one early ``started`` event per

@@ -3797,7 +3797,9 @@ class TestACPAgentTelemetry:
         assert llms[0] is agent.llm
         assert llms[0].model == "acp-managed"
 
-    def _make_step_fixtures(self, tmp_path, agent=None, usage=None, cost=None):
+    def _make_step_fixtures(
+        self, tmp_path, agent=None, usage=None, cost=None, session_id="test-session"
+    ):
         """Set up agent + client + executor for step() telemetry tests."""
         if agent is None:
             agent = _make_agent()
@@ -3807,7 +3809,7 @@ class TestACPAgentTelemetry:
         mock_client._context_window = 200000
         agent._client = mock_client
         agent._conn = MagicMock()
-        agent._session_id = "test-session"
+        agent._session_id = session_id
 
         mock_response = MagicMock()
         if usage is not None:
@@ -3830,8 +3832,8 @@ class TestACPAgentTelemetry:
                 mock_update.cost.amount = cost[0]
                 mock_update.cost.currency = cost[2] if len(cost) > 2 else "USD"
                 mock_update.size = cost[1]
-                mock_client._turn_usage_updates["test-session"] = mock_update
-                mock_client._context_window_by_session["test-session"] = cost[1]
+                mock_client._turn_usage_updates[session_id] = mock_update
+                mock_client._context_window_by_session[session_id] = cost[1]
                 mock_client._context_window = cost[1]
             return mock_response
 
@@ -3970,12 +3972,58 @@ class TestACPAgentTelemetry:
                 agent.step(conversation, on_event=lambda _: None)
             estimate.assert_not_called()
             if cost is None:
-                assert agent.llm.metrics.accumulated_cost == pytest.approx(
-                    initial_cost
-                )
+                assert agent.llm.metrics.accumulated_cost == pytest.approx(initial_cost)
 
         assert agent.llm.metrics.cost_by_currency == {"EUR": pytest.approx(1.25)}
         assert agent.llm.metrics.accumulated_cost == pytest.approx(1.25)
+
+    @pytest.mark.parametrize("initial_cost", [0.0, 1.0])
+    @pytest.mark.parametrize("same_session", [True, False])
+    def test_cold_resume_only_carries_cost_for_the_saved_session(
+        self, tmp_path, initial_cost, same_session
+    ):
+        first, conversation = self._make_step_fixtures(
+            tmp_path, cost=(initial_cost, 128000, "EUR")
+        )
+        state = conversation.state
+        state.agent_state = {"acp_session_id": "test-session"}
+        first.step(conversation, on_event=lambda _: None)
+
+        # A fresh bridge has no in-memory cost history. An explicit resume
+        # can also select a different session from the one saved on disk.
+        session_id = "test-session" if same_session else "other-session"
+        resumed = _make_agent(
+            acp_model="priced-model", acp_resume_session_id=session_id
+        )
+        resumed.llm.restore_metrics(first.llm.metrics.model_copy(deep=True))
+        conn = TestACPSessionIdPersistence._make_conn()
+        with TestACPSessionIdPersistence._transport_patches(conn):
+            resumed.init_state(state, on_event=lambda _: None)
+        executor = resumed._executor
+        assert executor is not None
+        executor.close()
+        with patch(
+            "openhands.sdk.agent.acp_agent._estimate_cost_from_tokens", return_value=0.5
+        ):
+            for cost in [None, (1.25, 128000, "EUR")]:
+                _, turn = self._make_step_fixtures(
+                    tmp_path,
+                    agent=resumed,
+                    usage={"cache_read": 100},
+                    cost=cost,
+                    session_id=session_id,
+                )
+                resumed.step(turn, on_event=lambda _: None)
+                if cost is None:
+                    expected = initial_cost if same_session else initial_cost + 0.5
+                    assert resumed.llm.metrics.accumulated_cost == pytest.approx(
+                        expected
+                    )
+
+        expected_costs = (
+            {"EUR": 1.25} if same_session else {"EUR": initial_cost + 1.25, "USD": 0.5}
+        )
+        assert resumed.llm.metrics.cost_by_currency == expected_costs
 
     def test_step_derives_cache_and_thought_cost_without_provider_report(
         self, tmp_path
@@ -6537,7 +6585,6 @@ class TestEstimateCostFromTokens:
             assert (
                 _estimate_cost_from_tokens("gemini-3-flash-preview", 1000, 500) == 0.0
             )
-
 
     def test_cache_and_reasoning_tokens_are_priced(self):
         """Cache and thought buckets are additive in ACP, so they add cost.
