@@ -231,7 +231,7 @@ def test_a_message_sent_during_a_step_keeps_its_author(tmp_path):
     runner, errors = _run_in_thread(conversation)
     assert GATE.started.wait(TOOL_TIMEOUT_SECS)
     author = MessageAuthor(id="member:1", name="Engel")
-    conversation.send_message("and this", author=author)
+    conversation.send_message("and this", None, author)  # its position is public API
 
     GATE.release.set()
     runner.join(TOOL_TIMEOUT_SECS)

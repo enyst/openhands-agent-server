@@ -2664,8 +2664,9 @@ class LocalConversation(BaseConversation):
         self,
         message: str | Message,
         sender: str | None = None,
-        message_id: UUID | None = None,
         author: MessageAuthor | None = None,
+        *,
+        message_id: UUID | None = None,
     ) -> None:
         """Send a message to the agent.
 
