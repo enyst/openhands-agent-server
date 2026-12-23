@@ -1,0 +1,62 @@
+[
+  {
+    "feature": "F37.retired-flag",
+    "result": "pass",
+    "note": "automated map run; prose-only expectations were not re-judged"
+  },
+  {
+    "feature": "F37.tool-selection",
+    "result": "pass",
+    "note": "automated map run; prose-only expectations were not re-judged"
+  },
+  {
+    "feature": "F37.rest",
+    "result": "pass",
+    "note": "automated map run; prose-only expectations were not re-judged"
+  },
+  {
+    "feature": "F37.rest-validation",
+    "result": "pass",
+    "note": "automated map run; prose-only expectations were not re-judged"
+  },
+  {
+    "feature": "F37.tool",
+    "result": "blocked",
+    "note": "the recipe's Needs: (or a Requires: recipe's) is unmet"
+  },
+  {
+    "feature": "F37.rest-default",
+    "result": "blocked",
+    "note": "the recipe's Needs: (or a Requires: recipe's) is unmet"
+  },
+  {
+    "feature": "F37.rest-while-confirming",
+    "result": "blocked",
+    "note": "the recipe's Needs: (or a Requires: recipe's) is unmet"
+  },
+  {
+    "feature": "F37.agent-sees-user-reactions",
+    "result": "pass",
+    "note": "automated map run; prose-only expectations were not re-judged"
+  },
+  {
+    "feature": "F37.rest-active-branch",
+    "result": "pass",
+    "note": "automated map run; prose-only expectations were not re-judged"
+  },
+  {
+    "feature": "F37.ts-client",
+    "result": "pass",
+    "note": "automated map run; prose-only expectations were not re-judged"
+  },
+  {
+    "feature": "F37.runtime-env",
+    "result": "pass",
+    "note": "automated map run; prose-only expectations were not re-judged"
+  },
+  {
+    "feature": "F37.rest-response-parent",
+    "result": "pass",
+    "note": "automated map run; prose-only expectations were not re-judged"
+  }
+]

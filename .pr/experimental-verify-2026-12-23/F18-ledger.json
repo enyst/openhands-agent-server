@@ -1,0 +1,27 @@
+[
+  {
+    "feature": "F18.get-defaults",
+    "result": "pass",
+    "note": "automated map run; prose-only expectations were not re-judged"
+  },
+  {
+    "feature": "F18.patch-llm",
+    "result": "pass",
+    "note": "automated map run; prose-only expectations were not re-judged"
+  },
+  {
+    "feature": "F18.secret-put-list-get",
+    "result": "pass",
+    "note": "automated map run; prose-only expectations were not re-judged"
+  },
+  {
+    "feature": "F18.experimental-features",
+    "result": "pass",
+    "note": "automated map run; prose-only expectations were not re-judged"
+  },
+  {
+    "feature": "F18.corrupted-files",
+    "result": "pass",
+    "note": "automated map run; prose-only expectations were not re-judged"
+  }
+]

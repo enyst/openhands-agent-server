@@ -855,8 +855,8 @@ Preconditions:
     --check detail eq 'Settings file is corrupted or encrypted with a different key'
   control-agent-server api PATCH /api/settings --json '{"misc_settings_diff": {"qa_f18_probe": 1}}' --expect 409 \
     --check detail contains 'Settings file is corrupted or encrypted with a different key' --save F18.corrupted-files/patch
-  control-agent-server api GET /api/settings/experimental --expect 200 --check 0.enabled eq false
-  control-agent-server api PATCH /api/settings/experimental/conversation_reactions --json '{"enabled": true}' --expect 409 \
+  control-agent-server api GET /api/settings/experimental --expect 200 --check 0.key eq ask_user --check 0.enabled eq false
+  control-agent-server api PATCH /api/settings/experimental/ask_user --json '{"enabled": true}' --expect 409 \
     --check detail eq 'Settings file is corrupted or encrypted with a different key' --save F18.corrupted-files/patch-experimental
   control-agent-server state cat home/.openhands/settings.json --contains qa-f18-corrupt
   control-agent-server api GET /api/settings/secrets --expect 200 --check secrets len-eq 0 --save F18.corrupted-files/list-secrets
