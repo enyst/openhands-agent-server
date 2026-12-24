@@ -16,7 +16,7 @@
     "problems": {}
   },
   "focused": {
-    "run_id": "20261224-221846-7b71-map-f06",
+    "run_id": "20261224-222510-1eed-map-f06",
     "launch_flags": [
       "--env",
       "TZ=UTC"
@@ -30,6 +30,7 @@
       "skipped": 0,
       "no-commands": 0
     },
+    "provider_setup": "Synthetic proxy setting on an unused loopback port, so validating it during shared setup would fail.",
     "recipes": [
       {
         "ids": [
@@ -75,7 +76,7 @@
       }
     ],
     "after_restart": {
-      "event_id": "b5f6a650-be48-4645-a055-cafd8cfef3eb",
+      "event_id": "5846cc16-face-49e6-8b66-cc1b96cecff8",
       "message": "QA_F06_KEYED"
     },
     "while_tool_runs": {
@@ -84,12 +85,12 @@
         200
       ],
       "post_ms": [
-        62,
-        79
+        54,
+        116
       ],
       "matching_events_while_active": 0,
       "saved_ids": [
-        "d1c53245-0158-4371-bc05-a0d104b951af"
+        "08f9578d-f3dc-41ef-90ed-22d9574c3b0c"
       ],
       "model_request_count": 2,
       "visible_in_each_model_request": [

@@ -122,17 +122,11 @@ Preconditions:
   naive event timestamps are UTC) is live and exported, and `doctor` is ok.
 - `CID` is a conversation with no autotitle and `--tools none` (only the
   built-in `finish` and `think` tools), created without a message, so its
-  log is empty and fully deterministic until the `F06.ws-send` bullet runs
-  the agent on it. If the DeepSeek preset has no credential, use an unused
-  loopback placeholder for the recipes that never run this conversation.
+  log starts empty. It uses an unused loopback placeholder. Live recipes
+  arrange separate conversations with their own DeepSeek profile.
 
   ```sh
-  if [ -n "${DEEPSEEK_API_KEY:-}" ] || { [ -n "${LLM_BASE_URL:-}" ] && [ -n "${LLM_API_KEY:-}" ]; }; then
-    control-agent-server llm preset deepseek
-    CID=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
-  else
-    CID=$(control-agent-server conversation start --placeholder-agent --no-autotitle --tools none --print-id)
-  fi
+  CID=$(control-agent-server conversation start --placeholder-agent --no-autotitle --tools none --print-id)
   QA_UNKNOWN=00000000-0000-4000-8000-0000000000f6
   ```
 
@@ -531,16 +525,18 @@ Preconditions:
 
   Needs: `deepseek`
   ```sh
-  WS_RUN=$(control-agent-server ws listen "/sockets/events/$CID" \
+  control-agent-server llm preset deepseek
+  WS_CID=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
+  WS_RUN=$(control-agent-server ws listen "/sockets/events/$WS_CID" \
     --send '{"role":"user","content":[{"type":"text","text":"QA_F06_WS: reply with the single word ok"}]}' \
     --expect-kind MessageEvent \
     --until-kind ConversationStateUpdateEvent --until value=finished --duration 180 --save F06.ws-send/run | jq -r .saved)
   jq -e '[.frames[] | select(.direction == "received") | .frame] | (map(select(.kind == "MessageEvent" and .source == "user") | .llm_message.content[0].text) | any(startswith("QA_F06_WS"))) and (map(select(.key == "execution_status") | .value) | index("running") != null)' "$WS_RUN"
   jq -e '[.frames[] | select(.direction == "received") | .frame | select(.source == "agent" and (.kind == "MessageEvent" or .kind == "ActionEvent"))] | length >= 1' "$WS_RUN"
-  WS_T=$(control-agent-server api GET "/api/conversations/$CID/events/search" --query source=user --query body=QA_F06_WS \
+  WS_T=$(control-agent-server api GET "/api/conversations/$WS_CID/events/search" --query source=user --query body=QA_F06_WS \
     --check items len-eq 1 --save F06.ws-send/persisted --field items.0.timestamp)
-  control-agent-server api GET "/api/conversations/$CID" --check execution_status eq finished
-  control-agent-server api GET "/api/conversations/$CID/events/count" --query source=agent --query timestamp__gte="$WS_T" \
+  control-agent-server api GET "/api/conversations/$WS_CID" --check execution_status eq finished
+  control-agent-server api GET "/api/conversations/$WS_CID/events/count" --query source=agent --query timestamp__gte="$WS_T" \
     --check . ge 1
   ```
   The same socket streams the user `MessageEvent`, `execution_status`
@@ -555,6 +551,7 @@ Preconditions:
 
   Needs: `deepseek`
   ```sh
+  control-agent-server llm preset deepseek
   LIVE=$(control-agent-server conversation start --no-autotitle --tools file_editor --print-id)
   control-agent-server ws start "/sockets/events/$LIVE" --name f06-live
   control-agent-server api POST "/api/conversations/$LIVE/events" \
