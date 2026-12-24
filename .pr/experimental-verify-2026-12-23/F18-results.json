@@ -1,0 +1,66 @@
+{
+  "ok": true,
+  "summary": {
+    "pass": 6,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "blocked": 0,
+    "skipped": 0,
+    "no-commands": 0
+  },
+  "bullets": [
+    {
+      "ids": [],
+      "bullet": "Preconditions",
+      "status": "pass",
+      "exit_code": 0,
+      "elapsed_ms": 36
+    },
+    {
+      "ids": [
+        "F18.get-defaults"
+      ],
+      "bullet": "Fresh defaults (`F18.get-defaults`).",
+      "status": "pass",
+      "exit_code": 0,
+      "elapsed_ms": 3156
+    },
+    {
+      "ids": [
+        "F18.patch-llm"
+      ],
+      "bullet": "Set the LLM (`F18.patch-llm`).",
+      "status": "pass",
+      "exit_code": 0,
+      "elapsed_ms": 2036
+    },
+    {
+      "ids": [
+        "F18.secret-put-list-get"
+      ],
+      "bullet": "Upsert, list and read a secret (`F18.secret-put-list-get`).",
+      "status": "pass",
+      "exit_code": 0,
+      "elapsed_ms": 9047
+    },
+    {
+      "ids": [
+        "F18.experimental-features"
+      ],
+      "bullet": "Experimental features (`F18.experimental-features`).",
+      "status": "pass",
+      "exit_code": 0,
+      "elapsed_ms": 9388
+    },
+    {
+      "ids": [
+        "F18.corrupted-files"
+      ],
+      "bullet": "Corrupted files (`F18.corrupted-files`).",
+      "status": "pass",
+      "exit_code": 0,
+      "elapsed_ms": 12194
+    }
+  ]
+}
