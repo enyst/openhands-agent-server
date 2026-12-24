@@ -80,11 +80,10 @@ Routes: `GET /api/settings/agent-schema`, `GET /api/settings/conversation-schema
   `PATCH /api/settings/experimental/{key}` `{"enabled": bool}` (404 for an
   unknown key, 409 when `settings.json` cannot be read); the switches are
   stored in `settings.json` `experimental_features` (what each one does is
-  mapped by its own family: `conversation_reactions` in F37, `ask_user` in
-  F40, `message_edits` in F39, `projects` in
+  mapped by its own family: `ask_user` in F40, `message_edits` in F39, `projects` in
   F36; `factories` is read by clients only and gives the agent no tools or
   routes). A route that follows a switch at once (`/api/projects`, the
-  reaction and `ask_user` answer routes) reads it through a cache keyed on
+  `ask_user` answer route) reads it through a cache keyed on
   the file's modification time and size, so a save by this server or an
   edit by another process shows on the next request.
 - Neighbours used as arrange steps and second views, owned by other families:
@@ -822,8 +821,8 @@ Preconditions:
     --check agent_settings.llm.model eq openai/qa-f18-upgrade --check agent_settings.llm.api_key eq qa-f18-upgrade-key \
     --check conversation_settings.max_iterations eq 77 --check misc_settings.qa_f18 eq from-release --save F18.upgrade-from-release/settings
   control-agent-server api GET /api/settings/secrets/QA_F18_UPGRADE --run "$UP" --expect 200 --check . eq qa-f18-upgrade-secret
-  control-agent-server api GET /api/settings/experimental --run "$UP" --expect 200 --check 0.key eq conversation_reactions \
-    --check 0.enabled eq false --save F18.upgrade-from-release/experimental
+  control-agent-server api GET /api/settings/experimental --run "$UP" --expect 200 --save F18.upgrade-from-release/experimental \
+    | jq -e '.response.body | .[0].key == "ask_user" and all(.enabled == false) and all(.key != "conversation_reactions")'
   test "$BEFORE" = "$(sha256sum "$UP/home/.openhands/settings.json" "$UP/home/.openhands/secrets.json")"
   ```
   Everything the release saved reads back unchanged on this checkout, and
