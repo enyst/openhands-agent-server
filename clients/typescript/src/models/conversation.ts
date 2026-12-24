@@ -112,6 +112,8 @@ export interface SendMessageRequest {
     image_urls?: string[];
   }>;
   run: boolean;
+  /** A UUID the sender chooses; sent again under the same id, the message is saved once. */
+  message_id?: string;
 }
 
 export interface ConfirmationResponseRequest {

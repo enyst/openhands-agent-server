@@ -441,6 +441,7 @@ async def test_start_child_conversation_delivers_task_as_first_message(
         False,
         sender=f"conversation:{launch.parent_id.hex}",
         author=None,
+        message_id=None,
     )
     # The run is admitted with the slot acquired before the child was persisted.
     child_service.run.assert_awaited_once()
