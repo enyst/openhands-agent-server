@@ -25,6 +25,7 @@ from openhands.agent_server.exceptions import (
     CondensationUnavailable,
     ConversationAlreadyRunning,
     ConversationArchived,
+    ConversationAwaitsConfirmation,
     ConversationRunLimitExceeded,
     CredentialBindingActivationTooLate,
     GoalAlreadyRunning,
@@ -1060,7 +1061,8 @@ class EventService:
 
         A message whose ``message_id`` is already saved is not appended again.
         With ``run``, a resend starts a run only if none has read the message: the
-        conversation is idle and the message is the latest event the agent reads.
+        conversation is idle and the message is the latest event the agent reads,
+        other than the rejection of a step.
 
         ``sender`` is recorded on the saved event; see
         :data:`openhands.sdk.conversation.types.CONVERSATION_SENDER_PREFIX`.
@@ -1080,7 +1082,9 @@ class EventService:
             if (
                 not run
                 or running
-                or not await self.run_state_op(self._is_unread_sync, str(message_id))
+                or not await self.run_state_op(
+                    self._is_unread_sync, str(message_id), approve_pending
+                )
             ):
                 return
         # A normal user message supersedes any active /goal loop in this
@@ -1164,14 +1168,23 @@ class EventService:
                 except ValueError:
                     pass
 
-    def _is_unread_sync(self, message_id: str) -> bool:
+    def _is_unread_sync(self, message_id: str, approve_pending: bool) -> bool:
+        ready = {ConversationExecutionStatus.IDLE}
+        if not approve_pending:
+            # run() refuses then, and the sender must hear it.
+            ready.add(ConversationExecutionStatus.WAITING_FOR_CONFIRMATION)
         with self.get_conversation()._state as state:
             latest = next(
-                (e for e in state.walk_back() if isinstance(e, LLMConvertibleEvent)),
+                (
+                    e
+                    for e in state.walk_back()
+                    if isinstance(e, LLMConvertibleEvent)
+                    and not isinstance(e, UserRejectObservation)
+                ),
                 None,
             )
             return (
-                state.execution_status == ConversationExecutionStatus.IDLE
+                state.execution_status in ready
                 and latest is not None
                 and latest.id == message_id
             )
@@ -1836,12 +1849,14 @@ class EventService:
         in the thread pool as before.
 
         A run approves the step that waits for confirmation, if there is one.
-        Without ``approve_pending`` such a conversation is left waiting.
+        Without ``approve_pending`` the run is refused instead.
 
         Raises:
             ServiceInactive: If the service is inactive.
             ValueError: If the conversation is already running.
             ConversationRunLimitExceeded: If all server run slots are occupied.
+            ConversationAwaitsConfirmation: If a step waits and the run may not
+                approve it.
         """
         if not self._conversation or self._closing:
             raise ServiceInactive()
@@ -1872,7 +1887,7 @@ class EventService:
                 and await self._get_execution_status()
                 == ConversationExecutionStatus.WAITING_FOR_CONFIRMATION
             ):
-                return
+                raise ConversationAwaitsConfirmation()
             # Re-check: the status read above can yield to a late stop too.
             if (
                 acp_internal_rerun_generation is not None

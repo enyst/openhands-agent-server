@@ -297,7 +297,10 @@ async def batch_get_conversation_events_via_post(
     "",
     responses=error_responses(
         {
-            Conflict: "Gateway run in progress; message not saved",
+            Conflict: (
+                "Gateway run in progress; message not saved. Or an outside "
+                "person's message was saved while a step waits for confirmation"
+            ),
             RateLimited: "Message saved but server run capacity is full",
         }
     ),
@@ -311,7 +314,8 @@ async def send_message(
 ) -> Success:
     """Send a message to a conversation.
 
-    A 409 response means a gateway run is active and the message was not saved.
+    A 409 response means a gateway run is active and the message was not saved,
+    or that an outside person's message has to wait (below).
     If starting the run returns 429, the message is already saved. Retry the
     conversation's /run endpoint instead of resending the message.
 
@@ -327,13 +331,15 @@ async def send_message(
     An agent posting for a person outside this server, such as a Slack bridge,
     names them in ``X-OpenHands-On-Behalf-Of``
     (``id=slack%3AU123&name=Dana``), and they become the ``author``. Their
-    message never approves a step that waits for confirmation: it is saved, and
-    the agent reads it on its next run.
+    message never approves a step that waits for confirmation: with ``run`` it
+    is saved and answered with 409. Send it again with the same ``message_id``
+    after the decision.
 
     With ``message_id``, the request can be sent again after a lost or failed
     response: the message is saved once, under that id. Sending it again with
     ``run`` starts a run only while the conversation is idle and the message is
-    still the latest one the agent would read; otherwise it answers 200 without
+    still the latest one the agent would read, other than the rejection of a
+    step; otherwise it answers 200 without
     starting one. If the message still waits for a run then, as in a paused
     conversation or with a later message saved after it, call the /run endpoint.
     """
