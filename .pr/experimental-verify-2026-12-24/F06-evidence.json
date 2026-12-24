@@ -1,0 +1,146 @@
+{
+  "run_date": "2026-12-24",
+  "canvas_main": "58a5e15bce8dd7a541c978b3da2dfadab7124a0a803657c25c76b355edd48445",
+  "server_sdk_main": "9e0bb8f3b0c286ab2e949c446f91153a6ae955186507f5ce1a5ad1e548419eb0",
+  "boot": {
+    "canvas_doctor_ok": true,
+    "canvas_build": "c43fc0b3bd0e3804",
+    "server_version": "1.67.0",
+    "canvas_minimum_server": "1.64.0",
+    "standalone_server_doctor_ok": true
+  },
+  "static_map_check": {
+    "ok": true,
+    "files": 42,
+    "ids": 1187,
+    "problems": {}
+  },
+  "focused": {
+    "run_id": "20261224-222510-1eed-map-f06",
+    "launch_flags": [
+      "--env",
+      "TZ=UTC"
+    ],
+    "summary": {
+      "pass": 8,
+      "fail": 0,
+      "xfail": 0,
+      "xpass": 0,
+      "blocked": 0,
+      "skipped": 0,
+      "no-commands": 0
+    },
+    "provider_setup": "Synthetic proxy setting on an unused loopback port, so validating it during shared setup would fail.",
+    "recipes": [
+      {
+        "ids": [
+          "F06.send-no-run"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F06.send-image"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F06.ws-delete-close"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F06.send-sender-conversation"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F06.send-sender-errors"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F06.send-message-id"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F06.send-during-tool-call"
+        ],
+        "status": "pass"
+      }
+    ],
+    "after_restart": {
+      "event_id": "5846cc16-face-49e6-8b66-cc1b96cecff8",
+      "message": "QA_F06_KEYED"
+    },
+    "while_tool_runs": {
+      "post_statuses": [
+        200,
+        200
+      ],
+      "post_ms": [
+        54,
+        116
+      ],
+      "matching_events_while_active": 0,
+      "saved_ids": [
+        "08f9578d-f3dc-41ef-90ed-22d9574c3b0c"
+      ],
+      "model_request_count": 2,
+      "visible_in_each_model_request": [
+        false,
+        true
+      ]
+    }
+  },
+  "broad_diagnostic_before_recipe_correction": {
+    "summary": {
+      "pass": 27,
+      "fail": 1,
+      "xfail": 1,
+      "xpass": 0,
+      "blocked": 6,
+      "skipped": 0,
+      "no-commands": 0
+    },
+    "blocked": [
+      [
+        "F06.ws-send"
+      ],
+      [
+        "F06.send-run",
+        "F06.ws-live"
+      ],
+      [
+        "F06.search-timestamp-order"
+      ],
+      [
+        "F06.send-resets-finished"
+      ],
+      [
+        "F06.send-message-id-run"
+      ],
+      [
+        "F06.ws-streaming-deltas"
+      ]
+    ]
+  },
+  "historical_baseline_old_tool_recipe": {
+    "sha": "292b2a83e9cc5752d6e4b433a89f99c0c60dd532a0894fc7172f8c50948b78b3",
+    "summary": {
+      "pass": 1,
+      "fail": 0,
+      "xfail": 1,
+      "xpass": 0,
+      "blocked": 0,
+      "skipped": 0,
+      "no-commands": 0
+    }
+  }
+}
