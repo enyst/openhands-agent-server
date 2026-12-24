@@ -1054,6 +1054,7 @@ class EventService:
         keep_goal_loop: bool = False,
         author: MessageAuthor | None = None,
         message_id: UUID | None = None,
+        approve_pending: bool = True,
     ):
         """Append a message and, with ``run``, start a run to handle it.
 
@@ -1067,6 +1068,8 @@ class EventService:
 
         ``keep_goal_loop`` leaves an active ``/goal`` loop running, for
         messages the server delivers rather than the user writes.
+
+        ``approve_pending`` is passed to :meth:`run`.
         """
         if not self._conversation:
             raise ServiceInactive()
@@ -1143,6 +1146,7 @@ class EventService:
                     await self.run(
                         acp_internal_rerun_generation=explicit_interrupt_generation,
                         run_slot=run_slot,
+                        approve_pending=approve_pending,
                     )
                     self._acp_internal_rerun_requested = False
                 except ConversationRunLimitExceeded as exc:
@@ -1819,6 +1823,7 @@ class EventService:
         *,
         run_slot: RunSlot | None = None,
         wait_for_capacity: bool = False,
+        approve_pending: bool = True,
     ):
         """Run the conversation asynchronously in the background.
 
@@ -1829,6 +1834,9 @@ class EventService:
         subclasses) or whose agent only implements sync ``step()`` (no
         ``astep()`` override), the synchronous ``run()`` is executed
         in the thread pool as before.
+
+        A run approves the step that waits for confirmation, if there is one.
+        Without ``approve_pending`` such a conversation is left waiting.
 
         Raises:
             ServiceInactive: If the service is inactive.
@@ -1859,6 +1867,12 @@ class EventService:
                 raise ConversationAlreadyRunning()
             if self._closing:
                 raise ServiceInactive()
+            if (
+                not approve_pending
+                and await self._get_execution_status()
+                == ConversationExecutionStatus.WAITING_FOR_CONFIRMATION
+            ):
+                return
             # Re-check: the status read above can yield to a late stop too.
             if (
                 acp_internal_rerun_generation is not None

@@ -326,7 +326,9 @@ async def send_message(
     ``author`` (id and name), from their token and never from the request body.
     An agent posting for a person outside this server, such as a Slack bridge,
     names them in ``X-OpenHands-On-Behalf-Of``
-    (``id=slack%3AU123&name=Dana``), and they become the ``author``.
+    (``id=slack%3AU123&name=Dana``), and they become the ``author``. Their
+    message never approves a step that waits for confirmation: it is saved, and
+    the agent reads it on its next run.
 
     With ``message_id``, the request can be sent again after a lost or failed
     response: the message is saved once, under that id. Sending it again with
@@ -370,6 +372,7 @@ async def send_message(
             sender=sender,
             author=principal.author,
             message_id=request.message_id,
+            approve_pending=principal.on_behalf_of is None,
         )
     return Success()
 
