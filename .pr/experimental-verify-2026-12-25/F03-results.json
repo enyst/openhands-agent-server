@@ -1,0 +1,378 @@
+{
+  "target": "096907fd5737c4745162d3cd09b444037dacd61b1db0dc31005e888dc3a7461c",
+  "original": {
+    "ok": false,
+    "summary": {
+      "pass": 24,
+      "fail": 1,
+      "xfail": 1,
+      "xpass": 0,
+      "blocked": 0,
+      "skipped": 0,
+      "no-commands": 0
+    },
+    "bullets": [
+      {
+        "ids": [],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.dormant-boot"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.dormant-gates-api"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.dormant-gates-sockets"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.dormant-gates-v1"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-key-auth"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-validation"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-redacts-secret-input"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-failure-rollback"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-success"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-delivered-webhooks"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-enforces-session-keys"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-applies-env"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-failure-restores-env"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-keys-gate-bash-socket"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-opens-events-socket-and-v1"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-web-url-root-path"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-delivered-worktree-root"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-delivered-max-runs"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-delivered-cors-origins"
+        ],
+        "status": "xfail"
+      },
+      {
+        "ids": [
+          "F03.init-second-call-400"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-open-without-secret"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-child-launcher"
+        ],
+        "status": "fail"
+      },
+      {
+        "ids": [
+          "F03.init-state-not-persisted"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.gate-before-auth"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.not-deferred-404"
+        ],
+        "status": "pass"
+      }
+    ]
+  },
+  "revised": {
+    "ok": true,
+    "summary": {
+      "pass": 24,
+      "fail": 0,
+      "xfail": 1,
+      "xpass": 0,
+      "blocked": 1,
+      "skipped": 0,
+      "no-commands": 0
+    },
+    "bullets": [
+      {
+        "ids": [],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.dormant-boot"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.dormant-gates-api"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.dormant-gates-sockets"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.dormant-gates-v1"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-key-auth"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-validation"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-redacts-secret-input"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-failure-rollback"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-success"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-delivered-webhooks"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-enforces-session-keys"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-applies-env"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-failure-restores-env"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-keys-gate-bash-socket"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-opens-events-socket-and-v1"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-web-url-root-path"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-delivered-worktree-root"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-delivered-max-runs"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-delivered-cors-origins"
+        ],
+        "status": "xfail"
+      },
+      {
+        "ids": [
+          "F03.init-second-call-400"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-open-without-secret"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.init-child-launcher"
+        ],
+        "status": "blocked",
+        "missing": [
+          "direct-deepseek"
+        ]
+      },
+      {
+        "ids": [
+          "F03.init-state-not-persisted"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.gate-before-auth"
+        ],
+        "status": "pass"
+      },
+      {
+        "ids": [
+          "F03.not-deferred-404"
+        ],
+        "status": "pass"
+      }
+    ]
+  },
+  "capability_no_credentials": {
+    "file": "F03-deferred-init.md",
+    "needs": [
+      "git"
+    ],
+    "missing": [],
+    "drivable": true,
+    "blocked_recipes": [
+      {
+        "ids": [
+          "F03.init-child-launcher"
+        ],
+        "missing": [
+          "direct-deepseek"
+        ]
+      }
+    ]
+  },
+  "capability_proxy_only": {
+    "file": "F03-deferred-init.md",
+    "needs": [
+      "git"
+    ],
+    "missing": [],
+    "drivable": true,
+    "blocked_recipes": [
+      {
+        "ids": [
+          "F03.init-child-launcher"
+        ],
+        "missing": [
+          "direct-deepseek"
+        ]
+      }
+    ]
+  }
+}

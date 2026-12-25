@@ -28,7 +28,7 @@ at boot; this family reproduces it.
 
 Source: `openhands-agent-server/openhands/agent_server/init_router.py`, `openhands-agent-server/openhands/agent_server/api.py`, `openhands-agent-server/openhands/agent_server/config.py`, `openhands-agent-server/openhands/agent_server/sockets.py`, `openhands-agent-server/openhands/agent_server/dependencies.py`, `openhands-agent-server/openhands/agent_server/middleware.py`, `openhands-agent-server/openhands/agent_server/persistence/store.py`
 
-Needs: `git`, `llm`
+Needs: `git`
 
 Launch: `--no-auth --deferred-init`
 
@@ -463,6 +463,7 @@ Preconditions:
 - **Child launcher after init (`F03.init-child-launcher`).** A separate pod
   boots without session keys, receives one at init, and uses it internally
   when a real model calls the explicitly attached child-launch tool.
+  Needs: `direct-deepseek`
   ```sh
   CHILD_RUN=$(control-agent-server launch --new --no-auth --no-secret-key --deferred-init --name f03-child --print-run)
   trap 'control-agent-server stop --run "$CHILD_RUN" >/dev/null' EXIT
