@@ -29,6 +29,7 @@ Routes: `POST /api/conversations/{conversation_id}/events/respond_to_confirmatio
 - `F08.always-confirm-wait`: after a runtime switch to `AlwaysConfirm`, the agent's next terminal action parks the conversation in `waiting_for_confirmation` (pushed on the socket) with the `ActionEvent` recorded, no observation, and the command not run.
 - `F08.confirm-accept`: `accept: true` runs the pending command (observation and file on disk) and the run continues to `finished`.
 - `F08.confirm-reject`: `accept: false` records one `UserRejectObservation` with the given reason (REST and socket) and returns to `idle` without running the command; a second reject is a no-op, and a later accept only resumes the agent.
+- `F08.confirm-outside-message`: a message that a chat bridge posts for an outside person (`F02.on-behalf-of`) with `run: true` while an action waits is saved, but approves nothing: the conversation keeps waiting. The same message from a member approves, as any `run` does.
 - `F08.confirm-errors`: a missing or non-boolean `accept` and a malformed id are 422; an unknown conversation is 404; no key is 401.
 - `F08.confirm-capacity`: with the server's run capacity full, accept is 429 and leaves the action pending and unrun; reject still works; accept on a running conversation is a 200 no-op.
 - `F08.confirm-real`: DeepSeek flash under `AlwaysConfirm` stops before its terminal command and finishes the task once its actions are accepted.
@@ -279,6 +280,40 @@ KID=$(control-agent-server api POST /api/conversations \
   the victim folder survives. A second reject finds nothing pending and adds
   nothing. The later accept has nothing pending either, so it just runs the
   agent, which finishes; the rejected command never runs.
+- **An outside person's message approves nothing (`F08.confirm-outside-message`).**
+  A second server that trusts member tokens. A Slack person's message while a
+  step waits, sent again after the step is rejected; then a member's.
+  ```sh
+  O=$(control-agent-server launch --new --jwt-issuer --name f08-outside --print-run)
+  trap 'control-agent-server stop --run "$O" >/dev/null' EXIT
+  STEP='tool:terminal:{"command":"echo qa-outside > qa-f08-outside.txt"}'
+  OUT_STUB=$(control-agent-server fixture llm-stub --run "$O" --name qa-f08-outside \
+    --step "$STEP" --step "$STEP" --step "$FINISH" --print-path)
+  mkdir -p "$W/outside"
+  OC=$(control-agent-server api POST /api/conversations --run "$O" --auth jwt \
+    --json "{\"workspace\": {\"working_dir\": \"$W/outside\"}, \"agent\": {\"llm\": {\"model\": \"openai/qa-stub\", \"api_key\": \"qa-stub-key\", \"base_url\": \"$OUT_STUB/v1\", \"num_retries\": 0}, \"tools\": [{\"name\": \"terminal\"}]}, \"autotitle\": false, \"confirmation_policy\": {\"kind\": \"AlwaysConfirm\"}, \"initial_message\": $MSG}" \
+    --expect 201 --field id)
+  control-agent-server conversation wait "$OC" --run "$O" --until waiting_for_confirmation --timeout 120
+  NO='{"content": [{"type": "text", "text": "no, do not run that"}], "run": true, "message_id": "7d1f5c1e-6f0b-4c53-9b1c-0f08c0f1a001"}'
+  control-agent-server api POST "/api/conversations/$OC/events" --run "$O" --auth jwt-agent \
+    --header 'X-OpenHands-On-Behalf-Of: id=slack%3AU123&name=Dana' --json "$NO" --expect 409 --save F08.confirm-outside-message/outside
+  control-agent-server api POST "/api/conversations/$OC/events" --run "$O" --auth jwt-agent \
+    --header 'X-OpenHands-On-Behalf-Of: id=slack%3AU123&name=Dana' --json "$NO" --expect 409
+  sleep 3
+  control-agent-server api GET "/api/conversations/$OC" --run "$O" --auth jwt --check execution_status eq waiting_for_confirmation
+  control-agent-server api GET "/api/conversations/$OC/events/search?source=user" --run "$O" --auth jwt --check items len-eq 2
+  control-agent-server api POST "/api/conversations/$OC/events/respond_to_confirmation" --run "$O" --auth jwt --json '{"accept": false}' --expect 200
+  control-agent-server api POST "/api/conversations/$OC/events" --run "$O" --auth jwt-agent \
+    --header 'X-OpenHands-On-Behalf-Of: id=slack%3AU123&name=Dana' --json "$NO" --expect 200
+  control-agent-server conversation wait "$OC" --run "$O" --until waiting_for_confirmation --timeout 120
+  test ! -e "$W/outside/qa-f08-outside.txt"
+  control-agent-server api POST "/api/conversations/$OC/events" --run "$O" --auth jwt --json '{"content": [{"type": "text", "text": "go on"}], "run": true}' --expect 200
+  control-agent-server conversation wait "$OC" --run "$O" --until finished --timeout 120
+  test -e "$W/outside/qa-f08-outside.txt"
+  ```
+  The outside person's message is saved once and refused with 409 while the
+  step waits. After the rejection the resend starts the agent, which asks for
+  the command again; the member's message runs it.
 - **Confirmation errors (`F08.confirm-errors`).** Bad bodies, ids and auth.
 
   Requires: `F08.confirm-reject`
