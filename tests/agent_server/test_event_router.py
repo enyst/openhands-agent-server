@@ -196,6 +196,7 @@ class TestSendMessageFromAnotherConversation:
             "sender": f"{CONVERSATION_SENDER_PREFIX}{sender_id.hex}",
             "author": None,
             "message_id": None,
+            "approve_pending": True,
         }
         header, text = message.content
         assert header.text == (
@@ -243,7 +244,12 @@ class TestSendMessageFromAnotherConversation:
 
         assert response.status_code == 200
         (message, _), kwargs = mock_event_service.send_message.call_args
-        assert kwargs == {"sender": None, "author": None, "message_id": None}
+        assert kwargs == {
+            "sender": None,
+            "author": None,
+            "message_id": None,
+            "approve_pending": True,
+        }
         assert [c.text for c in message.content] == ["Hi"]
 
 
