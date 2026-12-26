@@ -11,7 +11,7 @@ the events socket and event search live in the events family.
 
 Source: `openhands-agent-server/openhands/agent_server/conversation_router.py`, `openhands-agent-server/openhands/agent_server/conversation_service.py`, `openhands-agent-server/openhands/agent_server/models.py`, `openhands-agent-server/openhands/agent_server/launch.py`, `openhands-sdk/openhands/sdk/conversation/request.py`, `openhands-sdk/openhands/sdk/conversation/response_utils.py`, `openhands-sdk/openhands/sdk/conversation/types.py`
 
-Needs: `llm`, `git`
+Needs: `git`
 
 Routes: `GET /api/conversations/search`, `GET /api/conversations/count`,
 `GET /api/conversations/{conversation_id}`,
@@ -136,10 +136,9 @@ Routes: `GET /api/conversations/search`, `GET /api/conversations/count`,
 
 Preconditions:
 
-- A baseline run is live and exported (`launch --new`), `doctor` is ok, and
-  `$DEEPSEEK_API_KEY` (or the proxy's `$LLM_BASE_URL` and `$LLM_API_KEY`) is
-  set; the block below saves the DeepSeek profiles and keeps the active
-  model in `$MODEL`, which differs through the proxy.
+- A baseline run is live and exported (`launch --new`) and `doctor` is ok.
+  The shared setup saves a local stub profile, `qa-f04-default`. Only
+  `F04.run-real` needs the DeepSeek key or configured proxy.
 - `git` is installed (worktree fixture). No `tmux` or browser is needed: every
   agent here has `tools: []` (`--tools none`), which keeps only the built-in
   `finish` and `think` tools.
@@ -158,7 +157,6 @@ Preconditions:
   called; the real-model run is `F04.run-real`.
 
 ```sh
-MODEL=$(control-agent-server llm preset deepseek --print-model)
 F="$AGENT_SERVER_VERIFY_RUN/fixtures"
 W="$F/qa-f04-ws"
 mkdir -p "$W"
@@ -166,11 +164,13 @@ NOPE=$(python3 -c 'import uuid; print(uuid.uuid4())')
 OFFLINE_AGENT='{"llm": {"model": "openai/qa-offline", "api_key": "qa-offline-key", "base_url": "http://127.0.0.1:9/v1", "num_retries": 0}, "tools": [], "agent_context": {"skills": [{"name": "qa-f04-skill", "content": "Answer briefly."}]}}'
 STUB=$(control-agent-server fixture llm-stub --name qa-f04-stub --step 'tool:finish:{"message":"QA_F04_DONE"}' --print-path)
 STUB_AGENT="{\"llm\": {\"model\": \"openai/qa-stub\", \"api_key\": \"qa-stub-key\", \"base_url\": \"$STUB/v1\", \"num_retries\": 0}, \"tools\": []}"
+MODEL=openai/qa-stub
+control-agent-server llm set --profile qa-f04-default --model "$MODEL" --base-url "$STUB/v1" --no-api-key --num-retries 0 --no-validate
 HANG=$(control-agent-server fixture llm-stub --name qa-f04-hang --step hang:300 --print-path)
 HANG_AGENT="{\"llm\": {\"model\": \"openai/qa-stub\", \"api_key\": \"qa-stub-key\", \"base_url\": \"$HANG/v1\", \"num_retries\": 0}, \"tools\": []}"
 TSTUB=$(control-agent-server fixture llm-stub --name qa-f04-title --step 'reply:QA F04 profile title' --print-path)
 control-agent-server llm set --profile qa-f04-title --model openai/qa-title --base-url "$TSTUB/v1" --no-api-key --num-retries 0 --no-activate --no-validate
-control-agent-server api GET /api/profiles --check active_profile eq deepseek-flash --quiet
+control-agent-server api GET /api/profiles --check active_profile eq qa-f04-default --quiet
 RSTUB=$(control-agent-server fixture llm-stub --name qa-f04-reply --step 'reply:QA F04 agent title' --print-path)
 REPLY_AGENT="{\"llm\": {\"model\": \"openai/qa-stub\", \"api_key\": \"qa-stub-key\", \"base_url\": \"$RSTUB/v1\", \"num_retries\": 0}, \"tools\": []}"
 RAW="$F/qa-f04-422"
@@ -208,7 +208,7 @@ EOF
   CID=$(python3 -c 'import json, sys; d = json.loads(sys.argv[1]); assert d["status"] == 201 and d["execution_status"] == "idle", d; print(d["id"])' "$START")
   control-agent-server api GET "/api/conversations/$CID" --expect 200 --check execution_status eq idle \
     --check agent.kind eq Agent --check agent.llm.model eq "$MODEL" --check agent.tools len-eq 0 \
-    --check agent.llm.api_key ne "$DEEPSEEK_API_KEY" --check tags.qa eq f04 --check title missing \
+    --check agent.llm.api_key ne qa-stub-key --check tags.qa eq f04 --check title missing \
     --check workspace.working_dir eq "$W" --save F04.create-settings/get
   control-agent-server api GET /api/conversations/count --check . eq $((N1 + 1))
   control-agent-server state cat "server/workspace/conversations/${CID//-/}/meta.json" --max-chars 200 \
@@ -234,9 +234,9 @@ EOF
   create response trims the inline skill like every read (`F04.get` shows it
   is stored).
 - **Stored Agent Profile (`F04.create-agent-profile`).** An Agent Profile that
-  references the saved `deepseek-flash` LLM profile.
+  references the saved `qa-f04-default` LLM profile.
   ```sh
-  control-agent-server api POST /api/agent-profiles/qa-f04-agent --json '{"llm_profile_ref": "deepseek-flash", "tools": []}' --expect 201
+  control-agent-server api POST /api/agent-profiles/qa-f04-agent --json '{"llm_profile_ref": "qa-f04-default", "tools": []}' --expect 201
   PID=$(control-agent-server api GET /api/agent-profiles/qa-f04-agent --field profile.id)
   AID=$(control-agent-server api POST /api/conversations \
     --json "{\"workspace\": {\"working_dir\": \"$W\"}, \"agent_profile_id\": \"$PID\", \"autotitle\": false}" \
@@ -446,11 +446,15 @@ EOF
   `secrets.QA_F04_PLAIN` (`model_attributes_type`), never a 500.
 - **A real run (`F04.run-real`).** DeepSeek flash answers a one-line prompt;
   autotitle is on.
+
+  Needs: `deepseek`
   ```sh
+  trap 'control-agent-server api POST /api/profiles/qa-f04-default/activate --expect 200 >/dev/null' EXIT
+  REAL_MODEL=$(control-agent-server llm preset deepseek --print-model)
   RID=$(control-agent-server conversation start --tools none --workspace "$W/qa-real" \
     --prompt 'Reply with the single word: pong' --wait --until finished --timeout 300 --save F04.run-real/start --print-id)
   control-agent-server api GET "/api/conversations/$RID" --check execution_status eq finished \
-    --check agent.llm.model eq "$MODEL" --check stats.usage_to_metrics.default.model_name exists --save F04.run-real/get
+    --check agent.llm.model eq "$REAL_MODEL" --check stats.usage_to_metrics.default.model_name exists --save F04.run-real/get
   control-agent-server ws listen "/sockets/events/$RID" --query resend_mode=all --until-kind ConversationStateUpdateEvent \
     --until key=execution_status --until value=finished --duration 20 --save F04.run-real/replay
   control-agent-server conversation events "$RID" --kinds MessageEvent --contains 'single word: pong'
@@ -578,7 +582,7 @@ EOF
   control-agent-server api GET /api/conversations/search --query status=bogus --expect 422
   control-agent-server api GET /api/conversations/count --query status=bogus --expect 422
   ```
-  The finished page holds the stub and DeepSeek conversations only, and its
+  The finished page holds completed conversations only, and its
   size equals `count?status=finished`. `contains` matches anywhere in an
   item's JSON, so the positive checks name conversations no other item links
   to (`$IID` would also match its child's `parent_conversation_id`).
@@ -712,6 +716,7 @@ EOF
   the same way (run family).
 - **Restart (`F04.restart-persist`).** A graceful restart of the same run.
 
+  Needs: `deepseek`
   Requires: `F04.create-settings`, `F04.create-idempotent`, `F04.create-parent`, `F04.run-real`, `F04.final-response`, `F04.delete`
   ```sh
   N5=$(control-agent-server api GET /api/conversations/count --field .)

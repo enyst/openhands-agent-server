@@ -1,0 +1,158 @@
+{
+  "canvasSource": "3852847305308b554e0c132bcefa45f54fddc40186cfb2e726406551da284873",
+  "canvasBuildId": "d8e941593fc6283f",
+  "serverSource": "5a530c33aa48730b0831e3fe5f78647979ce4db872249165bcefbf822898fe77",
+  "serverVersion": "1.67.0",
+  "sdkVersion": "1.67.0",
+  "deferredInitBefore": [
+    {
+      "ids": [
+        "F03.init-delivered-worktree-root"
+      ],
+      "status": "fail",
+      "failedCommand": "grep -qF \"$WT_DIR\""
+    }
+  ],
+  "deferredInitAfter": {
+    "recipeFile": "F03-deferred-init.md",
+    "runId": "20261226-222050-2b0d-map-f03",
+    "summary": {
+      "pass": 3,
+      "fail": 0,
+      "xfail": 0,
+      "xpass": 0,
+      "blocked": 0,
+      "skipped": 0,
+      "no-commands": 0
+    },
+    "recipes": [
+      {
+        "bullet": "Preconditions",
+        "ids": [],
+        "status": "pass"
+      },
+      {
+        "bullet": "Successful init (`F03.init-success`).",
+        "ids": [
+          "F03.init-success"
+        ],
+        "status": "pass"
+      },
+      {
+        "bullet": "Delivered worktree root (`F03.init-delivered-worktree-root`).",
+        "ids": [
+          "F03.init-delivered-worktree-root"
+        ],
+        "status": "pass"
+      }
+    ]
+  },
+  "conversationLifecycleBefore": {
+    "summary": {
+      "pass": 2,
+      "fail": 39,
+      "xfail": 0,
+      "xpass": 0,
+      "blocked": 0,
+      "skipped": 0,
+      "no-commands": 0
+    },
+    "setupExit": 3
+  },
+  "conversationLifecycleAfter": {
+    "recipeFile": "F04-conversation-lifecycle.md",
+    "runId": "20261226-222819-79e1-map-f04",
+    "summary": {
+      "pass": 9,
+      "fail": 0,
+      "xfail": 0,
+      "xpass": 0,
+      "blocked": 2,
+      "skipped": 0,
+      "no-commands": 0
+    },
+    "recipes": [
+      {
+        "bullet": "Preconditions",
+        "ids": [],
+        "status": "pass"
+      },
+      {
+        "bullet": "Create from the saved settings (`F04.create-settings`).",
+        "ids": [
+          "F04.create-settings"
+        ],
+        "status": "pass"
+      },
+      {
+        "bullet": "Inline agent (`F04.create-inline-agent`).",
+        "ids": [
+          "F04.create-inline-agent"
+        ],
+        "status": "pass"
+      },
+      {
+        "bullet": "Stored Agent Profile (`F04.create-agent-profile`).",
+        "ids": [
+          "F04.create-agent-profile"
+        ],
+        "status": "pass"
+      },
+      {
+        "bullet": "Idempotent create with a client id (`F04.create-idempotent`).",
+        "ids": [
+          "F04.create-idempotent"
+        ],
+        "status": "pass"
+      },
+      {
+        "bullet": "Parent and child (`F04.create-parent`).",
+        "ids": [
+          "F04.create-parent"
+        ],
+        "status": "pass"
+      },
+      {
+        "bullet": "Git worktree (`F04.create-worktree`).",
+        "ids": [
+          "F04.create-worktree"
+        ],
+        "status": "pass"
+      },
+      {
+        "bullet": "A real run (`F04.run-real`).",
+        "ids": [
+          "F04.run-real"
+        ],
+        "status": "blocked",
+        "missing": [
+          "deepseek"
+        ]
+      },
+      {
+        "bullet": "Final response (`F04.final-response`).",
+        "ids": [
+          "F04.final-response"
+        ],
+        "status": "pass"
+      },
+      {
+        "bullet": "Delete (`F04.delete`).",
+        "ids": [
+          "F04.delete"
+        ],
+        "status": "pass"
+      },
+      {
+        "bullet": "Restart (`F04.restart-persist`).",
+        "ids": [
+          "F04.restart-persist"
+        ],
+        "status": "blocked",
+        "missing": [
+          "deepseek"
+        ]
+      }
+    ]
+  }
+}

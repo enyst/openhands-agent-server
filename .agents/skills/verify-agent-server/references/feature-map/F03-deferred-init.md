@@ -373,6 +373,9 @@ Preconditions:
   `servers` while dormant). The prefixed paths go through `$PREFIX` because
   `map check` validates literal paths against the unprefixed route table.
 - **Delivered worktree root (`F03.init-delivered-worktree-root`).** The init body carried `conversation_worktree_root` `<run>/fixtures/qa-f03-worktrees`; the boot config points at `<run>/worktrees`.
+
+  Requires: `F03.init-success`
+
   ```sh
   grep -qF "\"conversation_worktree_root\": \"$AGENT_SERVER_VERIFY_RUN/worktrees\"" "$AGENT_SERVER_VERIFY_RUN/private/config.json"
   WT_BODY="$(python3 -c "import json,sys;print(json.dumps({'agent_settings':{'agent_kind':'openhands','llm':{'model':'openai/qa-placeholder','api_key':'qa-placeholder','base_url':'http://127.0.0.1:9/v1','num_retries':0},'tools':[]},'workspace':{'kind':'LocalWorkspace','working_dir':sys.argv[1]},'worktree':True,'autotitle':False}))" "$F03_REPO")"
@@ -381,7 +384,7 @@ Preconditions:
   control-agent-server api GET "/api/conversations/$WT_CID" --auth none --header 'X-Session-API-Key: qa-user-key' --expect 200 \
     --check workspace.working_dir eq "$WT_DIR" --save F03.init-delivered-worktree-root/get
   test "$(git -C "$WT_DIR" rev-parse --abbrev-ref HEAD)" = "openhands/$WT_CID"
-  git -C "$F03_REPO" worktree list | grep -qF "$WT_DIR"
+  git -C "$F03_REPO" worktree list --porcelain | grep -Fx "worktree $(cd "$WT_DIR" && pwd -P)"
   test -z "$(ls -A "$AGENT_SERVER_VERIFY_RUN/worktrees" 2>/dev/null)"
   ```
   The conversation's workspace is
