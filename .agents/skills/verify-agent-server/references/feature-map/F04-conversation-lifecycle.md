@@ -734,10 +734,11 @@ EOF
   Everything reads back the same, the deleted conversation stays 404, and the
   finished conversation's events replay up to its `finish` action.
 - **Cold reads do not load a conversation (`F04.read-no-hydrate`).** The
-  inline-agent conversation `$IID`, which only GET touched since the restart.
+  inline-agent conversation `$IID` after a credential-free restart.
 
   Requires: `F04.create-inline-agent`
   ```sh
+  control-agent-server restart
   LEASE="$AGENT_SERVER_VERIFY_RUN/server/workspace/conversations/${IID//-/}/owner_lease.json"
   test ! -e "$LEASE"
   control-agent-server api GET "/api/conversations/$IID" --expect 200 --check id eq "$IID" --quiet
@@ -754,7 +755,8 @@ EOF
 
 - **Start a child (`F04.child-start`).** Launch a task with shared isolation,
   git-worktree isolation, and the default worktree request on a non-git
-  workspace. Each child runs a tiny real-model turn and starts fresh history.
+  workspace. Each child inherits the loopback finish fixture and starts fresh
+  history.
   ```sh
   for CHILD_CASE in shared worktree fallback; do
     CHILD_PARENT_WS="$REPO"

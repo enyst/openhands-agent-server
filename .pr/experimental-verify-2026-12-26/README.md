@@ -8,12 +8,15 @@ The deferred-init worktree recipe successfully created its conversation in the d
 
 The conversation lifecycle map previously set up DeepSeek ahead of every recipe. With no provider credentials, setup exited before creating the disposable workspace, and later checks could not exercise the conversation lifecycle. The shared setup now saves the existing loopback finish fixture as a named profile. It exercises saved settings, inline agents, and stored profiles without making a provider request. The actual DeepSeek reply and restart-persistence recipes keep their live requirements. [Recipe results](recipe-results.json) · [Map check](map-check.json)
 
+Independent review found that the cold-read recipe depended on the live restart. It now restarts the isolated Server itself. The four catalog reads still have to leave the lease absent, and the final-response read still has to claim it. The child-start recipe describes its inherited loopback fixture and retains the shared, worktree, and non-git fallback assertions. The review replay covers cold reads and both child-launch recipes with a canonical run directory.
+
 Replay using the verifier checkout and the pinned Server runtime with a canonical run directory.
 
 ~~~sh
 control-agent-server map check
 control-agent-server map run --file F03 --only F03.init-delivered-worktree-root --fresh --record --checkout "$PINNED_SERVER"
 control-agent-server map run --file F04 --only F04.create-settings,F04.create-worktree,F04.create-agent-profile,F04.run-real,F04.restart-persist --fresh --record --keep-going --timeout 200 --checkout "$PINNED_SERVER"
+control-agent-server map run --file F04 --only F04.read-no-hydrate,F04.child-start,F04.child-unborn --fresh --record --keep-going --timeout 200 --checkout "$PINNED_SERVER"
 ~~~
 
 The Server and SDK maintenance baselines remain at December 8. This evidence covers the selected verifier changes. The full maintenance pass, linked-issue replays, and live-provider checks remain open.

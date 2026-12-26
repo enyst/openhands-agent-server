@@ -154,5 +154,53 @@
         ]
       }
     ]
+  },
+  "conversationLifecycleReviewReplay": {
+    "recipeFile": "F04-conversation-lifecycle.md",
+    "runId": "20261226-223610-e67a-map-f04",
+    "summary": {
+      "pass": 5,
+      "fail": 0,
+      "xfail": 0,
+      "xpass": 0,
+      "blocked": 0,
+      "skipped": 0,
+      "no-commands": 0
+    },
+    "recipes": [
+      {
+        "bullet": "Preconditions",
+        "ids": [],
+        "status": "pass"
+      },
+      {
+        "bullet": "Inline agent (`F04.create-inline-agent`).",
+        "ids": [
+          "F04.create-inline-agent"
+        ],
+        "status": "pass"
+      },
+      {
+        "bullet": "Cold reads do not load a conversation (`F04.read-no-hydrate`).",
+        "ids": [
+          "F04.read-no-hydrate"
+        ],
+        "status": "pass"
+      },
+      {
+        "bullet": "Start a child (`F04.child-start`).",
+        "ids": [
+          "F04.child-start"
+        ],
+        "status": "pass"
+      },
+      {
+        "bullet": "Default child in a fresh workspace (`F04.child-unborn`).",
+        "ids": [
+          "F04.child-unborn"
+        ],
+        "status": "pass"
+      }
+    ]
   }
 }
