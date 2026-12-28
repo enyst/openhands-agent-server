@@ -9,6 +9,8 @@ import httpx
 from openhands.sdk.errors import Unprocessable
 
 
+SCOPE = "gate:v1"
+SLOTS = ("GITHUB_TOKEN", "OPENAI_API_KEY")
 CONNECTION_PREFIX = "ohgate1-"
 _CHAT = "http://gate/openai/v1/chat/completions"
 _MINT = "http://gate/mint"
@@ -23,7 +25,7 @@ def protected(value: str | None) -> bool:
 
 
 def check_reference(value: str | None, name: str) -> None:
-    if name not in ("GITHUB_TOKEN", "OPENAI_API_KEY") or not re.fullmatch(
+    if name not in SLOTS or not re.fullmatch(
         rf"gate:v1:{name}:[A-Za-z0-9_-]{{43}}", value or ""
     ):
         raise GateError("Invalid gate reference for this credential.")
@@ -48,9 +50,13 @@ def _check(response: httpx.Response) -> httpx.Response:
     return response
 
 
+def is_lease(value: str | None) -> bool:
+    return bool(re.fullmatch(r"ohs1_[A-Za-z0-9_-]{43}", value or ""))
+
+
 def _token(response: httpx.Response) -> str:
     value = _check(response).text
-    if not re.fullmatch(r"ohs1_[A-Za-z0-9_-]{43}", value):
+    if not is_lease(value):
         raise GateError("Invalid gate response.")
     return value
 

@@ -214,6 +214,18 @@ def test_the_profile_llm_streams_without_changing_the_stored_llm():
     assert stored_llm.stream is False
 
 
+def test_streaming_is_selected_per_route():
+    protected = fakes.llm(stream=False).model_copy(
+        update={"provider_connection_id": "ohgate1-" + "a" * 32}
+    )
+    profile = _profile(available_llm_profile_refs=["other"])
+    stores = fakes.stores(llms={"default": protected, "other": fakes.llm(stream=False)})
+    router = _openhands(resolve(profile, stores)).llm
+    assert isinstance(router, RouterLLM)
+    assert router.llms_for_routing["default"].stream is False
+    assert router.llms_for_routing["other"].stream is True
+
+
 def test_a_per_launch_selected_llm_override_is_used_and_recorded():
     llms = {"default": fakes.llm("default-model"), "fast": fakes.llm("fast-model")}
     profile = _profile(available_llm_profile_refs=["fast"])

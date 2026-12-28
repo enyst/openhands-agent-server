@@ -64,14 +64,39 @@ on the agent side. Never mix them with protected slots. Unlinking or deleting
 and recreating a record is an explicit opt-out. Revoke at the trusted side
 before doing that.
 
-## Verify · F18 settings and secrets, F20 LLM profiles
+## Verify · F18 settings and secrets, F20 profiles and F23 connections
+
+Use the synthetic fixtures below. No provider account is needed.
+
+* **F18** — PUT the GitHub reference. The listing includes scope `gate:v1`
+  and omits the value. For a description-only PUT the reserved instruction
+  `gate:v1:keep` preserves the latest matching registration under lock. Missing
+  and ordinary entries cannot use it. Renaming a protected slot is unsupported.
+  Verify that the old scoped lookup fails after deletion. On an opted-in
+  server, an unreadable list must fail the request. An unreadable slot must
+  stop a command using it before the terminal executes it. GitHub /user is
+  only a synthetic transport smoke and proves no repository access.
+* **F23** — Compare the returned and listed IDs. Protected connections use
+  `ohgate1-` followed by 32 lowercase hex digits. Ordinary IDs are still 32
+  hex digits. PATCH with a replacement reference must succeed. A different
+  slot, provider, custom destination or ordinary key must fail.
+* **F20** — Validate, save and activate the connection-backed profile. Use
+  an OpenHands agent profile pointing to it and POST /api/conversations with
+  an initial message. Require a separate non-streaming completion containing
+  that message and a successful first turn. The regression uses FastAPI
+  TestClient and an in-process gate response. The router test checks both
+  protected and ordinary stream defaults in one launch.
+
+The companion Canvas F14 recipe lives in front/EGRESS.md. Local launches
+require a successful metadata listing. The gate scope on a LookupSecret
+requires a local lease even after the registration disappears.
 
 Use clean local checkouts of both PRs, Node 24, OpenSSL, curl and a synced
 server development environment. From this repo with an isolated home and
 no inherited credentials, run
 
 ```sh
-uv run --frozen pytest -q tests/agent_server/test_protected_references.py
+uv run --frozen pytest -q tests/agent_server/test_protected_references.py tests/sdk/launch/test_resolve.py
 node ../experimental-egress/__tests__/scripts/egress-pair.mjs .venv/bin/python -m tests.agent_server.verify_egress
 ```
 

@@ -137,6 +137,8 @@ class LookupSecret(SecretSource):
 
     def get_value(self) -> str:
         local_value = _resolve_secret_locally(self.url)
+        if self.scope == egress.SCOPE and not egress.is_lease(local_value):
+            raise egress.GateError("Protected secret requires a local gate lease.")
         if local_value is not None:
             return local_value
         response = httpx.get(self.url, headers=self.headers, timeout=30.0)

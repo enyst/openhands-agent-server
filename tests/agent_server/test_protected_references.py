@@ -1,5 +1,10 @@
 """Protected references travel through ordinary settings and profile APIs."""
 
+import re
+import time
+from types import SimpleNamespace
+from unittest.mock import Mock
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -11,7 +16,10 @@ from openhands.agent_server.local_secret_resolver import local_secret_resolution
 from openhands.agent_server.persistence import ServerStores
 from openhands.sdk.conversation.secret_registry import SecretRegistry
 from openhands.sdk.llm import LLM
-from openhands.sdk.secret import LookupSecret
+from openhands.sdk.profiles.agent_profile import OpenHandsAgentProfile
+from openhands.sdk.secret import LookupSecret, egress
+from openhands.tools.terminal import TerminalAction
+from openhands.tools.terminal.impl import TerminalExecutor
 
 
 GITHUB = "gate:v1:GITHUB_TOKEN:" + "a" * 43
@@ -24,7 +32,12 @@ SECRETS = "/api/settings/secrets"
 def isolated(monkeypatch, tmp_path):
     monkeypatch.setenv("OH_PERSISTENCE_DIR", str(tmp_path))
     monkeypatch.delenv("OH_EGRESS_SOCKET", raising=False)
-    config = Config(static_files_path=None, secret_key=SecretStr("fixture"))
+    config = Config(
+        static_files_path=None,
+        preload_tools=False,
+        enable_vscode=False,
+        secret_key=SecretStr("fixture"),
+    )
     return TestClient(create_app(config)), ServerStores.from_config(config)
 
 
@@ -67,6 +80,18 @@ def test_connection_scope_and_downgrade(isolated):
     assert response.status_code == 201
     assert OPENAI not in response.text
     connection = response.json()["id"]
+    assert re.fullmatch(r"ohgate1-[0-9a-f]{32}", connection)
+    assert client.get(CONNECTIONS).json() == [response.json()]
+    assert (
+        client.patch(
+            CONNECTIONS + "/" + connection, json={"api_key": OPENAI[:-1] + "c"}
+        ).status_code
+        == 200
+    )
+    direct = client.post(
+        CONNECTIONS, json={**payload, "api_key": "ordinary", "display_name": "direct"}
+    )
+    assert re.fullmatch(r"[0-9a-f]{32}", direct.json()["id"])
     for change in (
         {"api_key": "ordinary"},
         {"api_key": GITHUB},
@@ -170,3 +195,141 @@ async def test_profile_preflight_one_token(isolated, monkeypatch):
     chat = calls[-1]["json"]
     assert chat["max_completion_tokens"] == 1
     assert "max_tokens" not in chat
+
+
+def test_first_turn_through_conversation_api(isolated, tmp_path, monkeypatch):
+    client, stores = isolated
+    calls = []
+
+    async def respond(self, url, **kwargs):
+        headers = {"X-OpenHands-Gate": "1"}
+        if url == "http://gate/mint":
+            assert kwargs["headers"]["Authorization"] == "Bearer " + OPENAI
+            return httpx.Response(200, headers=headers, text="ohs1_" + "a" * 43)
+        assert url == "http://gate/openai/v1/chat/completions"
+        calls.append(kwargs["json"])
+        return httpx.Response(
+            200,
+            headers=headers,
+            json={
+                "id": "chatcmpl-fixture",
+                "object": "chat.completion",
+                "created": 1,
+                "model": "gpt-4o-mini",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": "Fixture reply."},
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {
+                    "prompt_tokens": 5,
+                    "completion_tokens": 2,
+                    "total_tokens": 7,
+                },
+            },
+        )
+
+    monkeypatch.setenv("OH_EGRESS_SOCKET", "/tmp/unused")
+    monkeypatch.setattr(httpx.AsyncClient, "post", respond)
+    # Skip unrelated host service discovery and browser/display probes.
+    monkeypatch.setattr(
+        "openhands.agent_server.api._cleanup_stale_tmux_sessions", lambda: None
+    )
+    monkeypatch.setattr(
+        "openhands.agent_server.server_details_router.list_usable_tools", lambda: []
+    )
+    monkeypatch.setattr(
+        "openhands.agent_server.launch.is_tool_usable", lambda *_: False
+    )
+    with client:
+        conn = client.post(
+            CONNECTIONS,
+            json={"display_name": "test", "provider": "openai", "api_key": OPENAI},
+        ).json()["id"]
+        profile = {
+            "llm": {
+                "model": "openai/gpt-4o-mini",
+                "provider_connection_id": conn,
+                "api_mode": "chat",
+                "stream": False,
+            }
+        }
+        assert client.post("/api/profiles/scoped/validate", json=profile).json()[
+            "valid"
+        ]
+        assert client.post("/api/profiles/scoped", json=profile).status_code == 201
+        client.post("/api/profiles/scoped/activate").raise_for_status()
+        agent = OpenHandsAgentProfile(
+            name="test", revision=1, llm_profile_ref="scoped", tools=[]
+        )
+        stores.agent_profiles.save(agent)
+        calls.clear()
+        response = client.post(
+            "/api/conversations",
+            json={
+                "agent_profile_id": str(agent.id),
+                "workspace": {"working_dir": str(tmp_path)},
+                "initial_message": {
+                    "role": "user",
+                    "content": [{"type": "text", "text": "Say hello."}],
+                },
+            },
+        )
+        assert response.status_code == 201, response.text
+        url = "/api/conversations/" + response.json()["id"]
+        for _ in range(200):
+            state = client.get(url).json()["execution_status"]
+            if state in ("finished", "error", "waiting_for_user"):
+                break
+            time.sleep(0.05)
+        assert state in ("finished", "waiting_for_user")
+        assert calls and "Say hello." in str(calls[0]["messages"])
+        assert not calls[0].get("stream")
+
+
+def test_description_edit_and_deleted_scope(isolated):
+    client, stores = isolated
+    data = {"name": "GITHUB_TOKEN", "value": GITHUB}
+    assert client.put(SECRETS, json=data).json()["scope"] == "gate:v1"
+    keep = {"name": "GITHUB_TOKEN", "value": "gate:v1:keep", "description": "edited"}
+    assert client.put(SECRETS, json=keep).status_code == 200
+    listing = client.get(SECRETS)
+    item = listing.json()["secrets"][0]
+    assert item["description"] == "edited" and item["scope"] == "gate:v1"
+    assert GITHUB not in listing.text
+    assert stores.secrets.get_for_local_resolution("GITHUB_TOKEN") == GITHUB
+    assert client.delete(SECRETS + "/GITHUB_TOKEN").is_success
+    assert client.put(SECRETS, json=keep).status_code == 422
+    lookup = LookupSecret(url=SECRETS + "/GITHUB_TOKEN", scope=item["scope"])
+    with (
+        local_secret_resolution(lambda: stores.secrets),
+        pytest.raises(egress.GateError),
+    ):
+        lookup.get_value()
+
+
+def test_unavailable_store_blocks_command(isolated, monkeypatch, tmp_path):
+    client, stores = isolated
+    store = stores.secrets
+    store.set_secret("GITHUB_TOKEN", GITHUB)
+    monkeypatch.setenv("OH_EGRESS_SOCKET", str(tmp_path / "missing.sock"))
+    monkeypatch.setattr(type(store), "load", lambda *args, **kwargs: None)
+    assert client.get(SECRETS).status_code == 422
+    lookup = LookupSecret(url=SECRETS + "/GITHUB_TOKEN")
+    registry = SecretRegistry(secret_sources={"GITHUB_TOKEN": lookup})
+    conversation = SimpleNamespace(state=SimpleNamespace(secret_registry=registry))
+    executor = TerminalExecutor(working_dir=str(tmp_path), terminal_type="subprocess")
+    try:
+        with local_secret_resolution(lambda: store):
+            execute = Mock()
+            monkeypatch.setattr(executor.session, "execute", execute)
+            result = executor(
+                TerminalAction(command='test -n "$GITHUB_TOKEN"'),
+                conversation=conversation,
+            )
+            assert result.is_error and "gate" in result.text
+            execute.assert_not_called()
+    finally:
+        executor.close()

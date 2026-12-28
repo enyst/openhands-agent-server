@@ -677,6 +677,16 @@ class FileSecretsStore(SecretsStore):
             logger.error("Failed to load secrets", exc_info=True)
             return None
 
+    def load_for_listing(self) -> Secrets | None:
+        """An opted-in client must distinguish missing and unreadable state."""
+        if not os.getenv("OH_EGRESS_SOCKET"):
+            return self.load()
+        with _file_lock(self._lock_path):
+            secrets = self.load(strict=True)
+            if secrets is None and self._path.exists():
+                raise egress.GateError("Cannot read credential gate state.")
+            return secrets
+
     def save(self, secrets: Secrets) -> None:
         """Save secrets while preserving credential generations."""
         with _file_lock(self._lock_path):
@@ -791,8 +801,12 @@ class FileSecretsStore(SecretsStore):
         with _file_lock(self._lock_path):
             secrets = self.load()
             if secrets is None:
+                if name in egress.SLOTS and self._path.exists():
+                    raise egress.GateError("Cannot read credential gate state.")
                 return None
             secret = secrets.custom_secrets.get(name)
+            if secret and secret.secret is None and name in egress.SLOTS:
+                raise egress.GateError("Cannot read credential gate state.")
             if secret is None or secret.secret is None:
                 return None
             return secret.secret.get_secret_value()
@@ -819,7 +833,15 @@ class FileSecretsStore(SecretsStore):
                     )
                 secrets = Secrets()
 
-            _check_replacement(name, secrets.custom_secrets.get(name), value)
+            previous = secrets.custom_secrets.get(name)
+            if value == "gate:v1:keep":
+                # A description-only PUT never sends the reference back to
+                # the client or overwrites a concurrent rotation.
+                if not previous or not previous.secret:
+                    raise egress.GateError("Missing gate registration.")
+                value = previous.secret.get_secret_value()
+                egress.check_reference(value, name)
+            _check_replacement(name, previous, value)
 
             # Create new secrets dict with updated value
             new_secrets = dict(secrets.custom_secrets)

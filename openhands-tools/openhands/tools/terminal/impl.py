@@ -9,7 +9,7 @@ from libtmux.exc import LibTmuxException, TmuxObjectDoesNotExist
 
 from openhands.sdk.llm import TextContent
 from openhands.sdk.logger import get_logger
-from openhands.sdk.secret.egress import GateError
+from openhands.sdk.secret.egress import GateError, is_lease
 from openhands.sdk.tool import ToolExecutor
 
 
@@ -392,13 +392,17 @@ class TerminalExecutor(ToolExecutor[TerminalAction, TerminalObservation]):
 
         logger.debug(f"Exporting {len(env_vars)} environment variables before command")
         # Execute the export command separately to persist env in the session
-        _ = target.execute(
+        result = target.execute(
             TerminalAction(
                 command=exports_cmd,
                 is_input=False,
                 timeout=action.timeout,
             )
         )
+        if any(map(is_lease, env_vars.values())) and (
+            result.is_error or result.exit_code != 0
+        ):
+            raise GateError("Could not prepare the credential gate lease.")
 
     def _mask_observation(
         self,
