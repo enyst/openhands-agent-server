@@ -2,7 +2,6 @@
 
 import re
 import time
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import httpx
@@ -14,6 +13,7 @@ from openhands.agent_server.api import create_app
 from openhands.agent_server.config import Config
 from openhands.agent_server.local_secret_resolver import local_secret_resolution
 from openhands.agent_server.persistence import ServerStores
+from openhands.sdk.conversation import LocalConversation
 from openhands.sdk.conversation.secret_registry import SecretRegistry
 from openhands.sdk.llm import LLM
 from openhands.sdk.profiles.agent_profile import OpenHandsAgentProfile
@@ -279,6 +279,7 @@ def test_first_turn_through_conversation_api(isolated, tmp_path, monkeypatch):
         )
         assert response.status_code == 201, response.text
         url = "/api/conversations/" + response.json()["id"]
+        state = None
         for _ in range(200):
             state = client.get(url).json()["execution_status"]
             if state in ("finished", "error", "waiting_for_user"):
@@ -319,7 +320,8 @@ def test_unavailable_store_blocks_command(isolated, monkeypatch, tmp_path):
     assert client.get(SECRETS).status_code == 422
     lookup = LookupSecret(url=SECRETS + "/GITHUB_TOKEN")
     registry = SecretRegistry(secret_sources={"GITHUB_TOKEN": lookup})
-    conversation = SimpleNamespace(state=SimpleNamespace(secret_registry=registry))
+    conversation = Mock(spec=LocalConversation)
+    conversation.state.secret_registry = registry
     executor = TerminalExecutor(working_dir=str(tmp_path), terminal_type="subprocess")
     try:
         with local_secret_resolution(lambda: store):
