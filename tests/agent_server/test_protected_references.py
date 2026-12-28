@@ -335,3 +335,38 @@ def test_unavailable_store_blocks_command(isolated, monkeypatch, tmp_path):
             execute.assert_not_called()
     finally:
         executor.close()
+
+
+def test_host_grant_lifecycle(isolated, monkeypatch):
+    client, stores = isolated
+    name = "OH_HOST_REPORTS"
+    ref = f"gate:v1:{name}:" + "c" * 43
+    data = {"name": name, "value": ref}
+    assert client.put(SECRETS, json=data).status_code == 200
+    listing = client.get(SECRETS)
+    assert listing.json()["secrets"][0]["scope"] == egress.SCOPE
+    assert ref not in listing.text
+    assert client.get(f"{SECRETS}/{name}").status_code == 422
+    for other in ("OH_HOST_FEED", "GITHUB_TOKEN", "OPENAI_API_KEY"):
+        assert client.put(SECRETS, json={**data, "name": other}).status_code == 422
+    assert client.put(SECRETS, json={**data, "value": "normal"}).status_code == 422
+    lookup = LookupSecret(url=f"{SECRETS}/{name}", scope=egress.SCOPE)
+    with local_secret_resolution(lambda: stores.secrets):
+        with pytest.raises(egress.GateError):
+            lookup.get_value()
+        lease = "ohs1_" + "d" * 43
+        mint = Mock(return_value=lease)
+        monkeypatch.setattr(egress, "mint", mint)
+        registry = SecretRegistry(secret_sources={name: lookup})
+        assert registry.get_secrets_as_env_vars("use $OH_HOST_REPORTS")[name] == lease
+        mint.assert_called_with(ref, name)
+        assert lease not in registry.mask_secrets_in_output(lease)
+        assert client.delete(f"{SECRETS}/{name}").is_success
+        with pytest.raises(egress.GateError):
+            lookup.get_value()
+
+
+@pytest.mark.parametrize("name", ["OH_HOST_", "OH_HOST_lower", "OH_HOST_" + "A" * 33])
+def test_host_slot_syntax(name):
+    with pytest.raises(egress.GateError):
+        egress.check_reference(f"gate:v1:{name}:" + "b" * 43, name)

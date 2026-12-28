@@ -110,3 +110,18 @@ the correct credential in the header only. The native tool is doubled in
 memory. The paired test does not exercise browser sign-in, a deployment,
 a real provider, actual native storage or OS enforcement. For the Linux
 release gate follow the separate two-user checks in front/EGRESS.md.
+
+## Protected HTTPS host slots
+
+An opted-in front may name a protected GET grant OH_HOST_REPORTS, for example.
+The name starts with OH_HOST_ followed by one uppercase ASCII letter and up
+to 31 uppercase letters, digits or underscores. The existing Settings API
+requires an exact name match in a protected reference. Ordinary names and
+values are still supported. No new provider profile type or service starts.
+
+Only the paired front's protected host form accepts token input. The server
+gets a reference. The first command mentioning the slot can resolve it
+through the existing socket. The trusted Node gate checks the current native
+generation and exact approved host and path. Missing or disabled grants stop
+the command. Do not pass the token as a fallback. Only run the paired HTTPS
+recipe inside the disconnected guest with disposable credentials.

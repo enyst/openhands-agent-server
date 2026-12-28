@@ -72,13 +72,13 @@ def build_local_secret_resolver(secrets_store: Callable[[], SecretsStore]):
         try:
             value = secrets_store().get_for_local_resolution(name)
         except Exception as exc:
-            if name in egress.SLOTS:
+            if egress.supports_slot(name):
                 raise egress.GateError("Cannot read credential gate state.") from exc
             raise
         if value is None:
             # Older launch clients may omit the scope. On opted-in servers
             # absence of a supported slot cannot authorize an ambient key.
-            if name in egress.SLOTS and os.getenv("OH_EGRESS_SOCKET"):
+            if egress.supports_slot(name) and os.getenv("OH_EGRESS_SOCKET"):
                 raise egress.GateError("Missing credential gate registration.")
             # Ordinary lookups retain the server's HTTP 404.
             return None
