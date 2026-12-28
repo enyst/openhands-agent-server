@@ -259,7 +259,7 @@ class SecretRegistry(OpenHandsModel):
         whole registry. It is for opaque consumers (e.g. an ACP CLI subprocess)
         that cannot be name-scanned per command and must receive their
         credentials upfront. Resolved values are tracked for output masking, and
-        lookup failures are skipped rather than raised.
+        ordinary lookup failures are skipped. Protected failures stop launch.
 
         Note: this injects the *whole* registry; least-privilege scoping
         (provider creds + an explicit allowlist only) is deferred to #1039
@@ -300,8 +300,13 @@ class SecretRegistry(OpenHandsModel):
             failed_at = self._failed_lookups.get(key)
             if failed_at is not None and now - failed_at < FAILED_LOOKUP_RETRY_SECONDS:
                 continue
-            if not self.get_secret_value(key):
-                self._failed_lookups[key] = now
+            try:
+                if self.get_secret_value(key):
+                    continue
+            except egress.GateError:
+                # Masking unrelated output must still work without the gate.
+                pass
+            self._failed_lookups[key] = now
 
     def mask_secrets_in_output(self, text: str) -> str:
         """Mask secret values in the given text.
@@ -397,7 +402,8 @@ class SecretRegistry(OpenHandsModel):
             The secret value if found and successfully retrieved, None otherwise.
 
         Note:
-            Returns None for both missing secrets and retrieval failures.
+            Returns None for missing secrets and ordinary retrieval failures.
+            Protected lookup errors propagate so clients cannot use ambient keys.
             Retrieval errors (network, auth, etc.) are logged as warnings.
         """
         source = self.secret_sources.get(name)
@@ -415,6 +421,8 @@ class SecretRegistry(OpenHandsModel):
                 f"(may retry later): {type(e).__name__}: {e}"
             )
             return None
+        except egress.GateError:
+            raise
         except (ValueError, KeyError, TypeError) as e:
             # Configuration/data errors - likely permanent
             logger.warning(

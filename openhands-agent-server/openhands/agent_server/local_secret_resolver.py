@@ -69,7 +69,7 @@ def build_local_secret_resolver(secrets_store: Callable[[], SecretsStore]):
         name = _secret_name_if_local(url)
         if name is None:
             return None
-        value = secrets_store().get_secret(name)
+        value = secrets_store().get_for_local_resolution(name)
         if value is None:
             # Fall through to HTTP so the caller still sees the server's 404.
             return None

@@ -59,7 +59,8 @@ def mint(reference: str, name: str) -> str:
     check_reference(reference, name)
     try:
         with httpx.Client(
-            transport=httpx.HTTPTransport(uds=_socket()), trust_env=False
+            transport=httpx.HTTPTransport(uds=_socket(), trust_env=False),
+            trust_env=False,
         ) as client:
             return _token(client.post(_MINT, headers=_auth(reference)))
     except (httpx.HTTPError, OSError) as exc:
@@ -79,6 +80,8 @@ def _body(messages: list[dict[str, Any]], kwargs: dict[str, Any]) -> dict[str, A
         "parallel_tool_calls",
     }
     options = {k: v for k, v in kwargs.items() if k in allowed and v is not None}
+    if "max_tokens" in options:
+        options["max_completion_tokens"] = options.pop("max_tokens")
     return {"model": "gpt-4o-mini", "messages": messages, **options}
 
 
@@ -91,7 +94,7 @@ def chat(
     token = mint(reference, "OPENAI_API_KEY")
     try:
         with httpx.Client(
-            transport=httpx.HTTPTransport(uds=_socket()),
+            transport=httpx.HTTPTransport(uds=_socket(), trust_env=False),
             trust_env=False,
             timeout=request_timeout or 90,
         ) as client:
@@ -111,7 +114,7 @@ async def achat(
     check_reference(reference, "OPENAI_API_KEY")
     try:
         async with httpx.AsyncClient(
-            transport=httpx.AsyncHTTPTransport(uds=_socket()),
+            transport=httpx.AsyncHTTPTransport(uds=_socket(), trust_env=False),
             trust_env=False,
             timeout=request_timeout or 90,
         ) as client:

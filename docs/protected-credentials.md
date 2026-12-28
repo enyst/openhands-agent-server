@@ -29,8 +29,8 @@ printf 'Authorization: Bearer %s\n' "$GITHUB_TOKEN" |
 The command mentions GITHUB_TOKEN so a local LookupSecret gets a fresh
 15-minute idle stand-in. Only the local socket uses HTTP. Node selects
 the upstream HTTPS destination. Direct gh, git, SSH, arbitrary URLs,
-queries, signing and OAuth files are unsupported. The secret-value endpoint
-returns the stored reference to authorized callers. A reference grants
+queries, signing and OAuth files are unsupported. Direct readers, including the secret-value endpoint and repository
+search, reject protected entries. A reference grants
 local use with socket access. Treat it as sensitive and keep it out of logs.
 The gate enforces its slot and operation, without per-conversation isolation.
 
@@ -77,7 +77,7 @@ node ../experimental-egress/__tests__/scripts/egress-pair.mjs .venv/bin/python -
 
 Adjust the sibling checkout path as needed. The Node parent supplies
 synthetic references through stdin. The child uses the FastAPI app in
-process with temporary state, checks registry masking, runs a real
+process with temporary state, checks profile preflight and registry masking, runs a real
 TerminalExecutor subprocess with curl, checks refusal after removing
 socket configuration, then calls the activated profile's reloaded model
 synchronously and asynchronously. Both loopback TLS recipients must confirm
@@ -85,4 +85,3 @@ the correct credential in the header only. The native tool is doubled in
 memory. The paired test does not exercise browser sign-in, a deployment,
 a real provider, actual native storage or OS enforcement. For the Linux
 release gate follow the separate two-user checks in front/EGRESS.md.
-

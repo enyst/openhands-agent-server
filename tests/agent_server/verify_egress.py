@@ -64,6 +64,8 @@ def verify() -> None:
         "api_mode": "chat",
         "stream": False,
     }
+    check = client.post("/api/profiles/scoped/validate", json={"llm": profile})
+    assert check.json()["valid"]
     client.post("/api/profiles/scoped", json={"llm": profile}).raise_for_status()
     client.post("/api/profiles/scoped/activate").raise_for_status()
     llm = ServerStores.from_config(config).llm_profiles.load(

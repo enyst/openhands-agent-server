@@ -351,6 +351,10 @@ class SecretsStore(ABC):
     def get_secret(self, name: str) -> str | None:
         """Get a single secret value by name."""
 
+    def get_for_local_resolution(self, name: str) -> str | None:
+        """Read a stored value or a gate reference for the local resolver."""
+        return self.get_secret(name)
+
     @abstractmethod
     def set_secret(self, name: str, value: str, description: str | None = None) -> None:
         """Set a single secret."""
@@ -586,6 +590,14 @@ class FileSettingsStore(SettingsStore):
             return True
 
 
+def _check_replacement(
+    name: str, previous: CustomSecret | None, value: str | None
+) -> None:
+    old = previous.secret.get_secret_value() if previous and previous.secret else None
+    if egress.protected(old) or egress.protected(value):
+        egress.check_reference(value, name)
+
+
 class FileSecretsStore(SecretsStore):
     """File-based secrets storage.
 
@@ -688,9 +700,16 @@ class FileSecretsStore(SecretsStore):
                     versions.pop(name, None)
 
             for name, replacement in replacement_secrets.items():
+                previous = current_secrets.get(name)
+                _check_replacement(
+                    name,
+                    previous,
+                    replacement.secret.get_secret_value()
+                    if replacement.secret
+                    else None,
+                )
                 if name not in versioned_names or replacement.secret is None:
                     continue
-                previous = current_secrets.get(name)
                 previous_value = (
                     previous.secret.get_secret_value()
                     if previous is not None and previous.secret is not None
@@ -760,10 +779,15 @@ class FileSecretsStore(SecretsStore):
         }
 
     def get_secret(self, name: str) -> str | None:
-        """Get a single secret value by name.
+        """Only direct credentials may leave the store through this accessor."""
+        value = self.get_for_local_resolution(name)
+        if egress.protected(value):
+            raise egress.GateError(
+                "Protected credentials require a supported gate route."
+            )
+        return value
 
-        Uses file locking to prevent reading during concurrent writes.
-        """
+    def get_for_local_resolution(self, name: str) -> str | None:
         with _file_lock(self._lock_path):
             secrets = self.load()
             if secrets is None:
@@ -795,14 +819,7 @@ class FileSecretsStore(SecretsStore):
                     )
                 secrets = Secrets()
 
-            previous = secrets.custom_secrets.get(name)
-            old = (
-                previous.secret.get_secret_value()
-                if previous and previous.secret
-                else None
-            )
-            if egress.protected(old) or egress.protected(value):
-                egress.check_reference(value, name)
+            _check_replacement(name, secrets.custom_secrets.get(name), value)
 
             # Create new secrets dict with updated value
             new_secrets = dict(secrets.custom_secrets)
