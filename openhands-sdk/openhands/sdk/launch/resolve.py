@@ -30,6 +30,7 @@ from openhands.sdk.profiles.resolver import (
     _profile_skills,
     _select_skills,
 )
+from openhands.sdk.secret import egress
 from openhands.sdk.settings.model import ACPAgentSettings, OpenHandsAgentSettings
 from openhands.sdk.skills import Skill
 
@@ -161,6 +162,12 @@ def resolve(
     )
 
 
+def _launch_stream(llm: LLM) -> bool:
+    # Ordinary routes stream when the runtime wires a callback. The gate
+    # accepts complete, non-streaming chat responses only.
+    return not (llm.provider_connection_id or "").startswith(egress.CONNECTION_PREFIX)
+
+
 def _resolve_openhands(
     profile: OpenHandsAgentProfile,
     stores: LaunchStores,
@@ -189,9 +196,7 @@ def _resolve_openhands(
     try:
         return _build_openhands_settings(
             profile,
-            # A profile cannot express streaming; LLM degrades to non-streaming
-            # when the runtime wires no token callback.
-            llm.model_copy(update={"stream": True}),
+            llm.model_copy(update={"stream": _launch_stream(llm)}),
             mcp_config,
             skills,
             browser_available=None,
@@ -295,7 +300,7 @@ def _load_profile_llm_routes(
         if llm is None:
             dangling.append(ref)
             continue
-        update: dict[str, object] = {"stream": True}
+        update: dict[str, object] = {"stream": _launch_stream(llm)}
         if ref == selected_ref and selected_reasoning_effort is not None:
             update["reasoning_effort"] = selected_reasoning_effort
         loaded[ref] = llm.model_copy(update=update)

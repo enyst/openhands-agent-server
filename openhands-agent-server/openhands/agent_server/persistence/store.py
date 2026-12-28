@@ -34,6 +34,7 @@ from openhands.sdk.llm.llm_profile_store import LLMProfileStore
 from openhands.sdk.llm.provider_connection_store import ProviderConnectionStore
 from openhands.sdk.logger import get_logger
 from openhands.sdk.profiles.agent_profile_store import AgentProfileStore
+from openhands.sdk.secret import egress
 from openhands.sdk.utils.cipher import FERNET_TOKEN_PREFIX, Cipher
 from openhands.sdk.utils.path import get_user_persistence_dir
 from openhands.sdk.utils.pydantic_secrets import (
@@ -350,6 +351,10 @@ class SecretsStore(ABC):
     def get_secret(self, name: str) -> str | None:
         """Get a single secret value by name."""
 
+    def get_for_local_resolution(self, name: str) -> str | None:
+        """Read a stored value or a gate reference for the local resolver."""
+        return self.get_secret(name)
+
     @abstractmethod
     def set_secret(self, name: str, value: str, description: str | None = None) -> None:
         """Set a single secret."""
@@ -585,6 +590,14 @@ class FileSettingsStore(SettingsStore):
             return True
 
 
+def _check_replacement(
+    name: str, previous: CustomSecret | None, value: str | None
+) -> None:
+    old = previous.secret.get_secret_value() if previous and previous.secret else None
+    if egress.protected(old) or egress.protected(value):
+        egress.check_reference(value, name)
+
+
 class FileSecretsStore(SecretsStore):
     """File-based secrets storage.
 
@@ -664,6 +677,16 @@ class FileSecretsStore(SecretsStore):
             logger.error("Failed to load secrets", exc_info=True)
             return None
 
+    def load_for_listing(self) -> Secrets | None:
+        """An opted-in client must distinguish missing and unreadable state."""
+        if not os.getenv("OH_EGRESS_SOCKET"):
+            return self.load()
+        with _file_lock(self._lock_path):
+            secrets = self.load(strict=True)
+            if secrets is None and self._path.exists():
+                raise egress.GateError("Cannot read credential gate state.")
+            return secrets
+
     def save(self, secrets: Secrets) -> None:
         """Save secrets while preserving credential generations."""
         with _file_lock(self._lock_path):
@@ -687,9 +710,16 @@ class FileSecretsStore(SecretsStore):
                     versions.pop(name, None)
 
             for name, replacement in replacement_secrets.items():
+                previous = current_secrets.get(name)
+                _check_replacement(
+                    name,
+                    previous,
+                    replacement.secret.get_secret_value()
+                    if replacement.secret
+                    else None,
+                )
                 if name not in versioned_names or replacement.secret is None:
                     continue
-                previous = current_secrets.get(name)
                 previous_value = (
                     previous.secret.get_secret_value()
                     if previous is not None and previous.secret is not None
@@ -759,15 +789,24 @@ class FileSecretsStore(SecretsStore):
         }
 
     def get_secret(self, name: str) -> str | None:
-        """Get a single secret value by name.
+        """Only direct credentials may leave the store through this accessor."""
+        value = self.get_for_local_resolution(name)
+        if egress.protected(value):
+            raise egress.GateError(
+                "Protected credentials require a supported gate route."
+            )
+        return value
 
-        Uses file locking to prevent reading during concurrent writes.
-        """
+    def get_for_local_resolution(self, name: str) -> str | None:
         with _file_lock(self._lock_path):
             secrets = self.load()
             if secrets is None:
+                if name in egress.SLOTS and self._path.exists():
+                    raise egress.GateError("Cannot read credential gate state.")
                 return None
             secret = secrets.custom_secrets.get(name)
+            if secret and secret.secret is None and name in egress.SLOTS:
+                raise egress.GateError("Cannot read credential gate state.")
             if secret is None or secret.secret is None:
                 return None
             return secret.secret.get_secret_value()
@@ -793,6 +832,16 @@ class FileSecretsStore(SecretsStore):
                         "Refusing to overwrite with defaults to prevent data loss."
                     )
                 secrets = Secrets()
+
+            previous = secrets.custom_secrets.get(name)
+            if value == "gate:v1:keep":
+                # A description-only PUT never sends the reference back to
+                # the client or overwrites a concurrent rotation.
+                if not previous or not previous.secret:
+                    raise egress.GateError("Missing gate registration.")
+                value = previous.secret.get_secret_value()
+                egress.check_reference(value, name)
+            _check_replacement(name, previous, value)
 
             # Create new secrets dict with updated value
             new_secrets = dict(secrets.custom_secrets)
@@ -853,6 +902,8 @@ class FileSecretsStore(SecretsStore):
             current = secrets.custom_secrets.get(name)
             if current is None or current.secret is None:
                 raise KeyError(name)
+            if egress.protected(current.secret.get_secret_value()):
+                raise egress.GateError("File credentials cannot use the gate.")
             versions = self._load_versions()
             version = versions.get(name)
             if version is None:
@@ -882,6 +933,10 @@ class FileSecretsStore(SecretsStore):
             current = secrets.custom_secrets.get(name)
             if current is None or current.secret is None:
                 raise KeyError(name)
+            if egress.protected(current.secret.get_secret_value()) or egress.protected(
+                value
+            ):
+                raise egress.GateError("File credentials cannot use the gate.")
             versions = self._load_versions()
             if versions.get(name) != expected_version:
                 raise ValueError("credential_version_conflict")

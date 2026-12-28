@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from openhands.agent_server.persistence import SecretsStore
 from openhands.sdk.logger import get_logger
 from openhands.sdk.secret import (
+    egress,
     register_local_secret_resolver,
     unregister_local_secret_resolver,
 )
@@ -68,11 +69,22 @@ def build_local_secret_resolver(secrets_store: Callable[[], SecretsStore]):
         name = _secret_name_if_local(url)
         if name is None:
             return None
-        value = secrets_store().get_secret(name)
+        try:
+            value = secrets_store().get_for_local_resolution(name)
+        except Exception as exc:
+            if name in egress.SLOTS:
+                raise egress.GateError("Cannot read credential gate state.") from exc
+            raise
         if value is None:
-            # Fall through to HTTP so the caller still sees the server's 404.
+            # Older launch clients may omit the scope. On opted-in servers
+            # absence of a supported slot cannot authorize an ambient key.
+            if name in egress.SLOTS and os.getenv("OH_EGRESS_SOCKET"):
+                raise egress.GateError("Missing credential gate registration.")
+            # Ordinary lookups retain the server's HTTP 404.
             return None
         logger.debug("Resolved secret '%s' in-process", name)
+        if egress.protected(value):
+            return egress.mint(value, name)
         return value
 
     return resolve

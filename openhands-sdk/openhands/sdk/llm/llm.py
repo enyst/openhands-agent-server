@@ -73,6 +73,7 @@ from openhands.sdk.llm.utils.runtime_metadata import (
     resolve_provider_metadata_sync,
     store_result,
 )
+from openhands.sdk.secret import egress
 from openhands.sdk.settings.metadata import SettingProminence, field_meta
 from openhands.sdk.utils.deprecation import warn_deprecated
 from openhands.sdk.utils.pydantic_secrets import SecretField
@@ -2036,6 +2037,8 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
         # any context management that runs later in this call. The result is
         # cached (1h TTL) and negative-cached on failure, and the probe is a
         # no-op for providers without runtime metadata.
+        if self._gate_chat_key() and kwargs.get("stream"):
+            raise egress.GateError("Streaming is unsupported by the gate.")
         self.resolve_runtime_metadata()
         session = self.session_for(call_context)
 
@@ -2161,6 +2164,8 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
         # The result is cached (1h TTL) and negative-cached on failure, and the
         # probe is a no-op for providers without runtime metadata, so repeated
         # calls are cheap.
+        if self._gate_chat_key() and kwargs.get("stream"):
+            raise egress.GateError("Streaming is unsupported by the gate.")
         await self.aresolve_runtime_metadata()
         session = self.session_for(call_context)
 
@@ -2306,6 +2311,8 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
         # reflect the actual runtime route during subsequent context management.
         # Cached (1h TTL) / negative-cached; no-op for providers without runtime
         # metadata.
+        if self._gate_chat_key():
+            raise egress.GateError("Responses API is unsupported by the gate.")
         self.resolve_runtime_metadata()
         session = self.session_for(call_context)
 
@@ -2491,6 +2498,8 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
         # See :meth:`acompletion`: resolve provider-aware runtime metadata before
         # the first request so context management reads runtime (not model-level)
         # limits. No blocking network I/O in-process.
+        if self._gate_chat_key():
+            raise egress.GateError("Responses API is unsupported by the gate.")
         await self.aresolve_runtime_metadata()
         session = self.session_for(call_context)
 
@@ -2709,6 +2718,31 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
 
         return self._infer_litellm_provider()
 
+    def _gate_chat_key(self) -> str | None:
+        key = self._get_api_key_value()
+        reserved = (self.provider_connection_id or "").startswith(
+            egress.CONNECTION_PREFIX
+        )
+        if not reserved and not egress.protected(key):
+            return None
+        if (
+            not reserved
+            or not key
+            or self.model != "openai/gpt-4o-mini"
+            or self.base_url
+            or self.auth_type != "api_key"
+            or self.api_mode != "chat"
+            or self.stream
+            or self.fallback_strategy
+            or self._api_key_refresh_hook
+        ):
+            raise egress.GateError(
+                "Use a resolved OpenAI gate connection with openai/gpt-4o-mini, "
+                "chat mode, no streaming, fallback or custom URL."
+            )
+        egress.check_reference(key, "OPENAI_API_KEY")
+        return key
+
     def _get_api_key_value(self) -> str | None:
         if self.api_key is None:
             return None
@@ -2849,6 +2883,10 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
         on_token: TokenCallbackType | None = None,
         **kwargs,
     ) -> ModelResponse:
+        if reference := self._gate_chat_key():
+            return ModelResponse(
+                **egress.chat(reference, messages, kwargs, self.timeout)
+            )
         provider = self._provider_info
         with image_delivery_client(
             provider.name if provider else None,
@@ -2885,6 +2923,10 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
         **kwargs,
     ) -> ModelResponse:
         """Async variant of :meth:`_transport_call`."""
+        if reference := self._gate_chat_key():
+            return ModelResponse(
+                **await egress.achat(reference, messages, kwargs, self.timeout)
+            )
         auth_values = await self._aget_litellm_auth_values()
         provider = self._provider_info
         with image_delivery_client(
@@ -3080,7 +3122,9 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
 
     def _init_model_info_and_caps(self) -> None:
         self._model_info = get_litellm_model_info(
-            secret_api_key=self.api_key,
+            secret_api_key=None
+            if egress.protected(self._get_api_key_value())
+            else self.api_key,
             base_url=self.base_url,
             model=self._model_name_for_capabilities(),
         )
