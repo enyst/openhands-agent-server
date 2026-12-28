@@ -10,7 +10,7 @@ from typing import Any, Final
 from pydantic import BaseModel, Field, PrivateAttr, SecretStr
 
 from openhands.sdk.logger import get_logger
-from openhands.sdk.secret import SecretSource, SecretValue, StaticSecret
+from openhands.sdk.secret import SecretSource, SecretValue, StaticSecret, egress
 from openhands.sdk.utils.masking import (
     PreserveDataUrls,
     SkipSecretMasking,
@@ -240,6 +240,8 @@ class SecretRegistry(OpenHandsModel):
                 if value:
                     env_vars[key] = value
                     self.track_exported_values({key: value})
+            except egress.GateError:
+                raise
             except Exception as e:
                 logger.error(f"Failed to retrieve secret for key '{key}': {e}")
                 continue

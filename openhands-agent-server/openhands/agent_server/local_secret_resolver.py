@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from openhands.agent_server.persistence import SecretsStore
 from openhands.sdk.logger import get_logger
 from openhands.sdk.secret import (
+    egress,
     register_local_secret_resolver,
     unregister_local_secret_resolver,
 )
@@ -73,6 +74,8 @@ def build_local_secret_resolver(secrets_store: Callable[[], SecretsStore]):
             # Fall through to HTTP so the caller still sees the server's 404.
             return None
         logger.debug("Resolved secret '%s' in-process", name)
+        if egress.protected(value):
+            return egress.mint(value, name)
         return value
 
     return resolve

@@ -34,6 +34,7 @@ from openhands.sdk.llm.llm_profile_store import LLMProfileStore
 from openhands.sdk.llm.provider_connection_store import ProviderConnectionStore
 from openhands.sdk.logger import get_logger
 from openhands.sdk.profiles.agent_profile_store import AgentProfileStore
+from openhands.sdk.secret import egress
 from openhands.sdk.utils.cipher import FERNET_TOKEN_PREFIX, Cipher
 from openhands.sdk.utils.path import get_user_persistence_dir
 from openhands.sdk.utils.pydantic_secrets import (
@@ -794,6 +795,15 @@ class FileSecretsStore(SecretsStore):
                     )
                 secrets = Secrets()
 
+            previous = secrets.custom_secrets.get(name)
+            old = (
+                previous.secret.get_secret_value()
+                if previous and previous.secret
+                else None
+            )
+            if egress.protected(old) or egress.protected(value):
+                egress.check_reference(value, name)
+
             # Create new secrets dict with updated value
             new_secrets = dict(secrets.custom_secrets)
             new_secrets[name] = CustomSecret(
@@ -853,6 +863,8 @@ class FileSecretsStore(SecretsStore):
             current = secrets.custom_secrets.get(name)
             if current is None or current.secret is None:
                 raise KeyError(name)
+            if egress.protected(current.secret.get_secret_value()):
+                raise egress.GateError("File credentials cannot use the gate.")
             versions = self._load_versions()
             version = versions.get(name)
             if version is None:
@@ -882,6 +894,10 @@ class FileSecretsStore(SecretsStore):
             current = secrets.custom_secrets.get(name)
             if current is None or current.secret is None:
                 raise KeyError(name)
+            if egress.protected(current.secret.get_secret_value()) or egress.protected(
+                value
+            ):
+                raise egress.GateError("File credentials cannot use the gate.")
             versions = self._load_versions()
             if versions.get(name) != expected_version:
                 raise ValueError("credential_version_conflict")

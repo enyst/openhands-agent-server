@@ -10,6 +10,7 @@ import httpx
 from pydantic import Field, SecretStr, field_validator
 
 from openhands.sdk.logger import get_logger
+from openhands.sdk.secret import egress
 from openhands.sdk.utils.models import DiscriminatedUnionMixin
 from openhands.sdk.utils.pydantic_secrets import SecretField
 from openhands.sdk.utils.redact import is_secret_key
@@ -64,6 +65,8 @@ def _resolve_secret_locally(url: str) -> str | None:
     for resolver in list(_local_secret_resolvers):
         try:
             value = resolver(url)
+        except egress.GateError:
+            raise
         except Exception:
             logger.warning(
                 "Local secret resolver raised; falling back to HTTP", exc_info=True

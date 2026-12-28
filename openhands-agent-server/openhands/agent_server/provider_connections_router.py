@@ -41,6 +41,7 @@ from openhands.sdk.llm.provider_connection_store import (
     ProviderConnectionNotFound,
 )
 from openhands.sdk.logger import get_logger
+from openhands.sdk.secret import egress
 from openhands.sdk.settings import OpenHandsAgentSettings
 from openhands.sdk.utils.cipher import Cipher
 from openhands.sdk.utils.pydantic_secrets import SecretField
@@ -177,7 +178,12 @@ def create_provider_connection(
 ) -> ProviderConnectionResponse:
     now = _now()
     connection = ProviderConnection(
-        id=uuid.uuid4().hex,
+        id=(
+            egress.CONNECTION_PREFIX
+            if egress.protected(body.api_key.get_secret_value())
+            else ""
+        )
+        + uuid.uuid4().hex,
         display_name=body.display_name,
         provider=body.provider,
         api_key=body.api_key,

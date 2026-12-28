@@ -17,6 +17,7 @@ from openhands.sdk.llm.utils.openhands_provider import (
     canonicalize_openhands_llm_payload,
 )
 from openhands.sdk.logger import get_logger
+from openhands.sdk.secret import egress
 from openhands.sdk.utils.cipher import FERNET_TOKEN_PREFIX
 from openhands.sdk.utils.path import get_user_persistence_dir
 from openhands.sdk.utils.pydantic_secrets import (
@@ -407,7 +408,9 @@ class LLMProfileStore:
 
         connection = self._provider_store.get(connection_id, cipher=cipher)
         if connection is None:
-            if _api_key_present(llm):
+            if _api_key_present(llm) and not connection_id.startswith(
+                egress.CONNECTION_PREFIX
+            ):
                 logger.warning(
                     "[Profile Store] Profile %r references missing provider "
                     "connection %r; falling back to the profile's inline key.",
