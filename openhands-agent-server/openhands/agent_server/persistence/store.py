@@ -801,11 +801,11 @@ class FileSecretsStore(SecretsStore):
         with _file_lock(self._lock_path):
             secrets = self.load()
             if secrets is None:
-                if name in egress.SLOTS and self._path.exists():
+                if egress.supports_slot(name) and self._path.exists():
                     raise egress.GateError("Cannot read credential gate state.")
                 return None
             secret = secrets.custom_secrets.get(name)
-            if secret and secret.secret is None and name in egress.SLOTS:
+            if secret and secret.secret is None and egress.supports_slot(name):
                 raise egress.GateError("Cannot read credential gate state.")
             if secret is None or secret.secret is None:
                 return None

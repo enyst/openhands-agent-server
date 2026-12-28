@@ -167,6 +167,12 @@ isolation and signed-in Canvas need separate checks.
    the server entry. After DELETE, keep must return 422 and the old
    scoped lookup must fail.
 
+For a paired host grant, repeat the protected settings checks with
+OH_HOST_REPORTS via test_host_grant_lifecycle in the same test module.
+Require name-matched references, masked command leases and a refusal
+after deletion. Run the paired front's offline HTTPS check for transport.
+A mocked mint here establishes only the Server contract.
+
 ## Driving it with control-agent-server
 
 **Critic-check precondition.**

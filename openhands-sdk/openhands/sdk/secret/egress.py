@@ -24,8 +24,13 @@ def protected(value: str | None) -> bool:
     return bool(value and value.startswith("gate:v1:"))
 
 
+def supports_slot(name: str) -> bool:
+    """Recognize host grant names. Only the trusted gate can issue a lease."""
+    return name in SLOTS or bool(re.fullmatch(r"OH_HOST_[A-Z][A-Z0-9_]{0,31}", name))
+
+
 def check_reference(value: str | None, name: str) -> None:
-    if name not in SLOTS or not re.fullmatch(
+    if not supports_slot(name) or not re.fullmatch(
         rf"gate:v1:{name}:[A-Za-z0-9_-]{{43}}", value or ""
     ):
         raise GateError("Invalid gate reference for this credential.")
