@@ -38,7 +38,7 @@ Routes: `GET /api/llm/providers`, `GET /api/llm/models`,
 - `F23.models-no-bedrock`: the provider filters list no AWS Bedrock-only model ids (`deepseek.r1-v1:0`, `anthropic.claude-...-v1:0`), as the route promises without AWS credentials.
 - `F23.verified-models`: `GET /api/llm/models/verified` groups the curated models by provider (`openhands`, `anthropic`, `openai`, `deepseek`, `openrouter`, ...), each list non-empty and free of duplicates.
 - `F23.catalog-ts-client`: the TypeScript `LLMMetadataClient` returns the same providers, models, filtered models and verified groups as REST, and a wrong key rejects with `HttpError` 401.
-- `F23.conn-create`: `POST /api/llm/provider-connections` answers 201 with a server-minted 32-hex `id`, the fields, equal `created_at`/`updated_at` and `api_key_set: true`, never the key; `provider` defaults to `custom`; the list shows the same entries in creation order.
+- `F23.conn-create`: `POST /api/llm/provider-connections` answers 201 with a server-minted `id` (32 lowercase hex digits for ordinary connections, prefixed with `ohgate1-` for protected ones on #83), the fields, equal `created_at`/`updated_at` and `api_key_set: true`, never the key. `provider` defaults to `custom`. The list shows the same entries in creation order.
 - `F23.conn-key-encrypted`: the connection file `home/.openhands/provider-connections/provider_connections.json` is mode `600` with `schema_version` 1 and a Fernet `gAAAAA` token as `api_key`; the plaintext key appears in no response and in no file under the server's home.
 - `F23.no-cipher`: on a server with neither `OH_SECRET_KEY` nor a session key (no cipher), a connection's key is stored in plaintext in the `600` file, the list still never returns it, and activating a linked profile applies it.
 - `F23.conn-create-validation`: a missing or empty `api_key` or `display_name`, an empty `provider`, a 129-character `display_name`, and any extra field (`extra_headers`, a client-chosen `id`) are 422 and create nothing; an empty `api_key` reports `value_error` `The secret must be a real value, not blank or redacted`.
@@ -112,6 +112,31 @@ Routes: `GET /api/llm/providers`, `GET /api/llm/models`,
   `launch --new --no-auth --no-secret-key` gives a second server without a
   cipher; `conversation start` proves a resolved key reaches DeepSeek;
   `exec` runs the TypeScript program and the 64-connection fill with `curl`.
+
+### Opt-in protected connections
+
+Use [F18's synthetic setup](F18-settings-and-secrets.md#opt-in-protected-credentials)
+on Server #83 with Experimental #126 or builds containing both.
+`test_connection_scope_and_downgrade` checks both ID formats and policy
+in process. For the separate service check of `F23.conn-create` and
+`F23.conn-update`, use only synthetic registrations and loopback recipients.
+
+1. POST two new connections to `/api/llm/provider-connections`, each with
+   a distinct `display_name`, provider `openai` and no `base_url`. Use a
+   synthetic ordinary `api_key` for one and the fixture's `OPENAI_API_KEY`
+   reference for the other. Require 201 and compare each returned ID
+   with the GET list. The ordinary ID must match `^[0-9a-f]{32}$` and
+   the protected ID `^ohgate1-[0-9a-f]{32}$`. Neither response may expose
+   a key or reference. Pass the complete protected ID to F20.
+2. Rotate the trusted registration first, then PATCH the protected ID
+   with the fresh reference for the same slot.
+   Require 200 and the same ID on re-list. A different slot, ordinary
+   replacement or changed provider must return 422. Creating a protected
+   connection with a custom URL must also return 422. Re-list to confirm
+   no rejected change took effect.
+3. Reactivate the F20 profile and start a fresh conversation. Require
+   header-only delivery of the replacement at the loopback recipient.
+   Revoke at the gate before unlinking profiles and removing the connection.
 
 ## Driving it with control-agent-server
 
@@ -847,8 +872,9 @@ Preconditions:
   model LiteLLM does not list (`deepseek-v4.1-flash`, `deepseek-v3.2-reasoner`
   under `deepseek`) appears only in `GET /api/llm/models/verified`, so a
   picker needs both routes.
-- The connection id is minted by the server (uuid4 hex); a client-chosen
-  `id` is 422. There is no `GET` for a single connection: read the list.
+- Treat the server-minted ID as opaque. Preserve the protected prefix
+  through PATCH, profile links and DELETE. A client-chosen `id` is 422.
+  Read the list to check a connection.
 - `PATCH` copies the body onto the stored connection without re-running its
   validators, so the request models refuse blank and `**********` keys
   themselves (`F23.conn-create-blank-key`, `F23.conn-patch-blank-key`); the
