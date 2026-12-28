@@ -19,6 +19,7 @@ Examples: `examples/01_standalone_sdk/06_interactive_terminal_w_reasoning.py`, `
 - `S04.custom-file-store`: an injected `FileStore` takes precedence over `persistence_dir` for where state is written, while `persistence_dir` is still reported. Unit: `tests/sdk/conversation/local/test_custom_file_store.py`. Example: none. Real-LLM: none.
 - `S04.callbacks`: `callbacks=[...]` receive every event after the default callback has persisted it; a persistence failure blocks downstream callbacks; the visualizer runs in a fixed order relative to user callbacks. Unit: `tests/sdk/conversation/local/test_conversation_default_callback.py`, `tests/sdk/conversation/local/test_conversation_visualize_param.py::test_conversation_callback_order`. Example: `examples/01_standalone_sdk/10_persistence.py`. Real-LLM: none.
 - `S04.run-error`: an exception inside `run()` surfaces as `ConversationRunError` that names the conversation id, the persistence dir and the issue URL, and emits one `ConversationErrorEvent` (no duplicate when the agent already emitted one). Unit: `tests/sdk/conversation/local/test_run_exception_includes_conversation_id.py`. Example: none. Real-LLM: none.
+- `S04.disk-full-recovery`: when event persistence runs out of space, `run()` and `arun()` raise `ConversationRunError` with the original `ENOSPC` as the cause. Read-only state blocks remain usable. After space returns, the error state can be saved and the reopened conversation runs without duplicate events. Unit: `tests/sdk/conversation/local/test_run_on_full_disk.py`. Example: none. Real-LLM: none.
 - `S04.close`: `close()` closes tool executors (terminal sessions), is idempotent, unregisters its atexit hook, and still closes the executors with `delete_on_close=False` (persisted files stay either way); `__del__` also closes. Unit: `tests/sdk/conversation/test_atexit_cleanup.py`, `tests/tools/terminal/test_conversation_cleanup.py`, `tests/sdk/conversation/local/test_conversation_core.py::test_close_propagates_agent_failure_and_allows_retry`. Example: none. Real-LLM: none.
 - `S04.pause`: `pause()` from another thread returns while the current step is in flight. The step finishes before the conversation moves to PAUSED and emits exactly one `PauseEvent`. Pausing while IDLE also moves to PAUSED; a later `run()` resumes. Unit: `tests/sdk/conversation/local/test_conversation_pause_functionality.py`, `tests/sdk/conversation/local/test_agent_status_transition.py::test_execution_status_transitions_to_running_from_paused`. Example: `examples/01_standalone_sdk/09_pause_example.py`. Real-LLM: `tests/integration/tests/c04_token_condenser.py` and `c05_size_condenser.py` call `pause()`.
 - `S04.pause-during-startup`: a `pause()` from another thread that arrives after `run()` was called but while `run()` is still making the agent ready (plugins, MCP servers; the first `run()` of a conversation restored from `persistence_dir`) keeps the status PAUSED, makes no LLM call, and the next `run()` resumes; a conversation already PAUSED when `run()` is called is resumed by it. Unit: `tests/sdk/conversation/local/test_conversation_pause_functionality.py::TestPauseFunctionality::test_stop_during_run_startup_is_not_resumed`, `::TestPauseFunctionality::test_stop_during_arun_startup_is_not_resumed`, `::TestPauseFunctionality::test_pause_racing_resume_of_paused_conversation_is_kept`. Example: none. Real-LLM: none.
@@ -163,6 +164,19 @@ Scripted bullets use the SDK's `TestLLM` (`--script`, or `make_llm(script=...)` 
     --check plain_exception.codes.0 eq RuntimeError --check plain_exception.status eq error \
     --check llm_error.raised eq ConversationRunError --check llm_error.persistence_dir missing \
     --check llm_error.error_events eq 1 --check llm_error.codes.0 eq LLMAuthenticationError
+  ```
+- **Recover after disk-full during a run (`S04.disk-full-recovery`).** The scripted conversation fills a synthetic file store after its action is written. Check both run methods, passive state access during the failure, and persistence and replay after space returns.
+  ```sh
+  export SDK_VERIFY_RUN=$(control-sdk new --field run)
+  control-sdk program S04/lifecycle --arg full-disk \
+    --check sync.raised eq ConversationRunError --check sync.cause_errno eq ENOSPC \
+    --check async.raised eq ConversationRunError --check async.cause_errno eq ENOSPC \
+    --check sync.status eq error --check async.status eq error \
+    --check sync.persisted_status eq running --check async.persisted_status eq running \
+    --check read_only_block_error eq null --check read_only_after_change_error eq null \
+    --check raising_block_error eq 'ValueError: original error' --check new_change_error contains 'No space left on device' \
+    --check after_space_status eq error --check after_space_max_iterations eq 8 \
+    --check reopened_run_error eq null --check reopened_status eq finished --check reopened_duplicate_events eq 0
   ```
 - **Close (`S04.close`).** Each conversation's terminal is a tmux server under the run's private `TMUX_TMPDIR`; the program counts the live ones. `close()` stops it, a second `close()` is a no-op, the object can be collected afterwards, `delete_on_close=False` still stops the terminal, `__del__` closes, and persisted files stay in every case.
   ```sh
@@ -489,10 +503,9 @@ Scripted bullets use the SDK's `TestLLM` (`--script`, or `make_llm(script=...)` 
 - `update_secrets`/`secrets=` accept a `str` or a `SecretSource` subclass only; a plain `lambda` raises `ValueError: Invalid SecretValue` although the `update_secrets` docstring speaks of callables. Every `SecretSource` is resolved the first time any command output is masked, not only when a command names it.
 - With tmux available the terminal runs in a pane pool and each call first sends Ctrl+C to a command left running by a no-change timeout, so a program waiting on `input()` cannot be answered (`is_input=True` gets `No previous running command to interact with.`); the Python REPL survives only because it ignores Ctrl+C.
 - Each terminal starts its own tmux server with a socket under `$TMUX_TMPDIR/tmux-<uid>/`; the socket file stays after `close()` stops the server, so count live servers (`tmux -S <socket> ls`), not files.
-- A full disk (`ENOSPC`) during a run: `run()`/`arun()` raise a raw `OSError`, not `ConversationRunError`; no `ConversationErrorEvent` is recorded; `base_state.json` keeps `running` while the in-memory status is `error`; and until space is freed every `with conversation.state:`, read-only ones too, raises `ENOSPC`. Once space returns the state saves `error`, and a reopened conversation runs on without duplicate events ([#7102](https://github.com/OpenHands/software-agent-sdk/issues/7102), `S04.run-error`).
+- A full disk leaves `base_state.json` at `running` and the in-memory status at `error` until a write can succeed. An attempted state change still reports the failed write. A block already raising its own exception preserves that exception. `S04.disk-full-recovery` checks this recovery contract on the change shipped in [Server #44](https://github.com/enyst/openhands-agent-server/pull/44) for [upstream #7102](https://github.com/OpenHands/software-agent-sdk/issues/7102).
 
 ### Local regression programs
 
 - Run `control-sdk program S04/turn_pickup --arg turns`. Compare event order and conversation IDs over two turns.
 - Run `control-sdk program S04/control --arg pause-during-tool`. Inspect the pause state before and after the active tool returns.
-- Run `control-sdk program S04/lifecycle --arg full-disk`. With the storage recovery change in Server #44, the synthetic store reports ENOSPC. Both run methods raise ConversationRunError.

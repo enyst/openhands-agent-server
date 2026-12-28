@@ -1,0 +1,21 @@
+{
+  "revision": "99d282b3321be1d3083a1fdf9b12ec64f6c6f20ef332faca0307583806c06132",
+  "recipes": [
+    {
+      "feature": "S04.run-error",
+      "result": "pass",
+      "proof": [
+        "scripted"
+      ],
+      "note": "bullet 9: pass"
+    },
+    {
+      "feature": "S04.disk-full-recovery",
+      "result": "pass",
+      "proof": [
+        "scripted"
+      ],
+      "note": "bullet 10: pass"
+    }
+  ]
+}
