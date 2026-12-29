@@ -222,10 +222,286 @@
         "historical_main_is_ancestor": true
       },
       "cursor_advanced": false
+    },
+    {
+      "range_start_exclusive": "3a05225db612d1aea55c20c119a5786e2c11eb25",
+      "range_end_inclusive": "de083aaac0ffa744f25bca5ff09adcd10b892a57",
+      "fork_repo": "enyst/openhands-agent-server",
+      "fork_main": "cca8bf29627a6dc963632fb784fc8ce1de2826031e0b0795bccaf547b07305fe",
+      "n_sources": 167,
+      "ordered_sources": [
+        "1d2e6374d6ec686b557cd63d5991826f07db1162",
+        "1d55467b5a7e5d724f6893f9eec9dcee5261962e",
+        "e2e9944c132c3f45e0e289390a5d7b9453e57e0c",
+        "46b64a59b05c9204644fd8b768e5e9f6c88b359b",
+        "2feec6fd0dfd059f54104905873ad7788735e99c",
+        "bfcb64f6157ca365908bedab22598b3dd96fe947",
+        "d44ba2113e68c788db06b16cf2d0acc687b5faf0",
+        "9bab95ec68656eb0601771cb2aad18df17ad46c9",
+        "0437696eb679a4efbfd926c9d39760208061f5d9",
+        "5bf9710b5d5cd7de220d78341704e528441c9fb4",
+        "e71d9da176fbbafb7615b806727ea34c1e867625",
+        "d2207c41dd17a3075a9efba9e527f951f5f88bdd",
+        "95681380c1b1edacbe85193aa69e7b4973411c76",
+        "bdc6e2d770916f91dac9d9637c88eb05d179865f",
+        "b2c30a3fb9739cb7ed237dd9e39ea4e8f81c65ae",
+        "784afc092130e43f7435633af918fd2d2a1285ca",
+        "930258374b58e943accc0c855089e0ecd13d4956",
+        "f2cdcb011a73e99bf61494351587eed4c844048e",
+        "295d9a7d9f47041011004fbba4aa0b76cfb7c6e5",
+        "ba2d18e0116df7274451156571d9e0f638a13594",
+        "1ba39e1aff61e5726e83992eef6458eeb60c9e73",
+        "7303b9fad0810856f28bd4e1345c71bb4be017e2",
+        "3c82f44faa017c4a4d434cdeca0d6379b18db2fa",
+        "c2df04fddf85dc359537d3894e03dea8e2ff8550",
+        "577da02d4a6bb0c7a7d5f1b0e693daa51976c4bb",
+        "943ad3798485fcea4b45de93c39a170717a0f4b5",
+        "e4dbb6c3aad3a985687ff777eb95c03089f17505",
+        "5db4116e75433c42470463d0203b731b7fa75d2c",
+        "f7ee7f56877654992c646dfc448e4cc624a086dc",
+        "6b9d1f4b05f77eab229b1b8decdeb80bb29aa1ee",
+        "9e141d8cbda00759693a34a42dc9c4823e6bb79c",
+        "09c2d7d8486270af246ee87e1d372c165827b69c",
+        "e60a0f90162b4532f7809e8710a7e1ef99ecf607",
+        "df9fcce7ec82b621d26e1effa2af179fb9953bc1",
+        "9f3f2041d1674b2206f43ada495196b6df1164db",
+        "65b1889a874cbf14b8256dac0f16755d56d1fc86",
+        "f6d5bcdced2c83cfd2ade03e37aed4292de50886",
+        "e23ef9f7418e22575acda2cae0861ec5427dca63",
+        "d88f1c40cfcbfdfacaeab050dfc9ab19f36c2b3a",
+        "23a8915f5ee16818fc541e6504fd5ac02d20da3e",
+        "9421b1b1aa37a700062b9c855dd59a394a31a3d3",
+        "09115bcf248786797ef8182d69d863caacf8dc04",
+        "90fe79dba5b173ddc14789cbd563582169d4ef16",
+        "b7a56b2944259e69dc0ece2a486b1fdc397bafe7",
+        "25d2cf53b98c5cd52ed6f1d131fae175e29b8735",
+        "7fe9c4c45b0e9f0e380aedeb7de10c2e26fc8d41",
+        "68aae81a46c379ba35a9cc54cbbe8938abc9b025",
+        "fc1719954702f65c97f9eb8d36fc93f5d3b88e57",
+        "4b1fb2af4a73e83c6e451e0a1c47d0d97e47ff70",
+        "f6981870a2d10487edd3b577fca6a5f3cb69dd5f",
+        "9d1e3843660a71b6ec59d206143354641a827797",
+        "4325e102ab219bed1c21c9b7fc246b155e4ae1ed",
+        "c051e205c0accceac53d9a7207b878c56b847927",
+        "c41395fe068748e4c71faf7263d59e373ace98cb",
+        "1aa39caa32756e97bb913e44a0e5900a98b02559",
+        "5faef1d4e79f647fe67a81d8eeb86a39d7eb6c07",
+        "a3484325c77c9d0ae2ed3e05c61b53af26a6c6d9",
+        "029a831d16821e60ef85edc4766eefaf3375bbcd",
+        "512d977f2915c0911ad9028a6dcae691ca94dcf6",
+        "07323dd5b1dcac3e1ac2b0e69f75ecd9b5913279",
+        "0a3fbc051814450694df10970af345fa08d5544b",
+        "52a3aed0bdfbf22a1cc1723e68f37c72c37ec32a",
+        "861f3475886c2690c0e05b2d45f91276f0473b21",
+        "c386cc476513b9aae432ae0a824ac19ed5027867",
+        "a880ec494f2799f1a84711505d45b84433123b3a",
+        "6107b60da167b03c25dc21ee4bc85dd872954419",
+        "0e34f307e6b770c7c7509120ad502271004d8b6d",
+        "796844050eff09d18dea82b4fffcc68b9f37f241",
+        "03caf21b1ba01ebb01766016763034ce24a7065a",
+        "f0b26d974783e005788a8c4a9bbd1043eb0293e2",
+        "74135b6b8942cbc53f8f1d0dcae39ec542a11018",
+        "f9ad0689d493dfd4c5504019ba7fa1d3cf84b31f",
+        "f3a055dbfb1b66857bf2a2c1bff37ce129989d0a",
+        "df6cba543ebcec55a84c563fe2a4f93d1c0aea2a",
+        "260a5ee7a966241605276b597aa4125bdc1a0900",
+        "57116a7c5ea3a89ba479df8def2165585f602d97",
+        "64a485ede8080e4b3b5b2a697a1f46db845460a8",
+        "6b4b6ba0d8b72e8593b431f125d0b952bc2a1a70",
+        "4328dbc281dc2436c4752ceb86af44690a0706b4",
+        "a5d5a979468de9b1473649c7b9e96967053a6bc5",
+        "13a711f64bf3bc3093b1265ed038338d7253fcd7",
+        "cdd2e146a6bb85337a4a6f0124fe81c6ebb4ebe7",
+        "e573b83e70dc78359d3569174fb7ff19c451d0c0",
+        "9df2299e7174e7cd527bfb5e42c96ee18d3a0584",
+        "c9a010beedcf6ef7a843035ee733c75b7eebda49",
+        "e148d894c9794f475cdb016a100699559c43e7d4",
+        "a9132bf528fd3cdfdf1a1d8cd3a8f5a3b983a5f4",
+        "c7861ba57e9c255f745738125b3b67886beb0f42",
+        "2b02ebdb2734936335175872a715bf6700f501fb",
+        "90a8a717588c938855183e1583d4f2c7fdef4935",
+        "2b68a97ea62b7ac1cd7d5f6d7ce09a79593083e0",
+        "1099d5750e132608e676a3f95a7cc16f6340ca66",
+        "fb3ed3877cff804f0bd8444b2180fc88d9b29cbe",
+        "398332049d5be37071c837f4ed569d0a4f53a3a6",
+        "bdb77141f06f41c02b4b9481dcaff4204d1e9251",
+        "172089cc49fd15788d2dd748340996392a466135",
+        "c42917b58381b7912bd5f86901f1764861070ec3",
+        "978e0affccc811e106b101965c895942877b87f4",
+        "6a27a11e7a7a48f9164d026e2f3c541b1aa52c8f",
+        "bec653ff77ba178396f72e375a1e059ff08912e9",
+        "9cc1f8fbb6fd18701d9aa2be8342133c76e84c3c",
+        "872a539f6d56e8af9188910da9bc32d2abc617c0",
+        "cb6c96dccec9e0ac2fc05eba3e383aab8c888260",
+        "b8e0b9f0d7a57ca50096c5447bd957c98e96c770",
+        "565187d06725670525f653637f1664d899818bb4",
+        "0efcf286e2972ecf67ddfc4cbaa3f706e30aaeff",
+        "4b5a6ac23c3bdda4261c02d3627a3b19a935bcce",
+        "72854a698a3fd96fe7a8ad93722d0306b6c5bfa2",
+        "e051fdfa7c6754722fda56ce140fb2fa9104d8fe",
+        "16c325b2c821f8bcc8af601d3838ddf04b8a5a60",
+        "48ea02e209c0cc2a6271c8ac6e40b2af0dc021b8",
+        "27da2e7455e58bf4d24d585f77a9e1cb2fadf7ee",
+        "89e6f1fe303a39a2f1cfc53fbd76f129986b355f",
+        "0662d24ee6b8c26d12dc92043b17aa4f6a2c3e27",
+        "4193e0421bc7cc2de24375888e46ff2985fbf751",
+        "db248eb7ba8957ce77adc9332a67abb4c4e87165",
+        "cd7c4d455716b989a2c0523b40bd5f5e021c0dbc",
+        "c67dc1fb24b1d3cdaf52438c8afdd341317c301d",
+        "cd3bb2e85a1a81a1918dbcbd429fe941bcafad20",
+        "929eff2bfceca84355aeffd95abd225c6d886cfb",
+        "d39790634412c295c9d77ed0875ee5c7607ff7b6",
+        "bd0ca3b994fc672aa272062213d78c5bf0aa3b63",
+        "027730133863bae1b215a67990b2fbaa076cfdf5",
+        "0bc821e9ba95d9ddefc33f20729c03d4bf43b110",
+        "2fe1e2fa40a82c21ab6e728b1cfbf78ef0b6bb02",
+        "185ac2f07dce4d0e6ab5b42b710e0ed72a22943d",
+        "e677905b39d15d3a112caa5f046aa98a39c72a1a",
+        "7c636893e08d92a3ccf30ade1b0ff676f9f675b7",
+        "55b6cf1a86b78b878b58f21599cd7c8f4159ae62",
+        "63e73d8d4e7512a898eae1ade6e19fb66251e717",
+        "f6ada8a085395c2c7ff0b2e8106fad0442a4bd30",
+        "3c9210e89d1037d7371681409e040a0b59a7f252",
+        "0996aeaa764e61e4aebc06a4ab0932507e537373",
+        "ef9322239aae6f63da46ae32828b5abbb958cbdf",
+        "ad85f19d6c55ce0c916717b77219b0a3ac2d72c7",
+        "ee8c44b0f7d067868b298950b9d9c8f772aba62c",
+        "0bab474d793694e9c0252d74e0f64e984adb3ec5",
+        "31315667e995fb0295a35e1994739d3e09e59a2b",
+        "416932c4e83852ce5a21c4776a401468f6414213",
+        "92af93af2ac2dcbccda5da4c41a539b2ab7c6a8d",
+        "bfeeebd73d72d3e45e38f61cf68b54107761e9f8",
+        "f766ac46acb61112ef01fdea4e9d05ccc3b16b07",
+        "030faaab061e94cdffc3e9bd3d501580eb1ca156",
+        "80ffff829f8622b9e80559a26c35f3211de5f04d",
+        "0e2b2cb07efba06e1b2d57c84a3824d20655c061",
+        "2d1e021b91a5d3b7e6e86a4f6f57bf40303af7a8",
+        "3e01ddfe2cae3df775ec35b957562c0c10b9c888",
+        "6603614d36cdc36dd92a9dd5ced50da09edf9b9d",
+        "d3362dab354eee0f74be348a9fcdd0c12055c900",
+        "8a957473f6262b1ff4cc79211c02b668bf7e7cba",
+        "59171c7705a3b9177cabd6a3468f4d1d5504f74b",
+        "75bcdede45269173ace1360d3a36907723712184",
+        "99d65a667a4afa56271128f786005cc9bc09ed14",
+        "e463c498dae8d12e183b221efa39d0b2d140d67a",
+        "124beb3f214c2f249559138079352b855e1ee330",
+        "75a4e87bdefb17a9a401e33195452705c8fa9e95",
+        "1b00ad408b145ce7d4a1e6c9253d0b63de896346",
+        "ed83bf889af3c23cbbd517a48338c243c7031c6e",
+        "bb91038e2d33d147b992d29ddc3942addf5beec9",
+        "df7804f960c1dabe93f348cddba7cdeaf7c2c775",
+        "72acd635ccd02dbec55b1f03aedc106754f13646",
+        "e0404b8665839952b764cf21e8514360dfb4eb3c",
+        "a0ff958f9174a54133fcf6d9684913f7809cb5cf",
+        "4e5990987e4da6fad028d9f85552cbc078bc24bd",
+        "b8fb8da272c4b3870142b25749a9587cb198a581",
+        "29b3f1b7f596732e7ef3c75aa9e08fbe6290df49",
+        "de083aaac0ffa744f25bca5ff09adcd10b892a57"
+      ],
+      "prior_review_snapshot_through": "ef9322239aae6f63da46ae32828b5abbb958cbdf",
+      "prior_review_source_count": 134,
+      "new_sources": 33,
+      "coverage_gaps": {
+        "unreviewed_sources": [
+          "260a5ee7a966241605276b597aa4125bdc1a0900",
+          "57116a7c5ea3a89ba479df8def2165585f602d97",
+          "64a485ede8080e4b3b5b2a697a1f46db845460a8",
+          "6b4b6ba0d8b72e8593b431f125d0b952bc2a1a70",
+          "4328dbc281dc2436c4752ceb86af44690a0706b4",
+          "a5d5a979468de9b1473649c7b9e96967053a6bc5",
+          "13a711f64bf3bc3093b1265ed038338d7253fcd7",
+          "cdd2e146a6bb85337a4a6f0124fe81c6ebb4ebe7",
+          "e573b83e70dc78359d3569174fb7ff19c451d0c0",
+          "9df2299e7174e7cd527bfb5e42c96ee18d3a0584",
+          "c9a010beedcf6ef7a843035ee733c75b7eebda49",
+          "e148d894c9794f475cdb016a100699559c43e7d4",
+          "a9132bf528fd3cdfdf1a1d8cd3a8f5a3b983a5f4",
+          "c7861ba57e9c255f745738125b3b67886beb0f42",
+          "2b02ebdb2734936335175872a715bf6700f501fb",
+          "90a8a717588c938855183e1583d4f2c7fdef4935",
+          "2b68a97ea62b7ac1cd7d5f6d7ce09a79593083e0",
+          "1099d5750e132608e676a3f95a7cc16f6340ca66",
+          "fb3ed3877cff804f0bd8444b2180fc88d9b29cbe",
+          "398332049d5be37071c837f4ed569d0a4f53a3a6",
+          "bdb77141f06f41c02b4b9481dcaff4204d1e9251",
+          "172089cc49fd15788d2dd748340996392a466135",
+          "c42917b58381b7912bd5f86901f1764861070ec3",
+          "978e0affccc811e106b101965c895942877b87f4",
+          "6a27a11e7a7a48f9164d026e2f3c541b1aa52c8f",
+          "bec653ff77ba178396f72e375a1e059ff08912e9",
+          "9cc1f8fbb6fd18701d9aa2be8342133c76e84c3c",
+          "872a539f6d56e8af9188910da9bc32d2abc617c0",
+          "cb6c96dccec9e0ac2fc05eba3e383aab8c888260",
+          "b8e0b9f0d7a57ca50096c5447bd957c98e96c770",
+          "565187d06725670525f653637f1664d899818bb4",
+          "4b5a6ac23c3bdda4261c02d3627a3b19a935bcce",
+          "72854a698a3fd96fe7a8ad93722d0306b6c5bfa2",
+          "e051fdfa7c6754722fda56ce140fb2fa9104d8fe",
+          "16c325b2c821f8bcc8af601d3838ddf04b8a5a60",
+          "48ea02e209c0cc2a6271c8ac6e40b2af0dc021b8",
+          "27da2e7455e58bf4d24d585f77a9e1cb2fadf7ee",
+          "89e6f1fe303a39a2f1cfc53fbd76f129986b355f",
+          "0662d24ee6b8c26d12dc92043b17aa4f6a2c3e27",
+          "4193e0421bc7cc2de24375888e46ff2985fbf751",
+          "db248eb7ba8957ce77adc9332a67abb4c4e87165",
+          "cd7c4d455716b989a2c0523b40bd5f5e021c0dbc",
+          "c67dc1fb24b1d3cdaf52438c8afdd341317c301d",
+          "cd3bb2e85a1a81a1918dbcbd429fe941bcafad20",
+          "929eff2bfceca84355aeffd95abd225c6d886cfb",
+          "d39790634412c295c9d77ed0875ee5c7607ff7b6",
+          "bd0ca3b994fc672aa272062213d78c5bf0aa3b63",
+          "027730133863bae1b215a67990b2fbaa076cfdf5",
+          "0bc821e9ba95d9ddefc33f20729c03d4bf43b110",
+          "2fe1e2fa40a82c21ab6e728b1cfbf78ef0b6bb02",
+          "185ac2f07dce4d0e6ab5b42b710e0ed72a22943d",
+          "e677905b39d15d3a112caa5f046aa98a39c72a1a",
+          "7c636893e08d92a3ccf30ade1b0ff676f9f675b7",
+          "55b6cf1a86b78b878b58f21599cd7c8f4159ae62",
+          "63e73d8d4e7512a898eae1ade6e19fb66251e717",
+          "f6ada8a085395c2c7ff0b2e8106fad0442a4bd30",
+          "3c9210e89d1037d7371681409e040a0b59a7f252",
+          "0996aeaa764e61e4aebc06a4ab0932507e537373",
+          "ef9322239aae6f63da46ae32828b5abbb958cbdf",
+          "ad85f19d6c55ce0c916717b77219b0a3ac2d72c7",
+          "ee8c44b0f7d067868b298950b9d9c8f772aba62c",
+          "0bab474d793694e9c0252d74e0f64e984adb3ec5",
+          "31315667e995fb0295a35e1994739d3e09e59a2b",
+          "416932c4e83852ce5a21c4776a401468f6414213",
+          "92af93af2ac2dcbccda5da4c41a539b2ab7c6a8d",
+          "bfeeebd73d72d3e45e38f61cf68b54107761e9f8",
+          "f766ac46acb61112ef01fdea4e9d05ccc3b16b07",
+          "030faaab061e94cdffc3e9bd3d501580eb1ca156",
+          "80ffff829f8622b9e80559a26c35f3211de5f04d",
+          "0e2b2cb07efba06e1b2d57c84a3824d20655c061",
+          "2d1e021b91a5d3b7e6e86a4f6f57bf40303af7a8",
+          "3e01ddfe2cae3df775ec35b957562c0c10b9c888",
+          "6603614d36cdc36dd92a9dd5ced50da09edf9b9d",
+          "d3362dab354eee0f74be348a9fcdd0c12055c900",
+          "8a957473f6262b1ff4cc79211c02b668bf7e7cba",
+          "59171c7705a3b9177cabd6a3468f4d1d5504f74b",
+          "99d65a667a4afa56271128f786005cc9bc09ed14",
+          "124beb3f214c2f249559138079352b855e1ee330",
+          "75a4e87bdefb17a9a401e33195452705c8fa9e95",
+          "1b00ad408b145ce7d4a1e6c9253d0b63de896346",
+          "ed83bf889af3c23cbbd517a48338c243c7031c6e",
+          "bb91038e2d33d147b992d29ddc3942addf5beec9",
+          "df7804f960c1dabe93f348cddba7cdeaf7c2c775",
+          "72acd635ccd02dbec55b1f03aedc106754f13646",
+          "e0404b8665839952b764cf21e8514360dfb4eb3c",
+          "a0ff958f9174a54133fcf6d9684913f7809cb5cf",
+          "4e5990987e4da6fad028d9f85552cbc078bc24bd",
+          "b8fb8da272c4b3870142b25749a9587cb198a581",
+          "29b3f1b7f596732e7ef3c75aa9e08fbe6290df49",
+          "de083aaac0ffa744f25bca5ff09adcd10b892a57"
+        ],
+        "carryover": "Remaining prior outstanding and held rows not fully reconciled. Full inventory only, not a cursor."
+      },
+      "cursor_advanced": false
     }
   ],
   "notes": [
-    "Historical review records are included in public-safe form. Private evidence and sensitive detail omitted. Inventory-only holds identify review gaps, not decisions to reject behavior. No merged cursor advancement."
+    "Historical review records are included in public-safe form. Private evidence and sensitive detail omitted. Inventory-only holds identify review gaps, not decisions to reject behavior. No merged cursor advancement.",
+    "2026-12-29: prior 134 sources retained; 33 added; no cursor advancement. Last sync merged; new port pending runtime checks. Full monorepo preserved. No live state or backend activation."
   ],
   "changes": [
     {
@@ -6777,19 +7053,24 @@
           "part": "core",
           "scope": "Prevent derived ACP cost after provider report; price cache and thought buckets.",
           "disposition": "adapt",
-          "landing_state": "open_pr",
+          "landing_state": "landed",
           "policy_ids": [
             "PORT-01",
             "FORK-01"
           ],
           "rationale": "Current source lacks upstream fix; adapted patch and tests.",
-          "blocker": "Full repository pytest and paired Project usage checks not run; checkout network unavailable.",
+          "blocker": null,
           "revisit_trigger": "Run focused and paired synthetic checks.",
           "ordinary_check": "1.00 -> omitted -> 1.25 in provider unit; explicit zero; no provider cost with cache/thought; Project and Canvas usage.",
-          "evidence_level": "tested_extracted_source_with_stubs",
+          "evidence_level": "merged_main_ancestry",
           "review_pending": false,
-          "landings": [],
-          "verified_main_sha": null,
+          "landings": [
+            {
+              "pr": "https://github.com/enyst/openhands-agent-server/pull/72",
+              "merge_sha": "637b2678da441ae1470f10e8c6276b11b56d326c22730713454cc255ec59bfa0"
+            }
+          ],
+          "verified_main_sha": "cca8bf29627a6dc963632fb784fc8ce1de2826031e0b0795bccaf547b07305fe",
           "downstream_pr": "https://github.com/enyst/openhands-agent-server/pull/72",
           "history": [
             {
@@ -6804,9 +7085,22 @@
               "landing_state": "open_pr",
               "evidence_level": "tested_extracted_source_with_stubs",
               "receipt": "Five isolated synthetic checks on extracted candidate functions passed: 1.00 -> omitted -> 1.25 EUR; explicit zero -> omitted -> 1.25 EUR; cache/thought-only estimate; provider history scoped to session; zero cache rate. Stub bridge/metrics and pricing map; not repository pytest, Project API or Canvas integration."
+            },
+            {
+              "date": "2026-12-29",
+              "previous": {
+                "disposition": "adapt",
+                "landing_state": "open_pr",
+                "evidence_level": "tested_extracted_source_with_stubs",
+                "blocker": "Full repository pytest and paired Project usage checks not run; checkout network unavailable."
+              },
+              "disposition": "adapt",
+              "landing_state": "landed",
+              "evidence": "PR #72 merged 2026-12-23; merge commit is ancestor of pinned main. Runtime tests not independently rerun."
             }
           ],
-          "check_receipt": "Five isolated synthetic checks on extracted candidate functions passed: 1.00 -> omitted -> 1.25 EUR; explicit zero -> omitted -> 1.25 EUR; cache/thought-only estimate; provider history scoped to session; zero cache rate. Stub bridge/metrics and pricing map; not repository pytest, Project API or Canvas integration."
+          "check_receipt": "Five isolated synthetic checks on extracted candidate functions passed: 1.00 -> omitted -> 1.25 EUR; explicit zero -> omitted -> 1.25 EUR; cache/thought-only estimate; provider history scoped to session; zero cache rate. Stub bridge/metrics and pricing map; not repository pytest, Project API or Canvas integration.",
+          "landing_evidence": "PR #72 merged 2026-12-23; merge commit is ancestor of pinned main. Runtime tests not independently rerun."
         }
       ]
     },
@@ -7332,12 +7626,12 @@
             "MEMBER-01",
             "FORK-01"
           ],
-          "rationale": "Current fork lacks event type; supported Python/TS readers and Canvas pair not verified.",
-          "blocker": "Coupled event contract and reader readiness.",
-          "revisit_trigger": "Reader-first paired synthetic test with old history, exact IDs, live/reopen, two approved calls but one executed, rollback for written events.",
-          "ordinary_check": "Paired decision event compatibility.",
-          "evidence_level": "current_source",
-          "review_pending": false,
+          "rationale": "Confirmation event must ship with compatible persisted-event readers and Canvas rendering. Upstream issue #20925 remains open/unassigned, no matching implementation PR found; npm latest 1.73.1 does not include event.",
+          "blocker": "Reader compatibility, Canvas event handling and rollback of existing persisted events unverified.",
+          "revisit_trigger": "Verify supported Python/TS readers, actual published event export and seven-day age for upstream npm pin; source-pinned fork reader and Canvas pair must independently pass.",
+          "ordinary_check": "Approve two exact action IDs, stop after one executes, reopen: both approval markers persist, only one execution; reject, old history/no decision, live history, role enforcement and rollback.",
+          "evidence_level": "source_only",
+          "review_pending": true,
           "landings": [],
           "verified_main_sha": null,
           "depends_on": "SDK #7658; Canvas #20925",
@@ -7354,6 +7648,18 @@
               "landing_state": "outstanding",
               "evidence_level": "current_source",
               "receipt": "Pinned fork SDK has no confirmation event module; TS event types lack the new event. Pinned Canvas rendering and existing confirmation tests rely on action/rejection observations and do not establish durable approval history. Upstream issue #20925 remains open; contributor offer and separate PR searches checked, no matching implementation PR found. Exact npm event-exporting publication not verified."
+            },
+            {
+              "date": "2026-12-29",
+              "previous": {
+                "disposition": "hold",
+                "landing_state": "outstanding",
+                "evidence_level": "current_source",
+                "blocker": "Coupled event contract and reader readiness."
+              },
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence": "Confirmation event must ship with compatible persisted-event readers and Canvas rendering. Upstream issue #20925 remains open/unassigned, no matching implementation PR found; npm latest 1.73.1 does not include event."
             }
           ],
           "receipt": "Pinned fork SDK has no confirmation event module; TS event types lack the new event. Pinned Canvas rendering and existing confirmation tests rely on action/rejection observations and do not establish durable approval history. Upstream issue #20925 remains open; contributor offer and separate PR searches checked, no matching implementation PR found. Exact npm event-exporting publication not verified."
@@ -7414,12 +7720,12 @@
             "MEMBER-01",
             "FORK-01"
           ],
-          "rationale": "Current fork lacks event type; supported Python/TS readers and Canvas pair not verified.",
-          "blocker": "Coupled event contract and reader readiness.",
-          "revisit_trigger": "Reader-first paired synthetic test with old history, exact IDs, live/reopen, two approved calls but one executed, rollback for written events.",
-          "ordinary_check": "Paired decision event compatibility.",
-          "evidence_level": "current_source",
-          "review_pending": false,
+          "rationale": "Confirmation event must ship with compatible persisted-event readers and Canvas rendering. Upstream issue #20925 remains open/unassigned, no matching implementation PR found; npm latest 1.73.1 does not include event.",
+          "blocker": "Reader compatibility, Canvas event handling and rollback of existing persisted events unverified.",
+          "revisit_trigger": "Verify supported Python/TS readers, actual published event export and seven-day age for upstream npm pin; source-pinned fork reader and Canvas pair must independently pass.",
+          "ordinary_check": "Approve two exact action IDs, stop after one executes, reopen: both approval markers persist, only one execution; reject, old history/no decision, live history, role enforcement and rollback.",
+          "evidence_level": "source_only",
+          "review_pending": true,
           "landings": [],
           "verified_main_sha": null,
           "depends_on": "SDK #7410",
@@ -7436,6 +7742,18 @@
               "landing_state": "outstanding",
               "evidence_level": "current_source",
               "receipt": "Pinned fork SDK has no confirmation event module; TS event types lack the new event. Pinned Canvas rendering and existing confirmation tests rely on action/rejection observations and do not establish durable approval history. Upstream issue #20925 remains open; contributor offer and separate PR searches checked, no matching implementation PR found. Exact npm event-exporting publication not verified."
+            },
+            {
+              "date": "2026-12-29",
+              "previous": {
+                "disposition": "hold",
+                "landing_state": "outstanding",
+                "evidence_level": "current_source",
+                "blocker": "Coupled event contract and reader readiness."
+              },
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence": "Confirmation event must ship with compatible persisted-event readers and Canvas rendering. Upstream issue #20925 remains open/unassigned, no matching implementation PR found; npm latest 1.73.1 does not include event."
             }
           ],
           "receipt": "Pinned fork SDK has no confirmation event module; TS event types lack the new event. Pinned Canvas rendering and existing confirmation tests rely on action/rejection observations and do not establish durable approval history. Upstream issue #20925 remains open; contributor offer and separate PR searches checked, no matching implementation PR found. Exact npm event-exporting publication not verified."
@@ -7830,6 +8148,1298 @@
           "history": [
             {
               "date": "2026-12-22",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "ad85f19d6c55ce0c916717b77219b0a3ac2d72c7",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7698",
+      "title": "chore(deps): bump prettier from 3.10.2 to 3.10.3 in /clients/typescript (#7698)",
+      "upstream_order": 135,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "ee8c44b0f7d067868b298950b9d9c8f772aba62c",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7699",
+      "title": "chore(deps): bump @typescript-eslint/parser from 8.75.0 to 8.76.0 in /clients/typescript (#7699)",
+      "upstream_order": 136,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "0bab474d793694e9c0252d74e0f64e984adb3ec5",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7695",
+      "title": "chore(deps): bump actions/create-github-app-token from 3.4.0 to 3.5.0 (#7695)",
+      "upstream_order": 137,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "31315667e995fb0295a35e1994739d3e09e59a2b",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7696",
+      "title": "chore(deps): bump google-cloud-aiplatform from 2.10.0 to 2.12.0 (#7696)",
+      "upstream_order": 138,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "416932c4e83852ce5a21c4776a401468f6414213",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/4334",
+      "title": "fix(acp): abort the turn immediately when close() lands mid-prompt (#4334)",
+      "upstream_order": 139,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "ACP runtime and tests have diverged; adapt the close/retry lifecycle changes without weakening host-scoped credentials; use synthetic close during prompt and retry.",
+          "blocker": "Port or compatibility checks not complete.",
+          "revisit_trigger": "ACP runtime and tests have diverged; adapt the close/retry lifecycle changes without weakening host-scoped credentials; use synthetic close during prompt and retry.",
+          "ordinary_check": "ACP runtime and tests have diverged; adapt the close/retry lifecycle changes without weakening host-scoped credentials; use synthetic close during prompt and retry.",
+          "evidence_level": "source_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            },
+            {
+              "date": "2026-12-29",
+              "previous": {
+                "disposition": "hold",
+                "landing_state": "outstanding",
+                "evidence_level": "inventory_only",
+                "blocker": "Individual diff review not complete."
+              },
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence": "ACP runtime and tests have diverged; adapt the close/retry lifecycle changes without weakening host-scoped credentials; use synthetic close during prompt and retry."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "92af93af2ac2dcbccda5da4c41a539b2ab7c6a8d",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7682",
+      "title": "docs(verify): map maintenance 2026-12-21 (#7682)",
+      "upstream_order": 140,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "bfeeebd73d72d3e45e38f61cf68b54107761e9f8",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7697",
+      "title": "chore(deps): bump @typescript-eslint/eslint-plugin from 8.75.0 to 8.76.0 in /clients/typescript (#7697)",
+      "upstream_order": 141,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "f766ac46acb61112ef01fdea4e9d05ccc3b16b07",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7694",
+      "title": "fix(sdk): keep a tool batch's results together when a user message lands inside it (#7694)",
+      "upstream_order": 142,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Current main already has _defer_batch_input and the interleaved-input regression test; upstream patch conflicts with equivalent-looking local code. Compare batch IDs and run actual regression tests before marking equivalent.",
+          "blocker": "Port or compatibility checks not complete.",
+          "revisit_trigger": "Current main already has _defer_batch_input and the interleaved-input regression test; upstream patch conflicts with equivalent-looking local code. Compare batch IDs and run actual regression tests before marking equivalent.",
+          "ordinary_check": "Current main already has _defer_batch_input and the interleaved-input regression test; upstream patch conflicts with equivalent-looking local code. Compare batch IDs and run actual regression tests before marking equivalent.",
+          "evidence_level": "source_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            },
+            {
+              "date": "2026-12-29",
+              "previous": {
+                "disposition": "hold",
+                "landing_state": "outstanding",
+                "evidence_level": "inventory_only",
+                "blocker": "Individual diff review not complete."
+              },
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence": "Current main already has _defer_batch_input and the interleaved-input regression test; upstream patch conflicts with equivalent-looking local code. Compare batch IDs and run actual regression tests before marking equivalent."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "030faaab061e94cdffc3e9bd3d501580eb1ca156",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7729",
+      "title": "chore(acp): bump claude-agent-acp to 0.119.2 for 5.6 models (#7729)",
+      "upstream_order": 143,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "80ffff829f8622b9e80559a26c35f3211de5f04d",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7723",
+      "title": "feat(ts-client): support embedding hosts (custom fetch, per-call cancel, typed 429, terminal status, event tail) (#7723)",
+      "upstream_order": 144,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "0e2b2cb07efba06e1b2d57c84a3824d20655c061",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7742",
+      "title": "docs(verify): map maintenance 2026-12-23 (#7742)",
+      "upstream_order": 145,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "2d1e021b91a5d3b7e6e86a4f6f57bf40303af7a8",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7597",
+      "title": "Answer decision cards with the input request schema (#7597)",
+      "upstream_order": 146,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "3e01ddfe2cae3df775ec35b957562c0c10b9c888",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7736",
+      "title": "chore(deps): bump @openrouter/sdk from 1.5.221 to 1.5.239 in /clients/typescript (#7736)",
+      "upstream_order": 147,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "6603614d36cdc36dd92a9dd5ced50da09edf9b9d",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7737",
+      "title": "chore(deps): bump typescript-eslint from 8.75.0 to 8.76.0 in /clients/typescript (#7737)",
+      "upstream_order": 148,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "d3362dab354eee0f74be348a9fcdd0c12055c900",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7732",
+      "title": "Recover missed remote tool approval notifications without accepting a stale wait (#7732)",
+      "upstream_order": 149,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "8a957473f6262b1ff4cc79211c02b668bf7e7cba",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7703",
+      "title": "Support a bounded local completion check in run_goal (#7703)",
+      "upstream_order": 150,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "59171c7705a3b9177cabd6a3468f4d1d5504f74b",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7691",
+      "title": "feat(agent-server): add the client-only message_queue experimental switch (#7691)",
+      "upstream_order": 151,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Client-only queue switch must preserve the existing browser-owned queue and not revive server queue; confirm equivalent switch and tests.",
+          "blocker": "Port or compatibility checks not complete.",
+          "revisit_trigger": "Client-only queue switch must preserve the existing browser-owned queue and not revive server queue; confirm equivalent switch and tests.",
+          "ordinary_check": "Client-only queue switch must preserve the existing browser-owned queue and not revive server queue; confirm equivalent switch and tests.",
+          "evidence_level": "source_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            },
+            {
+              "date": "2026-12-29",
+              "previous": {
+                "disposition": "hold",
+                "landing_state": "outstanding",
+                "evidence_level": "inventory_only",
+                "blocker": "Individual diff review not complete."
+              },
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence": "Client-only queue switch must preserve the existing browser-owned queue and not revive server queue; confirm equivalent switch and tests."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "75bcdede45269173ace1360d3a36907723712184",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7744",
+      "title": "fix(acp): answer 400 when an ACP server refuses an unlisted model with -32603 (#7744)",
+      "upstream_order": 152,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "ACP refused unlisted model classification and SDK regression tests; preserve custom selection and classify only actual provider refusal.",
+          "disposition": "port",
+          "landing_state": "open_pr",
+          "policy_ids": [
+            "PORT-01",
+            "FORK-01"
+          ],
+          "rationale": "Complete product and test hunks applied to pinned downstream main.",
+          "blocker": "Ordinary runtime checks not run: clone DNS failed.",
+          "revisit_trigger": "Run named checks in full checkout before merge.",
+          "ordinary_check": "Synthetic refusal -32603 for unlisted model -> 400, listed/unknown catalog remain original error, custom successful switch unaffected; paired Canvas/Server behavior.",
+          "evidence_level": "patch_context_only",
+          "review_pending": false,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            },
+            {
+              "date": "2026-12-29",
+              "previous": {
+                "disposition": "hold",
+                "landing_state": "outstanding",
+                "evidence_level": "inventory_only",
+                "blocker": "Individual diff review not complete."
+              },
+              "disposition": "port",
+              "landing_state": "open_pr",
+              "evidence": "Complete product and test hunks applied to pinned downstream main."
+            }
+          ],
+          "downstream_pr": "https://github.com/enyst/openhands-agent-server/pull/87"
+        },
+        {
+          "part": "verify-recipe",
+          "scope": "F09 feature-map updates",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Separate independent Verify maintenance after the fix is verified.",
+          "ordinary_check": "Exercise F09 against downstream implementation.",
+          "blocker": "Product fix not landed and synthetic checks pending.",
+          "revisit_trigger": "After product merge and independent verification.",
+          "evidence_level": "source_only",
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "source_only"
+            }
+          ],
+          "landings": [],
+          "verified_main_sha": null
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "99d65a667a4afa56271128f786005cc9bc09ed14",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7618",
+      "title": "test(agent-server): count pending trajectory rows without racing the upload (#7618)",
+      "upstream_order": 153,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "e463c498dae8d12e183b221efa39d0b2d140d67a",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7746",
+      "title": "feat(agent-server): accept a sender-chosen message_id so a resend is saved once (#7746)",
+      "upstream_order": 154,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Sender-chosen message ID for idempotent resends.",
+          "disposition": "adapt",
+          "landing_state": "landed",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Explicit port in downstream #75.",
+          "blocker": null,
+          "revisit_trigger": null,
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "merged_main_ancestry",
+          "review_pending": false,
+          "landings": [
+            {
+              "pr": "https://github.com/enyst/openhands-agent-server/pull/75",
+              "merge_sha": "9e0bb8f3b0c286ab2e949c446f91153a6ae955186507f5ce1a5ad1e548419eb0"
+            }
+          ],
+          "verified_main_sha": "cca8bf29627a6dc963632fb784fc8ce1de2826031e0b0795bccaf547b07305fe",
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            },
+            {
+              "date": "2026-12-29",
+              "previous": {
+                "disposition": "hold",
+                "landing_state": "outstanding",
+                "evidence_level": "inventory_only",
+                "blocker": "Individual diff review not complete."
+              },
+              "disposition": "adapt",
+              "landing_state": "landed",
+              "evidence": "Downstream #75 merge verified ancestor; runtime tests not independently rerun."
+            }
+          ],
+          "landing_evidence": "Downstream #75 merge verified ancestor; runtime tests not independently rerun."
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "124beb3f214c2f249559138079352b855e1ee330",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7735",
+      "title": "chore(deps): bump google-cloud-aiplatform from 2.12.0 to 2.13.0 (#7735)",
+      "upstream_order": 155,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "75a4e87bdefb17a9a401e33195452705c8fa9e95",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7757",
+      "title": "chore(deps): bump ws from 8.23.2 to 8.23.3 in /clients/typescript (#7757)",
+      "upstream_order": 156,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "1b00ad408b145ce7d4a1e6c9253d0b63de896346",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7758",
+      "title": "chore(deps): bump @openrouter/sdk from 1.5.239 to 1.5.248 in /clients/typescript (#7758)",
+      "upstream_order": 157,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "ed83bf889af3c23cbbd517a48338c243c7031c6e",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7762",
+      "title": "fix(ts-client): reject an abort that lands while a GET-with-body request is set up (#7762)",
+      "upstream_order": 158,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Current client lacks upstream transport-options test file and GET-with-body cancellation path is not fully wired; coordinate with #7723, preserve scoped host credentials and test actual abort.",
+          "blocker": "Port or compatibility checks not complete.",
+          "revisit_trigger": "Current client lacks upstream transport-options test file and GET-with-body cancellation path is not fully wired; coordinate with #7723, preserve scoped host credentials and test actual abort.",
+          "ordinary_check": "Current client lacks upstream transport-options test file and GET-with-body cancellation path is not fully wired; coordinate with #7723, preserve scoped host credentials and test actual abort.",
+          "evidence_level": "source_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            },
+            {
+              "date": "2026-12-29",
+              "previous": {
+                "disposition": "hold",
+                "landing_state": "outstanding",
+                "evidence_level": "inventory_only",
+                "blocker": "Individual diff review not complete."
+              },
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence": "Current client lacks upstream transport-options test file and GET-with-body cancellation path is not fully wired; coordinate with #7723, preserve scoped host credentials and test actual abort."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "bb91038e2d33d147b992d29ddc3942addf5beec9",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7554",
+      "title": "docs(verify): #6907 is fixed; F40 abandoned-branch recipe is no longer a known bug (#7554)",
+      "upstream_order": 159,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "df7804f960c1dabe93f348cddba7cdeaf7c2c775",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7755",
+      "title": "chore(deps): bump sail from 0.24.2 to 0.25.0 (#7755)",
+      "upstream_order": 160,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "72acd635ccd02dbec55b1f03aedc106754f13646",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7763",
+      "title": "docs(verify): map maintenance 2026-12-24 (#7763)",
+      "upstream_order": 161,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "e0404b8665839952b764cf21e8514360dfb4eb3c",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7766",
+      "title": "chore(deps): bump uvicorn from 0.55.0 to 0.58.0 (#7766)",
+      "upstream_order": 162,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "a0ff958f9174a54133fcf6d9684913f7809cb5cf",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7767",
+      "title": "chore(deps): bump @openrouter/sdk from 1.5.248 to 1.5.254 in /clients/typescript (#7767)",
+      "upstream_order": 163,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "4e5990987e4da6fad028d9f85552cbc078bc24bd",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7560",
+      "title": "refactor(sdk): move condensation out of Agent into the conversation (#7560)",
+      "upstream_order": 164,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "b8fb8da272c4b3870142b25749a9587cb198a581",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7774",
+      "title": "docs(verify): map maintenance 2026-12-27 (#7774)",
+      "upstream_order": 165,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "29b3f1b7f596732e7ef3c75aa9e08fbe6290df49",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7782",
+      "title": "chore(deps): bump ws from 8.23.3 to 8.23.4 in /clients/typescript (#7782)",
+      "upstream_order": 166,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "hold",
+              "landing_state": "outstanding",
+              "evidence_level": "inventory_only"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_repo": "OpenHands/software-agent-sdk",
+      "source_sha": "de083aaac0ffa744f25bca5ff09adcd10b892a57",
+      "source_pr": "https://github.com/OpenHands/software-agent-sdk/pull/7802",
+      "title": "docs(verify): map maintenance 2026-12-28 (#7802)",
+      "upstream_order": 167,
+      "history": [],
+      "parts": [
+        {
+          "part": "core",
+          "scope": "Source enumerated; individual diff and dependency review pending.",
+          "disposition": "hold",
+          "landing_state": "outstanding",
+          "policy_ids": [
+            "PORT-01",
+            "COMPAT-01"
+          ],
+          "rationale": "Inventory only; not a rejection.",
+          "blocker": "Individual diff review not complete.",
+          "revisit_trigger": "Inspect actual diff and fork behavior; port compatible changes.",
+          "ordinary_check": "Select checks from reviewed diff.",
+          "evidence_level": "inventory_only",
+          "review_pending": true,
+          "landings": [],
+          "verified_main_sha": null,
+          "history": [
+            {
+              "date": "2026-12-29",
               "disposition": "hold",
               "landing_state": "outstanding",
               "evidence_level": "inventory_only"
