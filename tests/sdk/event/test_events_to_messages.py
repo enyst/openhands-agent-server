@@ -872,3 +872,26 @@ def test_user_input_during_tool_batch_follows_all_results():
         TextContent(text="between calls"),
         TextContent(text="between results"),
     ]
+
+
+def test_user_input_inside_an_unfinished_batch_keeps_its_place():
+    first = create_action_event(
+        "shared", "terminal", "call_a", "response", {"command": "a"}
+    )
+    second = create_action_event(
+        "", "terminal", "call_b", "response", {"command": "b"}
+    ).model_copy(update={"thought": []})
+    follow_up = MessageEvent(
+        source="user",
+        llm_message=Message(role="user", content=[TextContent(text="later")]),
+    )
+
+    events: list[LLMConvertibleEvent] = [
+        first,
+        second,
+        _observation(first, "a"),
+        follow_up,
+    ]
+    messages = LLMConvertibleEvent.events_to_messages(events)
+
+    assert [m.role for m in messages] == ["assistant", "tool", "user"]
