@@ -408,7 +408,6 @@
           "64a485ede8080e4b3b5b2a697a1f46db845460a8",
           "6b4b6ba0d8b72e8593b431f125d0b952bc2a1a70",
           "4328dbc281dc2436c4752ceb86af44690a0706b4",
-          "a5d5a979468de9b1473649c7b9e96967053a6bc5",
           "13a711f64bf3bc3093b1265ed038338d7253fcd7",
           "cdd2e146a6bb85337a4a6f0124fe81c6ebb4ebe7",
           "e573b83e70dc78359d3569174fb7ff19c451d0c0",
@@ -432,10 +431,8 @@
           "9cc1f8fbb6fd18701d9aa2be8342133c76e84c3c",
           "872a539f6d56e8af9188910da9bc32d2abc617c0",
           "cb6c96dccec9e0ac2fc05eba3e383aab8c888260",
-          "b8e0b9f0d7a57ca50096c5447bd957c98e96c770",
           "565187d06725670525f653637f1664d899818bb4",
           "4b5a6ac23c3bdda4261c02d3627a3b19a935bcce",
-          "72854a698a3fd96fe7a8ad93722d0306b6c5bfa2",
           "e051fdfa7c6754722fda56ce140fb2fa9104d8fe",
           "16c325b2c821f8bcc8af601d3838ddf04b8a5a60",
           "48ea02e209c0cc2a6271c8ac6e40b2af0dc021b8",
@@ -469,7 +466,6 @@
           "416932c4e83852ce5a21c4776a401468f6414213",
           "92af93af2ac2dcbccda5da4c41a539b2ab7c6a8d",
           "bfeeebd73d72d3e45e38f61cf68b54107761e9f8",
-          "f766ac46acb61112ef01fdea4e9d05ccc3b16b07",
           "030faaab061e94cdffc3e9bd3d501580eb1ca156",
           "80ffff829f8622b9e80559a26c35f3211de5f04d",
           "0e2b2cb07efba06e1b2d57c84a3824d20655c061",
@@ -478,7 +474,6 @@
           "6603614d36cdc36dd92a9dd5ced50da09edf9b9d",
           "d3362dab354eee0f74be348a9fcdd0c12055c900",
           "8a957473f6262b1ff4cc79211c02b668bf7e7cba",
-          "59171c7705a3b9177cabd6a3468f4d1d5504f74b",
           "99d65a667a4afa56271128f786005cc9bc09ed14",
           "124beb3f214c2f249559138079352b855e1ee330",
           "75a4e87bdefb17a9a401e33195452705c8fa9e95",
@@ -6115,19 +6110,19 @@
       "parts": [
         {
           "part": "core",
-          "scope": "Source enumerated; actual diff and dependency review pending.",
-          "disposition": "hold",
-          "landing_state": "outstanding",
+          "scope": "Source and relevant upstream regression tests.",
+          "disposition": "port",
+          "landing_state": "open_pr",
           "policy_ids": [
             "PORT-01",
-            "COMPAT-01"
+            "FORK-01"
           ],
-          "rationale": "Inventory only; no incompatibility decision.",
-          "blocker": "Full source/diff review not completed.",
-          "revisit_trigger": "Inspect actual diff and fork behavior, then port compatible changes.",
-          "ordinary_check": "Select checks from reviewed diff.",
-          "evidence_level": "inventory_only",
-          "review_pending": true,
+          "rationale": "Compatible source hunks applied to sync branch; no changes to credential or encryption policy.",
+          "blocker": "Ordinary runtime checks not run: clone DNS failed.",
+          "revisit_trigger": "Run named checks in full checkout before merge.",
+          "ordinary_check": "Case-insensitive filesystem save collision returns 409 and preserves stored profile; normal save/rename unaffected.",
+          "evidence_level": "patch_context_only",
+          "review_pending": false,
           "landings": [],
           "verified_main_sha": null,
           "history": [
@@ -6136,8 +6131,21 @@
               "disposition": "hold",
               "landing_state": "outstanding",
               "evidence_level": "inventory_only"
+            },
+            {
+              "date": "2026-12-29",
+              "previous": {
+                "disposition": "hold",
+                "landing_state": "outstanding",
+                "evidence_level": "inventory_only",
+                "blocker": "Full source/diff review not completed."
+              },
+              "disposition": "port",
+              "landing_state": "open_pr",
+              "evidence": "Compatible source hunks applied to sync branch; no changes to credential or encryption policy."
             }
-          ]
+          ],
+          "downstream_pr": "https://github.com/enyst/openhands-agent-server/pull/87"
         }
       ]
     },
@@ -6979,19 +6987,19 @@
       "parts": [
         {
           "part": "core",
-          "scope": "Source enumerated; actual diff and dependency review pending.",
-          "disposition": "hold",
-          "landing_state": "outstanding",
+          "scope": "Source and relevant upstream regression tests.",
+          "disposition": "port",
+          "landing_state": "open_pr",
           "policy_ids": [
             "PORT-01",
-            "COMPAT-01"
+            "FORK-01"
           ],
-          "rationale": "Inventory only; no incompatibility decision.",
-          "blocker": "Full source/diff review not completed.",
-          "revisit_trigger": "Inspect actual diff and fork behavior, then port compatible changes.",
-          "ordinary_check": "Select checks from reviewed diff.",
-          "evidence_level": "inventory_only",
-          "review_pending": true,
+          "rationale": "Compatible source hunks applied to sync branch; no changes to credential or encryption policy.",
+          "blocker": "Ordinary runtime checks not run: clone DNS failed.",
+          "revisit_trigger": "Run named checks in full checkout before merge.",
+          "ordinary_check": "Ordinary analyzer configuration regression with flat and wrapped MCP server maps.",
+          "evidence_level": "patch_context_only",
+          "review_pending": false,
           "landings": [],
           "verified_main_sha": null,
           "history": [
@@ -7000,8 +7008,21 @@
               "disposition": "hold",
               "landing_state": "outstanding",
               "evidence_level": "inventory_only"
+            },
+            {
+              "date": "2026-12-29",
+              "previous": {
+                "disposition": "hold",
+                "landing_state": "outstanding",
+                "evidence_level": "inventory_only",
+                "blocker": "Full source/diff review not completed."
+              },
+              "disposition": "port",
+              "landing_state": "open_pr",
+              "evidence": "Compatible source hunks applied to sync branch; no changes to credential or encryption policy."
             }
-          ]
+          ],
+          "downstream_pr": "https://github.com/enyst/openhands-agent-server/pull/87"
         }
       ]
     },
@@ -7150,19 +7171,19 @@
       "parts": [
         {
           "part": "core",
-          "scope": "Source enumerated; actual diff and dependency review pending.",
-          "disposition": "hold",
-          "landing_state": "outstanding",
+          "scope": "Source and relevant upstream regression tests.",
+          "disposition": "port",
+          "landing_state": "open_pr",
           "policy_ids": [
             "PORT-01",
-            "COMPAT-01"
+            "FORK-01"
           ],
-          "rationale": "Inventory only; no incompatibility decision.",
-          "blocker": "Full source/diff review not completed.",
-          "revisit_trigger": "Inspect actual diff and fork behavior, then port compatible changes.",
-          "ordinary_check": "Select checks from reviewed diff.",
-          "evidence_level": "inventory_only",
-          "review_pending": true,
+          "rationale": "Compatible source hunks applied to sync branch; no changes to credential or encryption policy.",
+          "blocker": "Ordinary runtime checks not run: clone DNS failed.",
+          "revisit_trigger": "Run named checks in full checkout before merge.",
+          "ordinary_check": "Default summarizing condenser matches existing Settings default of 240; explicit overrides and agent-reset/no-op variants unchanged.",
+          "evidence_level": "patch_context_only",
+          "review_pending": false,
           "landings": [],
           "verified_main_sha": null,
           "history": [
@@ -7171,8 +7192,21 @@
               "disposition": "hold",
               "landing_state": "outstanding",
               "evidence_level": "inventory_only"
+            },
+            {
+              "date": "2026-12-29",
+              "previous": {
+                "disposition": "hold",
+                "landing_state": "outstanding",
+                "evidence_level": "inventory_only",
+                "blocker": "Full source/diff review not completed."
+              },
+              "disposition": "port",
+              "landing_state": "open_pr",
+              "evidence": "Compatible source hunks applied to sync branch; no changes to credential or encryption policy."
             }
-          ]
+          ],
+          "downstream_pr": "https://github.com/enyst/openhands-agent-server/pull/87"
         }
       ]
     },
@@ -8430,21 +8464,26 @@
       "parts": [
         {
           "part": "core",
-          "scope": "Source enumerated; individual diff and dependency review pending.",
-          "disposition": "hold",
-          "landing_state": "outstanding",
+          "scope": "Read-only projection of input after complete tool batches, preserving log order.",
+          "disposition": "equivalent",
+          "landing_state": "landed",
           "policy_ids": [
             "PORT-01",
             "COMPAT-01"
           ],
-          "rationale": "Current main already has _defer_batch_input and the interleaved-input regression test; upstream patch conflicts with equivalent-looking local code. Compare batch IDs and run actual regression tests before marking equivalent.",
-          "blocker": "Port or compatibility checks not complete.",
-          "revisit_trigger": "Current main already has _defer_batch_input and the interleaved-input regression test; upstream patch conflicts with equivalent-looking local code. Compare batch IDs and run actual regression tests before marking equivalent.",
+          "rationale": "Existing downstream #24 includes _defer_batch_input and the identical complete-batch regression; upstream helper reset difference does not change pending set/first input reset.",
+          "blocker": null,
+          "revisit_trigger": null,
           "ordinary_check": "Current main already has _defer_batch_input and the interleaved-input regression test; upstream patch conflicts with equivalent-looking local code. Compare batch IDs and run actual regression tests before marking equivalent.",
-          "evidence_level": "source_only",
-          "review_pending": true,
-          "landings": [],
-          "verified_main_sha": null,
+          "evidence_level": "source_equivalent_and_main_ancestry",
+          "review_pending": false,
+          "landings": [
+            {
+              "pr": "https://github.com/enyst/openhands-agent-server/pull/24",
+              "merge_sha": "397a381c5f621fe011f828769fc3072ce83afab665863ef4ca2ebb4489543bd6"
+            }
+          ],
+          "verified_main_sha": "cca8bf29627a6dc963632fb784fc8ce1de2826031e0b0795bccaf547b07305fe",
           "history": [
             {
               "date": "2026-12-29",
@@ -8463,8 +8502,47 @@
               "disposition": "hold",
               "landing_state": "outstanding",
               "evidence": "Current main already has _defer_batch_input and the interleaved-input regression test; upstream patch conflicts with equivalent-looking local code. Compare batch IDs and run actual regression tests before marking equivalent."
+            },
+            {
+              "date": "2026-12-29",
+              "previous": {
+                "disposition": "hold",
+                "landing_state": "outstanding",
+                "evidence_level": "source_only",
+                "blocker": "Port or compatibility checks not complete."
+              },
+              "disposition": "equivalent",
+              "landing_state": "landed",
+              "evidence": "Verified #24 merge ancestry and current implementation plus complete-batch test; no pytest rerun."
             }
-          ]
+          ],
+          "landing_evidence": "Verified #24 merge ancestry and current implementation plus complete-batch test; no pytest rerun."
+        },
+        {
+          "part": "unfinished-batch-regression",
+          "scope": "Missing upstream test for user input in unfinished batch.",
+          "disposition": "port",
+          "landing_state": "open_pr",
+          "policy_ids": [
+            "PORT-01",
+            "FORK-01"
+          ],
+          "rationale": "Append only missing upstream regression; leave current behavior unchanged.",
+          "ordinary_check": "Run test_events_to_messages.py, including complete and incomplete batch paths.",
+          "blocker": "Repository pytest not run.",
+          "revisit_trigger": "Run tests before merge.",
+          "evidence_level": "patch_context_only",
+          "downstream_pr": "https://github.com/enyst/openhands-agent-server/pull/87",
+          "history": [
+            {
+              "date": "2026-12-29",
+              "disposition": "port",
+              "landing_state": "open_pr",
+              "evidence_level": "patch_context_only"
+            }
+          ],
+          "landings": [],
+          "verified_main_sha": null
         }
       ]
     },
@@ -8766,21 +8844,26 @@
       "parts": [
         {
           "part": "core",
-          "scope": "Source enumerated; individual diff and dependency review pending.",
-          "disposition": "hold",
-          "landing_state": "outstanding",
+          "scope": "Client-only message_queue flag without server queue.",
+          "disposition": "equivalent",
+          "landing_state": "landed",
           "policy_ids": [
             "PORT-01",
-            "COMPAT-01"
+            "FORK-01"
           ],
-          "rationale": "Client-only queue switch must preserve the existing browser-owned queue and not revive server queue; confirm equivalent switch and tests.",
-          "blocker": "Port or compatibility checks not complete.",
-          "revisit_trigger": "Client-only queue switch must preserve the existing browser-owned queue and not revive server queue; confirm equivalent switch and tests.",
+          "rationale": "Explicit equivalent in downstream #66; preserve fork-specific feature catalog and Verify recipes.",
+          "blocker": null,
+          "revisit_trigger": null,
           "ordinary_check": "Client-only queue switch must preserve the existing browser-owned queue and not revive server queue; confirm equivalent switch and tests.",
-          "evidence_level": "source_only",
-          "review_pending": true,
-          "landings": [],
-          "verified_main_sha": null,
+          "evidence_level": "merged_main_ancestry",
+          "review_pending": false,
+          "landings": [
+            {
+              "pr": "https://github.com/enyst/openhands-agent-server/pull/66",
+              "merge_sha": "f82724cfdf90a979e191511b03060166701b00fd178f22e3e7dee27556ef1013"
+            }
+          ],
+          "verified_main_sha": "cca8bf29627a6dc963632fb784fc8ce1de2826031e0b0795bccaf547b07305fe",
           "history": [
             {
               "date": "2026-12-29",
@@ -8799,8 +8882,21 @@
               "disposition": "hold",
               "landing_state": "outstanding",
               "evidence": "Client-only queue switch must preserve the existing browser-owned queue and not revive server queue; confirm equivalent switch and tests."
+            },
+            {
+              "date": "2026-12-29",
+              "previous": {
+                "disposition": "hold",
+                "landing_state": "outstanding",
+                "evidence_level": "source_only",
+                "blocker": "Port or compatibility checks not complete."
+              },
+              "disposition": "equivalent",
+              "landing_state": "landed",
+              "evidence": "PR #66 explicit client-only switch and queue removal; merge verified ancestor of pinned main; PR reports local tests, not rerun here."
             }
-          ]
+          ],
+          "landing_evidence": "PR #66 explicit client-only switch and queue removal; merge verified ancestor of pinned main; PR reports local tests, not rerun here."
         }
       ]
     },
