@@ -14,8 +14,6 @@ is appended and runs the agent.
 
 Source: `openhands-agent-server/openhands/agent_server/event_router.py`, `openhands-agent-server/openhands/agent_server/event_service.py`, `openhands-agent-server/openhands/agent_server/sockets.py`, `openhands-agent-server/openhands/agent_server/pub_sub.py`, `openhands-agent-server/openhands/agent_server/dependencies.py`, `openhands-sdk/openhands/sdk/conversation/request.py`, `openhands-sdk/openhands/sdk/conversation/message_request.py`, `openhands-agent-server/openhands/agent_server/message_sender.py`, `openhands-sdk/openhands/sdk/conversation/event_store.py`, `openhands-sdk/openhands/sdk/event/`
 
-Needs: `llm`
-
 Launch: `--env TZ=UTC`
 
 Routes: `GET /api/conversations/{conversation_id}/events/search`,
@@ -65,7 +63,7 @@ Routes: `GET /api/conversations/{conversation_id}/events/search`,
 - `F06.send-message-id`: `POST .../events` with a sender-chosen `message_id` (a UUID) saves the `MessageEvent` under that id. Sent again with the same `message_id`, also after a restart, it answers 200 and saves nothing, whatever its content; without the field, the same body sent twice is saved twice. A non-UUID is a 422 at `message_id`.
 - `F06.send-message-id-run`: sent again with `run: true`, a message whose first try was saved but refused a run slot (429) starts the run if the conversation is idle and the message is the latest event the agent reads. Once a run has handled it, sending it again starts none, even when a later message was saved with `run: false`. A paused conversation stays paused until `POST .../run`.
 
-- `F06.send-during-tool-call`: `POST .../events` to a conversation whose agent is inside a long tool call saves the message and answers at once, before the tool call ends.
+- `F06.send-during-tool-call`: `POST .../events` with `run: false` answers while an active tool call still holds the step lock. The queued message enters the event log after that step and reaches the next model request. Resending its chosen ID during the same step creates one durable event.
 
 ## How to get to it (agent POV)
 
@@ -122,16 +120,13 @@ Preconditions:
 
 - A run launched with this family's `Launch:` flags (`--env TZ=UTC`, so
   naive event timestamps are UTC) is live and exported, and `doctor` is ok.
-- `$DEEPSEEK_API_KEY` is set; the preset makes `deepseek-flash` the active
-  profile, which `conversation start` copies into each conversation.
 - `CID` is a conversation with no autotitle and `--tools none` (only the
   built-in `finish` and `think` tools), created without a message, so its
-  log is empty and fully deterministic until the `F06.ws-send` bullet runs
-  the agent on it.
+  log starts empty. It uses an unused loopback placeholder. Live recipes
+  arrange separate conversations with their own DeepSeek profile.
 
   ```sh
-  control-agent-server llm preset deepseek
-  CID=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
+  CID=$(control-agent-server conversation start --placeholder-agent --no-autotitle --tools none --print-id)
   QA_UNKNOWN=00000000-0000-4000-8000-0000000000f6
   ```
 
@@ -370,7 +365,7 @@ Preconditions:
   on its own conversation `QA_IMG` (never run, so no vision model is
   needed and `CID`'s counts stay as they are).
   ```sh
-  QA_IMG=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
+  QA_IMG=$(control-agent-server conversation start --placeholder-agent --no-autotitle --tools none --print-id)
   QA_PNG='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
   control-agent-server api POST "/api/conversations/$QA_IMG/events" \
     --json "{\"content\":[{\"type\":\"text\",\"text\":\"QA_F06_IMAGE\"},{\"type\":\"image\",\"image_urls\":[\"$QA_PNG\"]}]}" \
@@ -401,7 +396,7 @@ Preconditions:
   still empty (count 0); `CID` already took the same body with role `user`
   in `F06.send-no-run`.
   ```sh
-  QA_ROLE=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
+  QA_ROLE=$(control-agent-server conversation start --placeholder-agent --no-autotitle --tools none --print-id)
   control-agent-server api GET "/api/conversations/$QA_ROLE/events/count" --check . eq 0
   control-agent-server api GET "/api/conversations/$CID/events/count" --check . eq 5
   control-agent-server api POST "/api/conversations/$CID/events" \
@@ -465,7 +460,7 @@ Preconditions:
   it is open) before the DELETE; the DELETE, a 404 on REST and a 4004 for a
   new socket all succeed before the open capture is judged.
   ```sh
-  QA_DEL=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
+  QA_DEL=$(control-agent-server conversation start --placeholder-agent --no-autotitle --tools none --print-id)
   control-agent-server ws start "/sockets/events/$QA_DEL" --name f06-del --duration 60
   control-agent-server ws read f06-del --kinds ConversationStateUpdateEvent --contains '"key": "full_state"' \
     --expect-open --wait 10
@@ -527,17 +522,21 @@ Preconditions:
   open and nothing was appended.
 - **Send a message over the socket (`F06.ws-send`).** Every socket message
   runs the agent; this spends one tiny DeepSeek turn.
+
+  Needs: `deepseek`
   ```sh
-  WS_RUN=$(control-agent-server ws listen "/sockets/events/$CID" \
+  control-agent-server llm preset deepseek
+  WS_CID=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
+  WS_RUN=$(control-agent-server ws listen "/sockets/events/$WS_CID" \
     --send '{"role":"user","content":[{"type":"text","text":"QA_F06_WS: reply with the single word ok"}]}' \
     --expect-kind MessageEvent \
     --until-kind ConversationStateUpdateEvent --until value=finished --duration 180 --save F06.ws-send/run | jq -r .saved)
   jq -e '[.frames[] | select(.direction == "received") | .frame] | (map(select(.kind == "MessageEvent" and .source == "user") | .llm_message.content[0].text) | any(startswith("QA_F06_WS"))) and (map(select(.key == "execution_status") | .value) | index("running") != null)' "$WS_RUN"
   jq -e '[.frames[] | select(.direction == "received") | .frame | select(.source == "agent" and (.kind == "MessageEvent" or .kind == "ActionEvent"))] | length >= 1' "$WS_RUN"
-  WS_T=$(control-agent-server api GET "/api/conversations/$CID/events/search" --query source=user --query body=QA_F06_WS \
+  WS_T=$(control-agent-server api GET "/api/conversations/$WS_CID/events/search" --query source=user --query body=QA_F06_WS \
     --check items len-eq 1 --save F06.ws-send/persisted --field items.0.timestamp)
-  control-agent-server api GET "/api/conversations/$CID" --check execution_status eq finished
-  control-agent-server api GET "/api/conversations/$CID/events/count" --query source=agent --query timestamp__gte="$WS_T" \
+  control-agent-server api GET "/api/conversations/$WS_CID" --check execution_status eq finished
+  control-agent-server api GET "/api/conversations/$WS_CID/events/count" --query source=agent --query timestamp__gte="$WS_T" \
     --check . ge 1
   ```
   The same socket streams the user `MessageEvent`, `execution_status`
@@ -549,7 +548,10 @@ Preconditions:
 - **Run a turn and watch it live (`F06.send-run`, `F06.ws-live`).** The
   capture starts before the message is sent; the agent only has the file
   editor (no tmux needed).
+
+  Needs: `deepseek`
   ```sh
+  control-agent-server llm preset deepseek
   LIVE=$(control-agent-server conversation start --no-autotitle --tools file_editor --print-id)
   control-agent-server ws start "/sockets/events/$LIVE" --name f06-live
   control-agent-server api POST "/api/conversations/$LIVE/events" \
@@ -695,8 +697,8 @@ Preconditions:
   message.`, the message is in the log and the conversation stays `idle`;
   the socket send gets the same detail as a `ServerErrorEvent` with `code`
   `ConversationRunLimitExceeded` and its message is saved too.
-- **A message while the agent runs (`F06.send-while-running`).** Last
-  bullet. `HOLD` from the previous bullet is `running`, stuck in its first
+- **A message while the agent runs (`F06.send-while-running`).**
+  `HOLD` from the previous bullet is `running`, stuck in its first
   model call on the hanging stub, so the stub's request log counts runs.
 
   Requires: `F06.send-run-limit`
@@ -716,7 +718,6 @@ Preconditions:
   control-agent-server api GET "/api/conversations/$HOLD" --check execution_status eq paused
   control-agent-server sink read --name qa-f06-hang --path /v1/chat/completions --expect-max 1 \
     --save F06.send-while-running/model-requests
-  control-agent-server llm preset deepseek
   ```
   The POST answers 200 at once although `POST /run` on the same
   conversation is 409 `Conversation already running...`; the message is in
@@ -728,15 +729,17 @@ Preconditions:
   dropped because the interrupt clears it before the run task ends
   (`EventService.interrupt`). The earlier `--expect-min 1 --expect-max 1`
   read is the positive control for the same sink query. Interrupting the
-  holder frees the slot and the preset restores `deepseek-flash`.
+  holder frees the slot.
 
 - **A refused message sent again (`F06.send-message-id-run`).** `HOLD` runs
   again and takes the only run slot, so two real-model conversations are
   refused their run, and `STOPPED` is then paused. The interrupt frees the
   slot.
 
+  Needs: `deepseek`
   Requires: `F06.send-while-running`
   ```sh
+  control-agent-server llm preset deepseek
   AGAIN=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
   STOPPED=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
   control-agent-server api POST "/api/conversations/$HOLD/run" --expect 200
@@ -779,7 +782,10 @@ Preconditions:
 - **Streamed deltas are transient (`F06.ws-streaming-deltas`).** A real
   streamed reply sends token deltas live, while REST history and a later
   socket replay contain only durable events.
+
+  Needs: `deepseek`
   ```sh
+  control-agent-server llm preset deepseek
   STREAM_CID=$(control-agent-server conversation start --tools none --no-autotitle \
     --llm-json '{"stream":true}' --print-id)
   control-agent-server ws start "/sockets/events/$STREAM_CID" --name "stream-$STREAM_CID" --settle 1
@@ -806,9 +812,9 @@ Preconditions:
   `QA_FROM` is a titled conversation that sends, `QA_TO` the one that
   receives; neither runs.
   ```sh
-  QA_FROM=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
+  QA_FROM=$(control-agent-server conversation start --placeholder-agent --no-autotitle --tools none --print-id)
   control-agent-server api PATCH "/api/conversations/$QA_FROM" --json '{"title": "QA F06 sender"}' --expect 200
-  QA_TO=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
+  QA_TO=$(control-agent-server conversation start --placeholder-agent --no-autotitle --tools none --print-id)
   QA_FROM_HEX=${QA_FROM//-/}
   control-agent-server api POST "/api/conversations/$QA_TO/events" \
     --json "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"QA_F06_RELAYED\"}],\"run\":false,\"sender_conversation_id\":\"$QA_FROM\"}" \
@@ -880,38 +886,45 @@ Preconditions:
   ```
   All sends under `QA_MID` answer 200, but the log keeps one event, with that
   id and the first text. Without an id every request is a new message.
-- **A message during a tool call (`F06.send-during-tool-call`), known bug #6729.**
-  Last bullet. A scripted model asks for `terminal` `sleep 40` on every
-  call (a real model cannot be held inside a tool call on demand); once its
-  `ActionEvent` is logged and no observation is, a message is appended with
-  `run: false`. The run slot is free: `HOLD` was interrupted and the
-  streamed conversation finished.
+- **A message during a tool call (`F06.send-during-tool-call`).** A local
+  scripted model calls `terminal` with `sleep 40`, then finishes. Send and
+  resend a message with `run: false` while the first action is still
+  running. The run slot is free because `HOLD` was interrupted.
 
   Needs: `tmux`
   ```sh
-  TOOL_STUB=$(control-agent-server fixture llm-stub --name qa-f06-tool --step 'tool:terminal:{"command":"sleep 40"}' --print-path)
+  TOOL_STUB=$(control-agent-server fixture llm-stub --name qa-f06-tool \
+    --step 'tool:terminal:{"command":"sleep 40"}' \
+    --step 'tool:finish:{"message":"QA_F06_TOOL_DONE"}' --print-path)
   TOOL_AGENT="{\"llm\": {\"model\": \"openai/qa-stub\", \"api_key\": \"qa-stub-key\", \"base_url\": \"$TOOL_STUB/v1\", \"num_retries\": 0}, \"tools\": [{\"name\": \"terminal\"}]}"
   TC=$(control-agent-server conversation start --body-json "{\"agent\": $TOOL_AGENT}" --no-autotitle --print-id)
   control-agent-server api POST "/api/conversations/$TC/events" \
     --json '{"content":[{"type":"text","text":"QA_F06_TOOL"}],"run":true}' --expect 200
   control-agent-server api GET "/api/conversations/$TC/events/count" --query kind=ActionEvent --check . eq 1 --until-ok 30
   control-agent-server api GET "/api/conversations/$TC/events/count" --query kind=ObservationEvent --check . eq 0
-  control-agent-server api POST "/api/conversations/$TC/events" \
-    --json '{"content":[{"type":"text","text":"QA_F06_DURING_TOOL"}],"run":false}' --expect 200 --expect-max-ms 3000 --timeout 60 \
-    --save F06.send-during-tool-call/post  # bug: status eq 200 && elapsed_ms ge 15000
-  control-agent-server api GET "/api/conversations/$TC/events/count" --query body=QA_F06_DURING_TOOL --check . eq 1
+  TOOL_MID=$(python3 -c 'import uuid; print(uuid.uuid4())')
+  TOOL_MSG="{\"content\":[{\"type\":\"text\",\"text\":\"QA_F06_DURING_TOOL\"}],\"run\":false,\"message_id\":\"$TOOL_MID\"}"
+  for attempt in 1 2; do
+    control-agent-server api POST "/api/conversations/$TC/events" --json "$TOOL_MSG" \
+      --expect 200 --check success eq true --expect-max-ms 3000 \
+      --save "F06.send-during-tool-call/post-$attempt"
+  done
+  control-agent-server api GET "/api/conversations/$TC/events/count" --query body=QA_F06_DURING_TOOL \
+    --check . eq 0 --save F06.send-during-tool-call/queued
   control-agent-server api GET "/api/conversations/$TC/events/count" --query kind=ObservationEvent --check . eq 0
-  control-agent-server api POST "/api/conversations/$TC/interrupt" --expect 200
-  control-agent-server conversation wait "$TC" --until paused --timeout 60
+  control-agent-server conversation wait "$TC" --until finished --timeout 90
+  control-agent-server api GET "/api/conversations/$TC/events/search" --query body=QA_F06_DURING_TOOL \
+    --check items len-eq 1 --check items.0.id eq "$TOOL_MID" --save F06.send-during-tool-call/saved
+  TOOL_REQUESTS=$(control-agent-server sink read --name qa-f06-tool --path /v1/chat/completions \
+    --expect-min 2 --expect-max 2 --save F06.send-during-tool-call/model-requests | jq -r .saved)
+  jq -e '([.requests[0].body.messages[] | select(.role=="user") | .content] | tostring | contains("QA_F06_DURING_TOOL") | not) and
+    ([.requests[1].body.messages[] | select(.role=="user") | .content] | tostring | contains("QA_F06_DURING_TOOL"))' "$TOOL_REQUESTS"
   ```
-  Expected: the POST answers within 3 s and the message is in the log
-  while the command still runs (no observation yet); the agent sees it at
-  its next step. Today the POST waits for the state lock, which the run
-  loop holds for the whole tool call, so it answers 200 only when
-  `sleep 40` ends, up to 40 s later and at least 15 s even on a loaded
-  machine that is slow to send it (#6729; the same lock makes `/pause`
-  wait, F05). The message is then saved. A user's correction to a busy
-  agent waits as long as the running command.
+  Both requests return within 3 s. While the tool is running, the event
+  log still has no matching user message or tool observation. After the
+  step, exactly one user event has the chosen ID, and the next request
+  to the model includes that message. This covers SDK inbox draining and
+  message IDs as observed over REST on the paired server.
 
 ## Gotchas
 

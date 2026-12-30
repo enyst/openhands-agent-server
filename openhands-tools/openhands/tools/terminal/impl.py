@@ -9,6 +9,7 @@ from libtmux.exc import LibTmuxException, TmuxObjectDoesNotExist
 
 from openhands.sdk.llm import TextContent
 from openhands.sdk.logger import get_logger
+from openhands.sdk.secret.egress import GateError, is_lease
 from openhands.sdk.tool import ToolExecutor
 
 
@@ -375,6 +376,8 @@ class TerminalExecutor(ToolExecutor[TerminalAction, TerminalObservation]):
             try:
                 secret_registry = conversation.state.secret_registry
                 env_vars = secret_registry.get_secrets_as_env_vars(action.command)
+            except GateError:
+                raise
             except Exception:
                 env_vars = {}
 
@@ -389,13 +392,17 @@ class TerminalExecutor(ToolExecutor[TerminalAction, TerminalObservation]):
 
         logger.debug(f"Exporting {len(env_vars)} environment variables before command")
         # Execute the export command separately to persist env in the session
-        _ = target.execute(
+        result = target.execute(
             TerminalAction(
                 command=exports_cmd,
                 is_input=False,
                 timeout=action.timeout,
             )
         )
+        if any(map(is_lease, env_vars.values())) and (
+            result.is_error or result.exit_code != 0
+        ):
+            raise GateError("Could not prepare the credential gate lease.")
 
     def _mask_observation(
         self,
@@ -637,10 +644,14 @@ class TerminalExecutor(ToolExecutor[TerminalAction, TerminalObservation]):
                     exit_code=None,
                 )
 
-        if self._pool is not None:
-            return self._execute_pooled(action, conversation)
-        else:
+        try:
+            if self._pool is not None:
+                return self._execute_pooled(action, conversation)
             return self._execute_single_session(action, conversation)
+        except GateError as exc:
+            return TerminalObservation.from_text(
+                str(exc), is_error=True, command=action.command, exit_code=None
+            )
 
     def interrupt(self) -> None:
         """Send Ctrl+C to all active terminal sessions.

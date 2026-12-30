@@ -31,6 +31,16 @@ class ConversationAlreadyRunning(ValueError):
         super().__init__("conversation_already_running")
 
 
+class ConversationAwaitsConfirmation(Conflict, RuntimeError):
+    """A run that may not approve was refused because a step waits for approval."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Message saved, but a step waits for confirmation. Send it again with "
+            "the same message_id after the decision."
+        )
+
+
 class GoalAlreadyRunning(ValueError):
     """A goal loop was refused because one is running already."""
 

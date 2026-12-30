@@ -1,0 +1,172 @@
+{
+  "doctor": [
+    {
+      "name": "process-group",
+      "ok": true,
+      "required": true,
+      "detail": {
+        "pgid": 18281
+      }
+    },
+    {
+      "name": "port-owner",
+      "ok": true,
+      "required": true,
+      "detail": {
+        "port": 33331,
+        "listening_pids": [
+          18281
+        ]
+      }
+    },
+    {
+      "name": "/alive",
+      "ok": true,
+      "required": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "/health",
+      "ok": true,
+      "required": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "/ready",
+      "ok": true,
+      "required": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "server-info",
+      "ok": true,
+      "required": true,
+      "detail": {
+        "version": "1.67.0",
+        "sdk_version": "1.67.0",
+        "build_git_sha": "99d282b3321be1d3083a1fdf9b12ec64f6c6f20ef332faca0307583806c06132",
+        "expected_sha": "99d282b3321be1d3083a1fdf9b12ec64f6c6f20ef332faca0307583806c06132",
+        "usable_tools": [
+          "ClassifyAndSwitchLLMTool",
+          "ask_oracle",
+          "task_tool_set",
+          "task",
+          "file_editor",
+          "task_tracker",
+          "terminal",
+          "workflow_tool_set",
+          "workflow",
+          "ask_user",
+          "start_child_conversation",
+          "find_conversations",
+          "read_conversation",
+          "edit_message",
+          "list_workers",
+          "read_worker",
+          "write_artifact",
+          "read_artifact",
+          "list_artifacts",
+          "reply_artifact_comment",
+          "resolve_artifact_comment",
+          "list_channels",
+          "message_worker",
+          "read_project_memory",
+          "update_project_memory",
+          "resolve_conversation",
+          "react",
+          "unreact",
+          "browser_tool_set",
+          "edit",
+          "list_directory",
+          "read_file",
+          "write_file",
+          "glob",
+          "grep",
+          "planning_file_editor"
+        ]
+      }
+    },
+    {
+      "name": "auth-rejects-missing-key",
+      "ok": true,
+      "required": true,
+      "detail": 401
+    },
+    {
+      "name": "auth-accepts-key",
+      "ok": true,
+      "required": true,
+      "detail": {
+        "status": 200,
+        "dormant": false
+      }
+    },
+    {
+      "name": "openapi",
+      "ok": true,
+      "required": true,
+      "detail": {
+        "operations": 199
+      }
+    },
+    {
+      "name": "ws-rejects-bad-key",
+      "ok": true,
+      "required": true,
+      "detail": {
+        "path": "/sockets/bash-events",
+        "auth": "bad",
+        "open": false,
+        "close_code": 4001
+      }
+    },
+    {
+      "name": "ws-accepts-first-frame-auth",
+      "ok": true,
+      "required": true,
+      "detail": {
+        "path": "/sockets/bash-events",
+        "auth": "first-frame",
+        "open": true
+      }
+    },
+    {
+      "name": "log-tracebacks",
+      "ok": true,
+      "required": false,
+      "detail": {
+        "count": 0
+      }
+    }
+  ],
+  "openapi": {
+    "legacy": {
+      "deprecated": true,
+      "description": "Switch the reasoning effort of an ACP conversation.\n\nFor a conversation that has already started, sets the session's reasoning\neffort option so subsequent turns use it without losing context. For one\ncreated but not yet run, the value is persisted and applied when the first\nsession starts (returns ``200`` either way). ``effort`` must be one of the\nconversation's ``available_efforts`` when the session reports them.\n\nDeprecated since v1.69.0 and scheduled for removal in v1.74.0.\nUse ``switch_reasoning_effort`` instead."
+    },
+    "replacement": {
+      "operationId": "switch_conversation_reasoning_effort_api_conversations__conversation_id__switch_reasoning_effort_post",
+      "deprecated": null
+    }
+  },
+  "recipes": [
+    {
+      "ids": [
+        "F09.acp-effort-deprecation"
+      ],
+      "status": "pass"
+    },
+    {
+      "ids": [
+        "F09.reasoning-effort-native"
+      ],
+      "status": "pass"
+    }
+  ]
+}

@@ -17,7 +17,9 @@ SKILL = Path(__file__).resolve().parents[1]
         ({"LLM_API_KEY": "fixture-key", "LLM_BASE_URL": "http://127.0.0.1:9"}, True),
     ],
 )
-def test_f05_requires_a_complete_deepseek_preset(monkeypatch, environment, available):
+def test_live_recipes_require_their_configured_deepseek_route(
+    monkeypatch, environment, available
+):
     for name in ("DEEPSEEK_API_KEY", "LLM_API_KEY", "LLM_BASE_URL"):
         monkeypatch.delenv(name, raising=False)
     for name, value in environment.items():
@@ -45,3 +47,14 @@ def test_f05_requires_a_complete_deepseek_preset(monkeypatch, environment, avail
     assert machine["deepseek"]["available"] is available
     assert blocked.get(live_recipe) == (None if available else ["deepseek"])
     assert idle_recipe not in blocked
+
+    f03 = SKILL / "references" / "feature-map" / "F03-deferred-init.md"
+    assert cli["family_needs"](f03) == ["git"]
+    bullets = cli["driving_bullets"](f03)
+    blocked = cli["blocked_recipes"](bullets, machine)
+    child_recipe = next(
+        i for i, bullet in enumerate(bullets) if "F03.init-child-launcher" in bullet.ids
+    )
+    direct_available = "DEEPSEEK_API_KEY" in environment
+    assert machine["direct-deepseek"]["available"] is direct_available
+    assert blocked == ({} if direct_available else {child_recipe: ["direct-deepseek"]})

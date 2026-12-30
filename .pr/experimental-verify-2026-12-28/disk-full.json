@@ -1,0 +1,29 @@
+{
+  "ok": true,
+  "mode": "full-disk",
+  "sync": {
+    "raised": "ConversationRunError",
+    "cause": "OSError",
+    "cause_errno": "ENOSPC",
+    "conversation_error": null,
+    "status": "error",
+    "persisted_status": "running"
+  },
+  "async": {
+    "raised": "ConversationRunError",
+    "cause": "OSError",
+    "cause_errno": "ENOSPC",
+    "conversation_error": null,
+    "status": "error",
+    "persisted_status": "running"
+  },
+  "read_only_block_error": null,
+  "read_only_after_change_error": null,
+  "raising_block_error": "ValueError: original error",
+  "new_change_error": "OSError: [Errno 28] No space left on device",
+  "after_space_status": "error",
+  "after_space_max_iterations": 8,
+  "reopened_run_error": null,
+  "reopened_status": "finished",
+  "reopened_duplicate_events": 0
+}

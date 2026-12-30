@@ -55,6 +55,7 @@ Routes: `POST /api/conversations/{conversation_id}/switch_profile`,
 - `F09.acp-model-live-unknown`: a live switch to a model id the provider does not offer (not in `available_models`) is a client error (400, as for a blank model), not a 500.
 - `F09.acp-model-live-timeout`: a live switch whose `session/set_model` round-trip outlasts `acp_prompt_timeout` is 504 with `detail` `Internal Server Error` and leaves the model unchanged.
 - `F09.reasoning-effort-native`: `switch_reasoning_effort` sets or clears the effort on the active native LLM without a model call. The conversation read reports the chosen effort and the LLM configuration agrees. A value outside `available_efforts` returns 400 and preserves the previous override.
+- `F09.acp-effort-deprecation`: OpenAPI marks `switch_acp_effort` deprecated since v1.69.0, schedules removal in v1.74.0, and points consumers to `switch_reasoning_effort`.
 - `F09.acp-effort-native`: `switch_acp_effort` on a regular (non-ACP) conversation is 400 `switch_acp_effort is only supported for ACP conversations.`; a missing `effort` is 422 and an unknown conversation 404.
 - `F09.acp-effort-deferred`: on an ACP conversation that has not run yet, `switch_acp_effort` answers 200 without starting the subprocess and persists the level as `agent.acp_effort`, `agent_state.acp_current_effort` and `current_effort` (no level list exists before a session, so any non-blank level is stored); a blank level is 400.
 - `F09.acp-model-id-bare`: on a live ACP session `current_model_id` is the bare model id: a legacy `<model>/<effort>` `acp_model` (`sonnet/high`) still starts the session, `current_model_id` is `sonnet`, and an explicit `acp_effort` wins over the suffix in `current_effort`.
@@ -614,6 +615,16 @@ The native reasoning-effort recipe supplies its own idle conversation and needs 
   server's 5xx handler; `exception` is `504: `), and the conversation keeps
   `sonnet` everywhere: a timed-out switch changes nothing locally.
 
+- **Published ACP effort deprecation (`F09.acp-effort-deprecation`).** Read OpenAPI on the running Server. Check the schedule and that the replacement operation is available and current.
+  ```sh
+  control-agent-server api GET /openapi.json --expect 200 --field paths |
+    jq -e --arg legacy '/api/conversations/{conversation_id}/switch_acp_effort' \
+      --arg replacement '/api/conversations/{conversation_id}/switch_reasoning_effort' \
+      '(.[$legacy].post | .deprecated == true and
+        (.description | contains("Deprecated since v1.69.0") and
+          contains("scheduled for removal in v1.74.0") and contains("switch_reasoning_effort"))) and
+       (.[$replacement].post | type == "object" and .deprecated != true)'
+  ```
 - **Native reasoning effort (`F09.reasoning-effort-native`).** No provider is contacted. Use an idle loopback placeholder conversation with reasoning support enabled and an explicit starting effort.
   ```sh
   EFFORT_ID=$(control-agent-server conversation start --placeholder-agent --no-autotitle --llm-json '{"model":"openai/qa-reasoning","capability_overrides":{"supports_reasoning_effort":true},"reasoning_effort":"medium"}' --print-id)

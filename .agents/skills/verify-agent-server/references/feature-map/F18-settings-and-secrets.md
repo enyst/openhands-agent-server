@@ -9,8 +9,8 @@ frontend-owned `misc_settings`, with secrets redacted unless the caller asks
 for them with `X-Expose-Secrets: plaintext` or `encrypted`. `PATCH
 /api/settings` takes sparse diffs. Two schema routes describe the agent and
 conversation settings forms. The secrets store is a flat name-to-value map:
-the list never shows values, `GET /api/settings/secrets/{name}` returns the
-raw value as `text/plain` (the target of the SDK's `LookupSecret` URLs), and
+the list never shows values, `GET /api/settings/secrets/{name}` returns an
+ordinary secret as `text/plain` (the target of the SDK's `LookupSecret` URLs), and
 `PUT` upserts. Both files are Fernet-encrypted at rest with the server's
 cipher (`OH_SECRET_KEY`, falling back to the session key) and survive
 restarts. Settings changes emit no WebSocket events.
@@ -40,7 +40,7 @@ Routes: `GET /api/settings/agent-schema`, `GET /api/settings/conversation-schema
 - `F18.patch-validation`: an empty or unknown-keys-only PATCH is 400, an invalid value is 422 `Settings validation failed` without echoing the posted secret, malformed pointers are 422, and nothing is stored.
 - `F18.active-profile-pointer`: PATCH `active_profile` applies that LLM profile to `agent_settings.llm`, an unknown profile is 404, an explicit `llm` diff wins over the profile, and `null` clears only the pointer.
 - `F18.agent-kind-switch`: switching `agent_kind` to `acp` rebuilds from a fresh ACP base (no `llm`, no key); switching back gives fresh OpenHands defaults. The server-wide `mcp_config`, `agent_context.load_memory` and `verification.critic_api_key` survive both switches.
-- `F18.secret-put-list-get`: `PUT /api/settings/secrets` answers `{name, description}`, the list shows names and descriptions but never values, GET by name returns the raw value as `text/plain`, and a second PUT overwrites value and description.
+- `F18.secret-put-list-get`: for ordinary secrets, `PUT /api/settings/secrets` answers with name and description, the list never shows values, GET by name returns the raw value as `text/plain`, and a second PUT overwrites value and description.
 - `F18.secret-delete`: DELETE answers `{"deleted": true}`; afterwards GET and a second DELETE are 404 `Secret not found` and the list omits the name.
 - `F18.secret-name-validation`: names that do not match `^[a-zA-Z][a-zA-Z0-9_]{0,63}$` are 422 on GET, PUT and DELETE (64 characters are accepted, 65 are not); a PUT without `value` is 422; an unknown valid name is 404.
 - `F18.encrypted-at-rest`: `settings.json` and `secrets.json` hold Fernet tokens, never the raw values, with mode `0600`.
@@ -73,7 +73,7 @@ Routes: `GET /api/settings/agent-schema`, `GET /api/settings/conversation-schema
   `GET /api/settings/agent-schema` and `GET /api/settings/conversation-schema`.
 - REST: `GET /api/settings/secrets` (optional `agent_profile_id`),
   `PUT /api/settings/secrets` `{"name", "value", "description"?}`,
-  `GET /api/settings/secrets/{name}` (raw `text/plain`),
+  `GET /api/settings/secrets/{name}` (raw `text/plain` for ordinary secrets),
   `DELETE /api/settings/secrets/{name}`.
 - REST: `GET /api/settings/experimental` (a list of
   `{key, label, description, enabled}`) and
@@ -126,6 +126,51 @@ Routes: `GET /api/settings/agent-schema`, `GET /api/settings/conversation-schema
   `OH_SESSION_API_KEYS_*` gates every route.
 - Agent Canvas: the settings pages render forms from the two schemas and PATCH
   diffs; the secrets page lists, upserts and deletes (context only).
+
+### Opt-in protected credentials
+
+Run this supplement to `F18.secret-put-list-get` and `F18.secret-delete`
+only on [Server #83](https://github.com/enyst/openhands-agent-server/blob/c4e4b62b09c863216bf143848545aee619b11693303532f492a6f5a6040b79bf/docs/protected-credentials.md)
+with [Experimental #126](https://github.com/enyst/openhands-experimental/blob/d65287d285c8a2be05686dcfb3ed05c63574282f7d4136553a3fc17a5469c35b/front/EGRESS.md)
+or builds containing both changes. The same setup serves F23 and F20.
+Run separately from `map run` in a disposable fixture with external
+networking disabled, an empty home, no inherited credentials, Node 24,
+OpenSSL, curl and a synced Server environment. From the Server root run
+these commands, adjusting the sibling path if needed.
+
+```console
+$ uv run --frozen pytest -q tests/agent_server/test_protected_references.py tests/sdk/launch/test_resolve.py
+$ node ../experimental-egress/__tests__/scripts/egress-pair.mjs .venv/bin/python -m tests.agent_server.verify_egress
+$ node --test ../experimental-egress/__tests__/scripts/egress.node.mjs
+```
+
+The Node fixtures use synthetic registrations, an in-memory tool double
+and loopback TLS recipients. Record only statuses and assertion outcomes.
+Keep values, references and leases out of evidence. Native storage, OS
+isolation and signed-in Canvas need separate checks.
+
+1. PUT only the fixture reference as `GITHUB_TOKEN`. GET the list and
+   require scope `gate:v1` without the value. GET by name must return 422.
+   PUT a new description with value `gate:v1:keep` and re-list. Require
+   the edited description, same scope and unchanged registration.
+2. With `OH_EGRESS_SOCKET` set, the paired terminal request uses a masked
+   stand-in over the Unix socket for `GET /github/user`. Require the
+   fixture login and header-only delivery at the recipient. This proves
+   transport only. It grants no repository access.
+3. Missing socket configuration must stop the protected command. In
+   `test_unavailable_store_blocks_command`, an unreadable opted-in store
+   must return 422 on list and stop execution before the shell runs.
+4. In the Node suite require a fresh lease after idle expiry or gate
+   restart. Rotation and deletion must retire old references and leases.
+   For the service check, revoke at the trusted gate before deleting
+   the server entry. After DELETE, keep must return 422 and the old
+   scoped lookup must fail.
+
+For a paired host grant, repeat the protected settings checks with
+OH_HOST_REPORTS via test_host_grant_lifecycle in the same test module.
+Require name-matched references, masked command leases and a refusal
+after deletion. Run the paired front's offline HTTPS check for transport.
+A mocked mint here establishes only the Server contract.
 
 ## Driving it with control-agent-server
 

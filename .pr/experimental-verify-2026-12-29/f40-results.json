@@ -1,0 +1,118 @@
+{
+  "canvasSource": "c0a92bf42de3604cf0454a7951b53faff5d29c35842c7d07407b34a78a1f36b8",
+  "serverAndSdkSource": "cca8bf29627a6dc963632fb784fc8ce1de2826031e0b0795bccaf547b07305fe",
+  "recipeBlob": "af85ffaa23535345692f1114730967d75954773e2f007eca5b0b520800c653d3",
+  "summary": {
+    "pass": 3,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "blocked": 8,
+    "skipped": 0,
+    "no-commands": 0
+  },
+  "bullets": [
+    {
+      "bullet": "Preconditions",
+      "ids": [],
+      "status": "pass",
+      "elapsed_ms": 36
+    },
+    {
+      "bullet": "The feature flag (`F40.flag-gates`).",
+      "ids": [
+        "F40.flag-gates"
+      ],
+      "status": "pass",
+      "elapsed_ms": 30389
+    },
+    {
+      "bullet": "Model-backed: the agent asks (`F40.question-event`).",
+      "ids": [
+        "F40.question-event"
+      ],
+      "status": "blocked",
+      "missing": [
+        "deepseek"
+      ]
+    },
+    {
+      "bullet": "Refused answers (`F40.answer-errors`).",
+      "ids": [
+        "F40.answer-errors"
+      ],
+      "status": "blocked",
+      "missing": [
+        "deepseek"
+      ]
+    },
+    {
+      "bullet": "Answer on the card (`F40.answer`).",
+      "ids": [
+        "F40.answer"
+      ],
+      "status": "blocked",
+      "missing": [
+        "deepseek"
+      ]
+    },
+    {
+      "bullet": "Answer in the chat (`F40.chat-reply`).",
+      "ids": [
+        "F40.chat-reply"
+      ],
+      "status": "blocked",
+      "missing": [
+        "deepseek"
+      ]
+    },
+    {
+      "bullet": "A Stop hook does not run over a question (`F40.stop-hook-waits`).",
+      "ids": [
+        "F40.stop-hook-waits"
+      ],
+      "status": "blocked",
+      "missing": [
+        "deepseek"
+      ]
+    },
+    {
+      "bullet": "A goal stops on the question (`F40.goal-asked`).",
+      "ids": [
+        "F40.goal-asked"
+      ],
+      "status": "blocked",
+      "missing": [
+        "deepseek"
+      ]
+    },
+    {
+      "bullet": "A question left on an abandoned branch (`F40.goal-abandoned-branch`), known bug #6907.",
+      "ids": [
+        "F40.goal-abandoned-branch"
+      ],
+      "status": "blocked",
+      "missing": [
+        "deepseek"
+      ]
+    },
+    {
+      "bullet": "TypeScript client (`F40.ts-client`).",
+      "ids": [
+        "F40.ts-client"
+      ],
+      "status": "blocked",
+      "missing": [
+        "deepseek"
+      ]
+    },
+    {
+      "bullet": "Inside a Docker runtime (`F40.runtime-env`).",
+      "ids": [
+        "F40.runtime-env"
+      ],
+      "status": "pass",
+      "elapsed_ms": 263607
+    }
+  ]
+}

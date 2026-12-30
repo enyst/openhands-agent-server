@@ -39,6 +39,7 @@ from pydantic import (
 
 from openhands.sdk.errors import Invalid, LockTimeout, Unprocessable
 from openhands.sdk.logger import get_logger
+from openhands.sdk.secret import egress
 from openhands.sdk.utils.pydantic_secrets import (
     SecretField,
     cipher_context,
@@ -110,6 +111,17 @@ class ProviderConnection(BaseModel):
             return None
         value = self.api_key.get_secret_value()
         return value if value.strip() else None
+
+
+def _check_gate(connection: ProviderConnection) -> None:
+    key = connection.api_key_value()
+    reserved = connection.id.startswith(egress.CONNECTION_PREFIX)
+    if reserved or egress.protected(key):
+        egress.check_reference(key, "OPENAI_API_KEY")
+        if not reserved or connection.provider != "openai" or connection.base_url:
+            raise egress.GateError(
+                "Create a dedicated OpenAI gate connection without a custom URL."
+            )
 
 
 class PersistedProviderConnections(BaseModel):
@@ -226,6 +238,7 @@ class ProviderConnectionStore:
                 raise ProviderConnectionLimitExceeded(
                     f"Provider connection limit reached ({MAX_PROVIDER_CONNECTIONS})."
                 )
+            _check_gate(connection)
             persisted.connections.append(connection)
             self._write(persisted, cipher=cipher)
         logger.info(
@@ -241,6 +254,7 @@ class ProviderConnectionStore:
             persisted = self._read(cipher=cipher)
             if not any(c.id == connection.id for c in persisted.connections):
                 raise ProviderConnectionNotFound(connection.id)
+            _check_gate(connection)
             persisted.connections = [
                 connection if c.id == connection.id else c
                 for c in persisted.connections

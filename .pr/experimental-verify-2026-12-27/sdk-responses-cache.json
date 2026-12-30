@@ -1,0 +1,101 @@
+{
+  "recipe": "S02.metrics: Cache-write tokens on the Responses path",
+  "baseline": {
+    "revision": "292b2a83e9cc5752d6e4b433a89f99c0c60dd532a0894fc7172f8c50948b78b3",
+    "attempts": [
+      {
+        "chat_cache_write": 600,
+        "responses_cache_read": 200,
+        "responses_cache_write": 0,
+        "checks": [
+          {
+            "check": "chat_cache_write eq 600",
+            "ok": true,
+            "actual": "600"
+          },
+          {
+            "check": "responses_cache_read eq 200",
+            "ok": true,
+            "actual": "200"
+          },
+          {
+            "check": "responses_cache_write eq 600",
+            "ok": false,
+            "actual": "0"
+          }
+        ]
+      },
+      {
+        "chat_cache_write": 600,
+        "responses_cache_read": 200,
+        "responses_cache_write": 0,
+        "checks": [
+          {
+            "check": "chat_cache_write eq 600",
+            "ok": true,
+            "actual": "600"
+          },
+          {
+            "check": "responses_cache_read eq 200",
+            "ok": true,
+            "actual": "200"
+          },
+          {
+            "check": "responses_cache_write eq 600",
+            "ok": false,
+            "actual": "0"
+          }
+        ]
+      }
+    ]
+  },
+  "target": {
+    "revision": "0cca411776c8eb9609aba022cc3d65f4e663b900c59f5a3f543a824f74f9cb06",
+    "attempts": [
+      {
+        "chat_cache_write": 600,
+        "responses_cache_read": 200,
+        "responses_cache_write": 600,
+        "checks": [
+          {
+            "check": "chat_cache_write eq 600",
+            "ok": true,
+            "actual": "600"
+          },
+          {
+            "check": "responses_cache_read eq 200",
+            "ok": true,
+            "actual": "200"
+          },
+          {
+            "check": "responses_cache_write eq 600",
+            "ok": true,
+            "actual": "600"
+          }
+        ]
+      },
+      {
+        "chat_cache_write": 600,
+        "responses_cache_read": 200,
+        "responses_cache_write": 600,
+        "checks": [
+          {
+            "check": "chat_cache_write eq 600",
+            "ok": true,
+            "actual": "600"
+          },
+          {
+            "check": "responses_cache_read eq 200",
+            "ok": true,
+            "actual": "200"
+          },
+          {
+            "check": "responses_cache_write eq 600",
+            "ok": true,
+            "actual": "600"
+          }
+        ]
+      }
+    ]
+  }
+}

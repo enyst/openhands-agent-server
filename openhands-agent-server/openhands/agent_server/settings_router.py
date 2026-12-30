@@ -49,6 +49,7 @@ from openhands.sdk.llm.meta_profile_store import (
 from openhands.sdk.logger import get_logger
 from openhands.sdk.mcp.config import MCPServer
 from openhands.sdk.profiles.agent_profile_store import AgentProfileStore
+from openhands.sdk.secret import egress
 from openhands.sdk.settings import (
     ConversationSettings,
     SecretCreateRequest,
@@ -541,7 +542,7 @@ def list_secrets(
     profile_store: AgentProfileStore = Depends(get_agent_profile_store),
 ) -> SecretsListResponse:
     """List available secret names, optionally scoped by an agent profile."""
-    secrets = store.load()
+    secrets = store.load_for_listing()
 
     allowed_names: set[str] | None = None
     if agent_profile_id is not None:
@@ -566,7 +567,13 @@ def list_secrets(
 
     return SecretsListResponse(
         secrets=[
-            SecretItemResponse(name=name, description=secret.description)
+            SecretItemResponse(
+                name=name,
+                description=secret.description,
+                scope=egress.SCOPE
+                if secret.secret and egress.protected(secret.secret.get_secret_value())
+                else None,
+            )
             for name, secret in secrets.custom_secrets.items()
             if allowed_names is None or name in allowed_names
         ]
@@ -651,7 +658,11 @@ async def create_secret(
             "client_host": request.client.host if request.client else "unknown",
         },
     )
-    return SecretItemResponse(name=secret.name, description=secret.description)
+    return SecretItemResponse(
+        name=secret.name,
+        description=secret.description,
+        scope=egress.SCOPE if egress.protected(value) else None,
+    )
 
 
 @settings_router.delete(SECRET_VALUE_PATH)

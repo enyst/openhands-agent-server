@@ -729,6 +729,29 @@ def test_an_agent_posts_for_an_outside_person(make_client, es384, tmp_path):
     assert {(e["subject"], e["name"]) for e in entries} == {tuple(slack.values())}
 
 
+def test_only_an_outside_person_cannot_approve_by_message(
+    make_client, es384, tmp_path, monkeypatch
+):
+    send = AsyncMock()
+    monkeypatch.setattr(EventService, "send_message", send)
+    bridge = bearer(es384.token(scope="api", sub="member:agent:b1", name="Slack"))
+    text = {"content": [{"type": "text", "text": "hi"}], "run": True}
+    with make_client(conversations_path=tmp_path / "c") as client:
+        started = client.post(
+            "/api/conversations",
+            headers=bridge,
+            json={
+                "agent": {"kind": "Agent", "llm": {"model": "test"}, "tools": []},
+                "workspace": {"kind": "LocalWorkspace", "working_dir": str(tmp_path)},
+            },
+        )
+        events = f"/api/conversations/{started.json()['id']}/events"
+        for headers in (bridge, bridge | _on_behalf_of(**DANA)):
+            assert client.post(events, headers=headers, json=text).is_success
+    approves = [call.kwargs["approve_pending"] for call in send.await_args_list]
+    assert approves == [True, False]
+
+
 def test_only_an_agent_posts_for_someone_else(make_client, writer):
     url = "/api/settings/secrets/GITHUB_TOKEN"
     for caller in (writer, internal_credential_headers()):

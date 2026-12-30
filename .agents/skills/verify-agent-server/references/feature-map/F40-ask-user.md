@@ -88,19 +88,21 @@ Routes: `POST /api/conversations/{conversation_id}/ask_user/answer`
 
 Preconditions:
 
-- A baseline run is live and exported, and `doctor` is ok. The block below
-  activates the DeepSeek profile (`$DEEPSEEK_API_KEY`); every question in this
-  family comes from the real model, which calls `ask_user` reliably when the
-  prompt asks it to let the user choose, so no `llm-stub` is used.
+- A baseline run is live and exported, and `doctor` is ok. The flag and
+  runtime checks use `jq` and run without a model key. The question and
+  answer recipes need the real DeepSeek profile, which the block below
+  activates when its credentials are available.
 
   ```sh
-  control-agent-server llm preset deepseek
+  if [ -n "${DEEPSEEK_API_KEY:-}" ] || { [ -n "${LLM_BASE_URL:-}" ] && [ -n "${LLM_API_KEY:-}" ]; }; then
+    control-agent-server llm preset deepseek
+  fi
   ```
 
 - **The feature flag (`F40.flag-gates`).**
   ```sh
-  control-agent-server api GET /api/settings/experimental \
-    --check 1.key eq ask_user --check 1.label eq 'Decision cards' --check 1.enabled eq false --save F40.flag-gates/list
+  control-agent-server api GET /api/settings/experimental --expect 200 --save F40.flag-gates/list |
+    jq -e '.response.body | map(select(.key == "ask_user")) | length == 1 and .[0].label == "Decision cards" and .[0].enabled == false'
   OFF=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
   control-agent-server api GET "/api/conversations/$OFF" --check agent.tools len-eq 0
   control-agent-server api POST "/api/conversations/$OFF/ask_user/answer" --json '{"ask_id": "qa-f40", "option_index": 0}' \
@@ -112,6 +114,7 @@ Preconditions:
   ```
   The flag stays on for the rest of this family (until `F40.runtime-env`).
 - **Model-backed: the agent asks (`F40.question-event`).**
+  Needs: `deepseek`
   Requires: `F40.flag-gates`
   ```sh
   QC=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
@@ -176,6 +179,7 @@ Preconditions:
   the agent runs again (a second agent event after the answer) and the run
   ends `finished`; the card cannot be answered twice.
 - **Answer in the chat (`F40.chat-reply`).**
+  Needs: `deepseek`
   Requires: `F40.flag-gates`
   ```sh
   CC=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
@@ -193,6 +197,7 @@ Preconditions:
   conversations carry a Stop hook that denies completion the first time it
   runs (it leaves a marker file per conversation); the control conversation
   asks for a plain answer.
+  Needs: `deepseek`
   Requires: `F40.flag-gates`
   ```sh
   M="$AGENT_SERVER_VERIFY_RUN/qa-f40-stop"
@@ -214,6 +219,7 @@ Preconditions:
   The control turn is denied once (a marker, two hook runs, a second turn);
   the asking turn ends on the question with no hook run and no marker.
 - **A goal stops on the question (`F40.goal-asked`).**
+  Needs: `deepseek`
   Requires: `F40.flag-gates`
   ```sh
   G=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
@@ -246,6 +252,7 @@ Preconditions:
   The agent answers a first message, then asks a question; the conversation
   navigates back to the first message (no question on the active branch) and
   starts a goal with a new objective.
+  Needs: `deepseek`
   Requires: `F40.flag-gates`
   ```sh
   NB=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
@@ -272,7 +279,7 @@ Preconditions:
   server side of the same defect in the SDK's `run_goal`).
 - **TypeScript client (`F40.ts-client`).** A program answers a fresh
   question with `ConversationClient.answerAskUser`, then tries again.
-  Needs: `node`
+  Needs: `node`, `deepseek`
   Requires: `F40.flag-gates`
   ```sh
   test -f clients/typescript/dist/clients.js || (cd clients/typescript && npm ci && npm run build)
@@ -314,7 +321,8 @@ Preconditions:
   ```sh
   control-agent-server api PATCH /api/settings/experimental/ask_user --json '{"enabled": false}' --expect 200
   control-agent-server restart --env 'OH_RUNTIME_EXPERIMENTAL_FEATURES={"ask_user": true}'
-  control-agent-server api GET /api/settings/experimental --check 1.key eq ask_user --check 1.enabled eq false
+  control-agent-server api GET /api/settings/experimental --expect 200 |
+    jq -e '.response.body | map(select(.key == "ask_user")) | length == 1 and .[0].enabled == false'
   RT=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
   control-agent-server api GET "/api/conversations/$RT" --check agent.tools len-eq 1 --check agent.tools.0.name eq ask_user \
     --save F40.runtime-env/tools

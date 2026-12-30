@@ -50,7 +50,7 @@ Routes: `GET /api/profiles`, `GET /api/profiles/{name}`,
 - `F20.sdk-get-llm`: the SDK's `RemoteWorkspace.get_llm(profile_name=...)` returns the stored model, options and plaintext key with `usage_id` `profile:<name>`, `get_llm()` follows `active_profile`, keyword overrides win, and an unknown name raises `FileNotFoundError`.
 - `F20.ts-client`: the TypeScript `ProfilesClient` lists, saves, reads (hidden, `plaintext`, `encrypted`), validates, renames, activates and deletes a profile, and surfaces 404 and 422 as `HttpError`s.
 - `F20.activate-dangling-provider`: a profile linked to a provider connection that does not exist is saved without its inline key and `base_url`, is listed as `provider_connection_broken: true`, reads fine, and its activation is 422 without moving the active pointer.
-- `F20.activate-linked-provider`: a profile linked to an existing provider connection is saved without its inline key, is listed and read with `api_key_set: true` (the connection's key) and a `null` key, and its activation writes the connection's key into `agent_settings.llm`.
+- `F20.activate-linked-provider`: a profile linked to an ordinary provider connection is saved without its inline key, is listed and read with `api_key_set: true` (the connection's key) and a `null` key, and its activation writes the connection's key into `agent_settings.llm`.
 - `F20.sdk-get-llm-linked`: an SDK conversation whose LLM comes from `RemoteWorkspace.get_llm(profile_name=<linked profile>)` runs on the provider connection's key and finishes.
 - `F20.no-cipher`: on a server with neither `OH_SECRET_KEY` nor a session key (no cipher), a saved key is stored in plaintext in a `600` file, plaintext reads and activation work, and `X-Expose-Secrets: encrypted` answers 503.
 - `F20.persist-restart`: profiles, their encrypted keys, options and the active pointer survive a restart with the same secret key.
@@ -102,6 +102,34 @@ Routes: `GET /api/profiles`, `GET /api/profiles/{name}`,
 - Agent Canvas (context only): the LLM settings page validates a draft before
   saving it, round-trips keys as `encrypted` tokens, and activates the chosen
   profile.
+
+### Opt-in protected first turn
+
+On Server #83 with Experimental #126 or builds containing both, use
+[F18's synthetic setup](F18-settings-and-secrets.md#opt-in-protected-credentials)
+and the [protected connection](F23-llm-catalog-and-connections.md#opt-in-protected-connections).
+Run this supplement to `F20.activate-linked-provider` and
+`F20.activate-conversation` separately from the live-provider recipes.
+
+1. POST to `/api/profiles/scoped/validate` with
+   `{"llm":{"model":"openai/gpt-4o-mini","provider_connection_id":"<full protected ID>","api_mode":"chat","stream":false}}`.
+   Require `valid: true` and one-token preflight at the fixture. POST
+   the same body to `/api/profiles/scoped` (201), then POST
+   `/api/profiles/scoped/activate`. GET settings and check the active
+   profile and complete connection ID without requesting plaintext.
+2. Use an OpenHands agent profile with `llm_profile_ref: "scoped"`.
+   POST `/api/conversations` with its `agent_profile_id`, a disposable
+   workspace and a short user `initial_message`. Require 201, then
+   poll GET `/api/conversations/{id}` to `finished` or `waiting_for_user`.
+   Require a separate non-streaming completion containing that message.
+   Preflight alone cannot pass this check.
+3. `test_first_turn_through_conversation_api` uses an in-process gate
+   response. `test_streaming_is_selected_per_route` checks ordinary
+   streaming remains enabled. The paired fixture separately checks
+   synchronous and asynchronous chat through the socket after reloading
+   the profile. Missing gate configuration and unsupported requests
+   (streaming, Responses or a custom endpoint) must fail without a direct
+   provider retry.
 
 ## Driving it with control-agent-server
 
