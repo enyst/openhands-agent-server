@@ -33,7 +33,7 @@ on keep their `project` tag and tools; each project tool answers that Projects
 is turned off, and outside a project that the conversation is not part of
 one.
 
-Source: `openhands-agent-server/openhands/agent_server/projects_router.py`, `openhands-agent-server/openhands/agent_server/conversation_outcome.py`, `openhands-agent-server/openhands/agent_server/attention_service.py`, `openhands-agent-server/openhands/agent_server/project_artifacts.py`, `openhands-agent-server/openhands/agent_server/project_comments.py`, `openhands-agent-server/openhands/agent_server/project_channels.py`, `openhands-agent-server/openhands/agent_server/channels_router.py`, `openhands-agent-server/openhands/agent_server/project_profiles.py`, `openhands-agent-server/openhands/agent_server/persistence/models.py`, `openhands-agent-server/openhands/agent_server/persistence/store.py`, `openhands-tools/openhands/tools/project/`
+Source: `openhands-agent-server/openhands/agent_server/projects_router.py`, `openhands-agent-server/openhands/agent_server/project_usage.py`, `openhands-agent-server/openhands/agent_server/conversation_outcome.py`, `openhands-agent-server/openhands/agent_server/attention_service.py`, `openhands-agent-server/openhands/agent_server/project_artifacts.py`, `openhands-agent-server/openhands/agent_server/project_comments.py`, `openhands-agent-server/openhands/agent_server/project_channels.py`, `openhands-agent-server/openhands/agent_server/channels_router.py`, `openhands-agent-server/openhands/agent_server/project_profiles.py`, `openhands-agent-server/openhands/agent_server/persistence/models.py`, `openhands-agent-server/openhands/agent_server/persistence/store.py`, `openhands-tools/openhands/tools/project/`
 
 Routes: `GET /api/projects/{project_id}/artifacts`,
 `POST /api/projects/{project_id}/artifacts`,
@@ -119,6 +119,7 @@ workers on `POST .../children` (F04), and the server-owned tags on a start
 
 - `F36.summaries`: the summaries endpoint returns each project's counts and most recent activity in project order. A fresh idle project has zero needing attention and zero working.
 - `F36.archive-record`: archiving a project keeps its record and memory with an archive timestamp, and a second call keeps that same timestamp.
+- `F36.usage-empty`: project usage for a project with no conversations is complete, with zero cost and no model, token, or conversation usage. An unknown project returns 404.
 
 ## How to get to it (agent POV)
 
@@ -1169,6 +1170,24 @@ Preconditions:
   ```
   This recipe archives a record without a coordinator. Attributing a member's
   runtime shutdown and workspace cleanup requires a project with conversations.
+- **Empty project usage (`F36.usage-empty`).** Create a project without a
+  coordinator. Compare its usage with the response for an unknown project.
+  Neither request needs a model credential.
+  ```sh
+  EMPTY_PROJECT=$(control-agent-server api POST /api/projects --json '{"name":"qa-empty-usage"}' --expect 201 --field id)
+  control-agent-server api GET "/api/projects/$EMPTY_PROJECT/usage" --expect 200 \
+    --check project_id eq "$EMPTY_PROJECT" --check complete eq true \
+    --check total.cost eq 0 --check total.currency eq USD \
+    --check total.cost_by_currency eq '{}' --check total.priced eq true \
+    --check total.accumulated_token_usage.prompt_tokens eq 0 \
+    --check total.accumulated_token_usage.completion_tokens eq 0 \
+    --check total.accumulated_token_usage.cache_read_tokens eq 0 \
+    --check total.accumulated_token_usage.cache_write_tokens eq 0 \
+    --check total.accumulated_token_usage.reasoning_tokens eq 0 --check models len-eq 0 \
+    --check conversations len-eq 0 --save F36.usage-empty/empty
+  control-agent-server api GET /api/projects/00000000000000000000000000000000/usage \
+    --expect 404 --save F36.usage-empty/unknown
+  ```
 
 ## Gotchas
 

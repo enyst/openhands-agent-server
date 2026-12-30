@@ -1,0 +1,258 @@
+{
+  "pins": {
+    "canvas": "60c5ef0af784879a6e5b02b146f1292e94c4b71c79d9ffd8b125b698323081bc",
+    "serverAndSdk": "c26500d3b4bcd2a3222ca68afee1148f7ca7d9745cf63c8455de03898b92614d",
+    "acceptedBaseline": "292b2a83e9cc5752d6e4b433a89f99c0c60dd532a0894fc7172f8c50948b78b3"
+  },
+  "doctor": {
+    "ok": true,
+    "checks": [
+      {
+        "name": "process-group",
+        "ok": true,
+        "required": true
+      },
+      {
+        "name": "port-owner",
+        "ok": true,
+        "required": true
+      },
+      {
+        "name": "/alive",
+        "ok": true,
+        "required": true
+      },
+      {
+        "name": "/health",
+        "ok": true,
+        "required": true
+      },
+      {
+        "name": "/ready",
+        "ok": true,
+        "required": true
+      },
+      {
+        "name": "server-info",
+        "ok": true,
+        "required": true
+      },
+      {
+        "name": "auth-rejects-missing-key",
+        "ok": true,
+        "required": true
+      },
+      {
+        "name": "auth-accepts-key",
+        "ok": true,
+        "required": true
+      },
+      {
+        "name": "openapi",
+        "ok": true,
+        "required": true
+      },
+      {
+        "name": "ws-rejects-bad-key",
+        "ok": true,
+        "required": true
+      },
+      {
+        "name": "ws-accepts-first-frame-auth",
+        "ok": true,
+        "required": true
+      },
+      {
+        "name": "log-tracebacks",
+        "ok": true,
+        "required": false
+      }
+    ]
+  },
+  "replay": {
+    "ok": true,
+    "file": "F36-projects.md",
+    "summary": {
+      "pass": 4,
+      "fail": 0,
+      "xfail": 0,
+      "xpass": 0,
+      "blocked": 0,
+      "skipped": 0,
+      "no-commands": 0
+    },
+    "bullets": [
+      {
+        "ids": [],
+        "status": "pass",
+        "elapsed_ms": 28153
+      },
+      {
+        "ids": [
+          "F36.summaries"
+        ],
+        "status": "pass",
+        "elapsed_ms": 19114
+      },
+      {
+        "ids": [
+          "F36.archive-record"
+        ],
+        "status": "pass",
+        "elapsed_ms": 23325
+      },
+      {
+        "ids": [
+          "F36.usage-empty"
+        ],
+        "status": "pass",
+        "elapsed_ms": 2997
+      }
+    ]
+  },
+  "usage": {
+    "empty": {
+      "ok": true,
+      "status": 200,
+      "body": {
+        "project_id": "cd76dec6ddc54e80bad9a1624db57127",
+        "total": {
+          "model_name": null,
+          "cost": 0.0,
+          "currency": "USD",
+          "cost_by_currency": {},
+          "priced": true,
+          "accumulated_token_usage": {
+            "model": "default",
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0,
+            "reasoning_tokens": 0,
+            "context_window": 0,
+            "per_turn_token": 0,
+            "response_id": ""
+          }
+        },
+        "complete": true,
+        "models": [],
+        "conversations": []
+      },
+      "checks": [
+        {
+          "check": "project_id eq cd76dec6ddc54e80bad9a1624db57127",
+          "ok": true,
+          "actual": "cd76dec6ddc54e80bad9a1624db57127"
+        },
+        {
+          "check": "complete eq true",
+          "ok": true,
+          "actual": "true"
+        },
+        {
+          "check": "total.cost eq 0",
+          "ok": true,
+          "actual": "0.0"
+        },
+        {
+          "check": "total.currency eq USD",
+          "ok": true,
+          "actual": "USD"
+        },
+        {
+          "check": "total.cost_by_currency eq {}",
+          "ok": true,
+          "actual": "{}"
+        },
+        {
+          "check": "total.priced eq true",
+          "ok": true,
+          "actual": "true"
+        },
+        {
+          "check": "total.accumulated_token_usage.prompt_tokens eq 0",
+          "ok": true,
+          "actual": "0"
+        },
+        {
+          "check": "total.accumulated_token_usage.completion_tokens eq 0",
+          "ok": true,
+          "actual": "0"
+        },
+        {
+          "check": "total.accumulated_token_usage.cache_read_tokens eq 0",
+          "ok": true,
+          "actual": "0"
+        },
+        {
+          "check": "total.accumulated_token_usage.cache_write_tokens eq 0",
+          "ok": true,
+          "actual": "0"
+        },
+        {
+          "check": "total.accumulated_token_usage.reasoning_tokens eq 0",
+          "ok": true,
+          "actual": "0"
+        },
+        {
+          "check": "models len-eq 0",
+          "ok": true,
+          "actual": "[]"
+        },
+        {
+          "check": "conversations len-eq 0",
+          "ok": true,
+          "actual": "[]"
+        }
+      ]
+    },
+    "unknown": {
+      "ok": true,
+      "status": 404,
+      "body": {
+        "detail": "Project not found"
+      },
+      "checks": null
+    }
+  },
+  "deltaRouting": {
+    "ok": true,
+    "range": null,
+    "changed": 1,
+    "families": [
+      "F36-projects.md"
+    ],
+    "mapped": [
+      {
+        "path": "openhands-agent-server/openhands/agent_server/project_usage.py",
+        "families": [
+          "F36-projects.md"
+        ]
+      }
+    ],
+    "unowned_product_paths": []
+  },
+  "static": {
+    "mapCheck": {
+      "ok": true,
+      "files": 42,
+      "ids": 1190,
+      "problems": {}
+    },
+    "routeCoverage": {
+      "ok": true,
+      "routes": 271,
+      "owned": 261,
+      "driven": 261,
+      "unowned": [],
+      "owned_but_not_driven": [],
+      "multiple_owners": [],
+      "stale_exclusions": []
+    }
+  },
+  "runtimeIdentity": {
+    "version": "1.67.0",
+    "sdk_version": "1.67.0",
+    "build_git_sha": "c26500d3b4bcd2a3222ca68afee1148f7ca7d9745cf63c8455de03898b92614d"
+  }
+}
