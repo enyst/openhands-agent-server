@@ -1,0 +1,91 @@
+{
+  "server_and_sdk_source": "c20f0783bd85f12c9269c7cf760adef222bb113d22fa8253f194d1c6b2d7dcad",
+  "paired_canvas_source": "095ca30f7e796558bcf3b9a91d2d4bb04f566ab184539a6d76926d41045a60bf",
+  "recipe_sha256": "4d5803ca9f22e03b934054eb3a1662bbf8a0bc13d27b0db9ab1689a9b3d68e47",
+  "server": {
+    "version": "1.67.0",
+    "sdk_version": "1.67.0",
+    "build_git_sha": "c20f0783bd85f12c9269c7cf760adef222bb113d22fa8253f194d1c6b2d7dcad"
+  },
+  "original_recipe": {
+    "setup_exit": 3,
+    "summary": {
+      "pass": 1,
+      "fail": 1,
+      "xfail": 0,
+      "xpass": 0,
+      "blocked": 2,
+      "skipped": 0,
+      "no-commands": 0
+    }
+  },
+  "revised_recipe": {
+    "setup_exit": 0,
+    "summary": {
+      "pass": 2,
+      "fail": 0,
+      "xfail": 0,
+      "xpass": 0,
+      "blocked": 2,
+      "skipped": 0,
+      "no-commands": 0
+    },
+    "bullets": [
+      {
+        "ids": [
+          "F38.catalog",
+          "F38.picked"
+        ],
+        "status": "pass",
+        "missing": null
+      },
+      {
+        "ids": [
+          "F38.find"
+        ],
+        "status": "blocked",
+        "missing": [
+          "llm"
+        ]
+      },
+      {
+        "ids": [
+          "F38.read",
+          "F38.read-only"
+        ],
+        "status": "blocked",
+        "missing": [
+          "llm"
+        ]
+      }
+    ]
+  },
+  "catalog": [
+    {
+      "name": "find_conversations",
+      "user_selectable": true,
+      "in_default_set": false,
+      "described": true
+    },
+    {
+      "name": "read_conversation",
+      "user_selectable": true,
+      "in_default_set": false,
+      "described": true
+    }
+  ],
+  "without_selected_tools": [],
+  "explicitly_selected_tools": [
+    "find_conversations",
+    "read_conversation"
+  ],
+  "lazy_setup_fixture": {
+    "setup_calls_in_local_shell_fixture": {
+      "find_only": 1,
+      "read_only": 1,
+      "both": 1,
+      "failed_setup": 1
+    },
+    "provider_calls": 0
+  }
+}
