@@ -1,6 +1,6 @@
 # Experimental Verify nightly · 2026-12-31
 
-`F38.catalog` and `F38.picked` now run with idle placeholder conversations. The prior recipe’s shared setup exited 3 without a DeepSeek key. With `--keep-going`, the catalog and tool-selection assertions still passed after that setup failure. The revised shared setup passed without credentials and wrote the target’s synthetic note with `run: false`. The DeepSeek preset now runs only inside the two model-backed bullets.
+`F38.catalog` and `F38.picked` now run with idle placeholder conversations. The prior recipe’s shared setup exited 3 without a DeepSeek key. With `--keep-going`, the catalog and tool-selection assertions still passed after that setup failure. The revised shared setup passed without credentials and wrote the target’s synthetic note with `run: false`. The first selected model-backed bullet prepares the DeepSeek profile and the second reuses it when both run.
 
 | Runtime input | Pin |
 | --- | --- |

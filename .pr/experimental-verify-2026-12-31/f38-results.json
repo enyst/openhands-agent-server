@@ -1,7 +1,7 @@
 {
   "server_and_sdk_source": "c20f0783bd85f12c9269c7cf760adef222bb113d22fa8253f194d1c6b2d7dcad",
   "paired_canvas_source": "095ca30f7e796558bcf3b9a91d2d4bb04f566ab184539a6d76926d41045a60bf",
-  "recipe_sha256": "143514c31af04cc33ed6e6bb2eb4736e24d6cc7c26bdb8919019bad7b94ea359",
+  "recipe_sha256": "d1715ca09df3174a58867a2ec85c10cf7b6c00b11ee900a06dd0c89dbe3da13c",
   "server": {
     "version": "1.67.0",
     "sdk_version": "1.67.0",
@@ -78,5 +78,13 @@
   "explicitly_selected_tools": [
     "find_conversations",
     "read_conversation"
-  ]
+  ],
+  "lazy_setup_fixture": {
+    "setup_calls_in_local_shell_fixture": {
+      "find_only": 1,
+      "read_only": 1,
+      "both": 1
+    },
+    "provider_calls": 0
+  }
 }

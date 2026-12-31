@@ -49,8 +49,8 @@ Preconditions:
 
 - A baseline run is live and exported, and `doctor` is ok. The block below
   prepares an idle target with a synthetic note. The catalog and explicit tool
-  selection checks need no model. The two agent-turn checks each set up the
-  DeepSeek profile before running a conversation.
+  selection checks need no model. The first agent-turn check selected sets up
+  the DeepSeek profile for the run; the second reuses it when run together.
 
   ```sh
   TARGET=$(control-agent-server conversation start --placeholder-agent --no-run \
@@ -58,6 +58,8 @@ Preconditions:
   control-agent-server api POST "/api/conversations/$TARGET/events" \
     --json '{"role":"user","content":[{"type":"text","text":"QA_F38_NOTE The fix was to debounce the click handler."}],"run":false}' --expect 200
   TARGET_HEX=$(printf %s "$TARGET" | tr -d -)
+  F38_LLM_MARKER="$AGENT_SERVER_VERIFY_RUN/fixtures/.f38-llm-ready"
+  rm -f -- "$F38_LLM_MARKER"
   ```
 
 - **Picked, not given (`F38.catalog`, `F38.picked`).**
@@ -79,7 +81,10 @@ Preconditions:
   Needs: `llm`
   Requires: `F38.picked`
   ```sh
-  control-agent-server llm preset deepseek
+  if [ ! -f "$F38_LLM_MARKER" ]; then
+    control-agent-server llm preset deepseek
+    touch "$F38_LLM_MARKER"
+  fi
   FC=$(control-agent-server conversation start --no-autotitle --tools find_conversations,read_conversation --print-id)
   control-agent-server conversation send "$FC" --wait --timeout 300 --text 'Which of my conversations is about the QA_F38 Safari export button? Link it in your answer.'
   control-agent-server conversation events "$FC" --kinds ActionEvent --contains find_conversations --expect-min 1
@@ -94,7 +99,10 @@ Preconditions:
   Needs: `llm`
   Requires: `F38.picked`
   ```sh
-  control-agent-server llm preset deepseek
+  if [ ! -f "$F38_LLM_MARKER" ]; then
+    control-agent-server llm preset deepseek
+    touch "$F38_LLM_MARKER"
+  fi
   BEFORE=$(control-agent-server api GET "/api/conversations/$TARGET/events/count" --field .)
   RC=$(control-agent-server conversation start --no-autotitle --tools read_conversation --print-id)
   control-agent-server conversation send "$RC" --wait --timeout 300 \
