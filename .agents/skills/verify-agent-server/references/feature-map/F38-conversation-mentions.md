@@ -24,8 +24,6 @@ and never send or run anything. They load no Projects code; Projects give
 
 Source: `openhands-sdk/openhands/sdk/conversation/types.py` (`conversation_mention`), `openhands-tools/openhands/tools/conversation_mentions/`, `openhands-agent-server/openhands/agent_server/tool_router.py`
 
-Needs: `llm`
-
 Routes: none of its own (the catalog is F27's; the tools read routes mapped in F04 and F06)
 
 ## Sub-features
@@ -50,12 +48,13 @@ Routes: none of its own (the catalog is F27's; the tools read routes mapped in F
 Preconditions:
 
 - A baseline run is live and exported, and `doctor` is ok. The block below
-  activates the DeepSeek profile (`$DEEPSEEK_API_KEY`) for the model-backed
-  bullets and makes the conversation they look for.
+  prepares an idle target with a synthetic note. The catalog and explicit tool
+  selection checks need no model. The two agent-turn checks each set up the
+  DeepSeek profile before running a conversation.
 
   ```sh
-  control-agent-server llm preset deepseek
-  TARGET=$(control-agent-server conversation start --no-autotitle --tools none --title 'QA_F38 Fix the Safari export button' --print-id)
+  TARGET=$(control-agent-server conversation start --placeholder-agent --no-run \
+    --no-autotitle --tools none --title 'QA_F38 Fix the Safari export button' --print-id)
   control-agent-server api POST "/api/conversations/$TARGET/events" \
     --json '{"role":"user","content":[{"type":"text","text":"QA_F38_NOTE The fix was to debounce the click handler."}],"run":false}' --expect 200
   TARGET_HEX=$(printf %s "$TARGET" | tr -d -)
@@ -66,9 +65,10 @@ Preconditions:
   control-agent-server api GET /api/tools/catalog --save F38.catalog/catalog --field . \
     | jq -e '[.tools[] | select(.name == "find_conversations" or .name == "read_conversation")
              | select(.user_selectable and (.in_default_set | not) and (.description | length > 0))] | length == 2'
-  OFF=$(control-agent-server conversation start --no-autotitle --tools none --print-id)
+  OFF=$(control-agent-server conversation start --placeholder-agent --no-run --no-autotitle --tools none --print-id)
   control-agent-server api GET "/api/conversations/$OFF" --check agent.tools len-eq 0 --save F38.picked/none
-  ON=$(control-agent-server conversation start --no-autotitle --tools find_conversations,read_conversation --print-id)
+  ON=$(control-agent-server conversation start --placeholder-agent --no-run --no-autotitle \
+    --tools find_conversations,read_conversation --print-id)
   control-agent-server api GET "/api/conversations/$ON" --check agent.tools len-eq 2 \
     --check agent.tools.0.name eq find_conversations --check agent.tools.1.name eq read_conversation --save F38.picked/tools
   control-agent-server api GET /api/settings/experimental --check . not-contains conversation_mentions
@@ -79,6 +79,7 @@ Preconditions:
   Needs: `llm`
   Requires: `F38.picked`
   ```sh
+  control-agent-server llm preset deepseek
   FC=$(control-agent-server conversation start --no-autotitle --tools find_conversations,read_conversation --print-id)
   control-agent-server conversation send "$FC" --wait --timeout 300 --text 'Which of my conversations is about the QA_F38 Safari export button? Link it in your answer.'
   control-agent-server conversation events "$FC" --kinds ActionEvent --contains find_conversations --expect-min 1
@@ -93,6 +94,7 @@ Preconditions:
   Needs: `llm`
   Requires: `F38.picked`
   ```sh
+  control-agent-server llm preset deepseek
   BEFORE=$(control-agent-server api GET "/api/conversations/$TARGET/events/count" --field .)
   RC=$(control-agent-server conversation start --no-autotitle --tools read_conversation --print-id)
   control-agent-server conversation send "$RC" --wait --timeout 300 \
