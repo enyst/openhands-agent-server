@@ -82,9 +82,11 @@ Preconditions:
   Requires: `F38.picked`
   ```sh
   if [ ! -f "$F38_LLM_MARKER" ]; then
+    printf 'failed\n' > "$F38_LLM_MARKER"
     control-agent-server llm preset deepseek
-    touch "$F38_LLM_MARKER"
+    printf 'ready\n' > "$F38_LLM_MARKER"
   fi
+  test "$(cat "$F38_LLM_MARKER")" = ready
   FC=$(control-agent-server conversation start --no-autotitle --tools find_conversations,read_conversation --print-id)
   control-agent-server conversation send "$FC" --wait --timeout 300 --text 'Which of my conversations is about the QA_F38 Safari export button? Link it in your answer.'
   control-agent-server conversation events "$FC" --kinds ActionEvent --contains find_conversations --expect-min 1
@@ -100,9 +102,11 @@ Preconditions:
   Requires: `F38.picked`
   ```sh
   if [ ! -f "$F38_LLM_MARKER" ]; then
+    printf 'failed\n' > "$F38_LLM_MARKER"
     control-agent-server llm preset deepseek
-    touch "$F38_LLM_MARKER"
+    printf 'ready\n' > "$F38_LLM_MARKER"
   fi
+  test "$(cat "$F38_LLM_MARKER")" = ready
   BEFORE=$(control-agent-server api GET "/api/conversations/$TARGET/events/count" --field .)
   RC=$(control-agent-server conversation start --no-autotitle --tools read_conversation --print-id)
   control-agent-server conversation send "$RC" --wait --timeout 300 \
