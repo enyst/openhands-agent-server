@@ -32,16 +32,16 @@
     "unmodified_fresh_replays_passed": 2,
     "revised_fresh_replays": [
       {
-        "running_frames_matched": 2,
+        "running_frames_matched": 1,
         "pause_http_status": 200,
-        "paused_frames_matched": 6,
+        "paused_frames_matched": 1,
         "pause_event_assertion_completed": true,
         "run_while_in_flight_status": 409
       },
       {
-        "running_frames_matched": 2,
+        "running_frames_matched": 1,
         "pause_http_status": 200,
-        "paused_frames_matched": 6,
+        "paused_frames_matched": 1,
         "pause_event_assertion_completed": true,
         "run_while_in_flight_status": 409
       }
