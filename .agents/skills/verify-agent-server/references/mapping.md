@@ -95,7 +95,8 @@ behavior, then:
   families, so list directories or files, not symbols), and
 - an optional `Needs:` line naming machine prerequisites from a fixed
   vocabulary (`llm`, `tmux`, `git`, `node`, `uvx`, `docker`, `chromium`,
-  `vscode`, `network` for outbound HTTPS to github.com or a provider), so
+  `vscode`, `network` for outbound HTTPS to github.com or a provider,
+  `network-namespace` for a usable `unshare -rn`), so
   `control-agent-server capabilities` and `map run --all` can tell a blocked
   family from a failing one. List only what Preconditions or most recipes
   need; a capability that only some recipes need goes on those recipes'

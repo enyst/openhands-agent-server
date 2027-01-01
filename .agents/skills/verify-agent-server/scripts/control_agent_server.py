@@ -4920,6 +4920,7 @@ NEEDS = (
     "chromium",
     "vscode",
     "network",
+    "network-namespace",
     "root",
 )
 
@@ -4975,6 +4976,25 @@ def network_reachable(url: str) -> tuple[bool, str]:
     return True, f"{url} reachable"
 
 
+def private_network_namespace() -> tuple[bool, str]:
+    unshare = shutil.which("unshare")
+    if not unshare:
+        return False, "unshare is unavailable"
+    try:
+        result = subprocess.run(
+            [unshare, "-rn", "true"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, f"unshare -rn could not run: {type(exc).__name__}"
+    if result.returncode:
+        return False, result.stderr.strip() or f"unshare -rn exited {result.returncode}"
+    return True, "unshare -rn can create a private network namespace"
+
+
 def machine_capabilities() -> dict[str, dict[str, Any]]:
     browsers = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "/nonexistent"))
     chromium = (
@@ -5027,6 +5047,7 @@ def machine_capabilities() -> dict[str, dict[str, Any]]:
             vscode or f"no code-server at {code_server}",
         ),
         "network": network_reachable("https://github.com"),
+        "network-namespace": private_network_namespace(),
         # Recipes that run the server as a throwaway OS account (useradd, setpriv).
         "root": (
             os.geteuid() == 0

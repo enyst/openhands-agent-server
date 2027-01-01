@@ -17,9 +17,9 @@ The URL opens the editor's own port, where a proxy in front of code-server
 exchanges the `tkn` for an editor cookie and serves every other request only
 with that cookie.
 
-Source: `openhands-agent-server/openhands/agent_server/workspace_router.py`, `openhands-agent-server/openhands/agent_server/vscode_router.py`, `openhands-agent-server/openhands/agent_server/vscode_service.py`, `openhands-agent-server/openhands/agent_server/code_server_proxy.cjs`, `openhands-agent-server/openhands/agent_server/vscode_extensions/`, `openhands-agent-server/openhands/agent_server/runtime_router.py`, `openhands-agent-server/openhands/agent_server/dependencies.py`, `openhands-agent-server/openhands/agent_server/docker_runtime/routers.py`, `clients/typescript/src/client/vscode-client.ts`, `clients/typescript/src/workspace/remote-workspace.ts`
+Source: `openhands-agent-server/openhands/agent_server/workspace_router.py`, `openhands-agent-server/openhands/agent_server/vscode_router.py`, `openhands-agent-server/openhands/agent_server/vscode_service.py`, `openhands-agent-server/openhands/agent_server/code_server_proxy.cjs`, `openhands-agent-server/openhands/agent_server/vscode_extensions/`, `openhands-agent-server/openhands/agent_server/runtime_router.py`, `openhands-agent-server/openhands/agent_server/dependencies.py`, `openhands-agent-server/openhands/agent_server/docker_runtime/routers.py`, `clients/typescript/src/client/vscode-client.ts`, `clients/typescript/src/workspace/remote-workspace.ts`, `openhands-agent-server/openhands/agent_server/workspace_session.py`
 
-Needs: `llm`, `git`
+Needs: `git`
 
 Routes: `GET /api/conversations/{conversation_id}/workspace`,
 `GET /api/conversations/{conversation_id}/workspace/{file_path:path}`,
@@ -44,7 +44,7 @@ Routes: `GET /api/conversations/{conversation_id}/workspace`,
 - `F16.worktree-served`: a `worktree: true` conversation is served from its own git worktree: files written there and the committed content, not the source checkout's uncommitted edit or untracked file.
 - `F16.auth`: without a key or with a wrong one both routes are 401 (also for an unknown conversation); the header works, and so does the workspace cookie alone, but not a cookie with a wrong value.
 - `F16.agent-artifact`: an HTML file the agent writes with the file editor is served at the conversation's workspace URL, and the events socket shows the observation that created it.
-- `F16.restart`: after a server restart the same conversation's workspace is served again, with the header and with the cookie minted before the restart.
+- `F16.restart`: after a server restart the same conversation's workspace is served with the header. The old workspace cookie is rejected and a fresh cookie restores access.
 - `F16.vscode-disabled`: with VS Code off (the launcher's default), both status routes answer `{"running": false, "enabled": false, "message": "VSCode is disabled in configuration"}` and both URL routes 503.
 - `F16.vscode-scoped-guards`: the conversation-scoped VS Code routes answer 404 for an unknown conversation, 422 for a non-UUID id, and 422 `workspace_dir must be inside the conversation workspace` for a relative or outside folder, before looking at VS Code.
 - `F16.vscode-auth`: all four VS Code routes need the header (401 otherwise), and the workspace cookie, whose path covers the scoped routes, does not open them.
@@ -116,9 +116,8 @@ Routes: `GET /api/conversations/{conversation_id}/workspace`,
 Preconditions:
 
 - A run is live and exported (`launch --new`, no extra flags), `doctor` is ok,
-  `$DEEPSEEK_API_KEY` is set, and `git`, `jq` and `python3` are on `PATH`.
-- The block below activates `deepseek-flash` (only `F16.agent-artifact` runs
-  the model) and builds the run-owned workspace `$F/ws`: an `index.html`, a
+  and `git`, `jq` and `python3` are on `PATH`.
+- The block below builds the run-owned workspace `$F/ws`: an `index.html`, a
   subdirectory with its own `index.html`, a directory without one, files of
   several types, a name with a space and a non-ASCII letter, and symlinks to a
   file inside, a file outside and a directory outside the workspace. `CID` is a
@@ -126,7 +125,6 @@ Preconditions:
   `workspace.working_dir` as the server reports it, and `BARE` a second one on
   a workspace without `index.html`.
   ```sh
-  control-agent-server llm preset deepseek
   F="$AGENT_SERVER_VERIFY_RUN/fixtures/served/qa-f16"
   mkdir -p "$F/ws/sub/docs" "$F/ws/empty-dir" "$F/bare" "$F/outside-dir"
   printf '<h1>qa-f16-root</h1>\n' > "$F/ws/index.html"
@@ -144,9 +142,9 @@ Preconditions:
   ln -sfn ../outside.txt "$F/ws/escape-link.txt"
   ln -sfn ../outside-dir "$F/ws/dir-link"
   printf 'qa-f16-bare\n' > "$F/bare/readme.txt"
-  CID=$(control-agent-server conversation start --no-run --tools none --no-autotitle --workspace "$F/ws" --print-id)
+  CID=$(control-agent-server conversation start --placeholder-agent --no-run --tools none --no-autotitle --workspace "$F/ws" --print-id)
   WS=$(control-agent-server api GET "/api/conversations/$CID" --field workspace.working_dir)
-  BARE=$(control-agent-server conversation start --no-run --tools none --no-autotitle --workspace "$F/bare" --print-id)
+  BARE=$(control-agent-server conversation start --placeholder-agent --no-run --tools none --no-autotitle --workspace "$F/bare" --print-id)
   test -n "$WS"
   ```
 
@@ -278,7 +276,7 @@ Preconditions:
   ```sh
   mkdir -p "$F/gone"
   printf '<p>qa-f16-gone</p>\n' > "$F/gone/index.html"
-  GID=$(control-agent-server conversation start --no-run --tools none --no-autotitle --workspace "$F/gone" --print-id)
+  GID=$(control-agent-server conversation start --placeholder-agent --no-run --tools none --no-autotitle --workspace "$F/gone" --print-id)
   control-agent-server api GET "/api/conversations/$GID/workspace" --expect 200 --check . contains qa-f16-gone
   rm -rf "$F/gone"
   control-agent-server api GET "/api/conversations/$GID/workspace" --expect 404 --check detail eq 'Workspace directory does not exist' --save F16.workspace-dir-missing/gone
@@ -309,7 +307,7 @@ Preconditions:
   worktree.
   ```sh
   REPO=$(control-agent-server fixture git-repo --name qa-f16-repo --print-path)
-  WT=$(control-agent-server conversation start --no-run --tools none --no-autotitle --workspace "$REPO" --body-json '{"worktree": true}' --print-id)
+  WT=$(control-agent-server conversation start --placeholder-agent --no-run --tools none --no-autotitle --workspace "$REPO" --body-json '{"worktree": true}' --print-id)
   WTD=$(control-agent-server api GET "/api/conversations/$WT" --field workspace.working_dir)
   test "$WTD" != "$REPO" && test -f "$WTD/README.md" && test -f "$REPO/notes.txt"
   case "$WTD" in "$AGENT_SERVER_VERIFY_RUN/worktrees/"*) ;; *) false ;; esac
@@ -340,11 +338,14 @@ Preconditions:
   ```
   Missing and wrong keys are 401 `Unauthorized` before the conversation is
   looked up; the header and the cookie alone (no header) each open both
-  routes, and a cookie whose value is not a session key is 401.
+  routes, and an invalid workspace session cookie returns 401.
 - **The agent's own artifact (`F16.agent-artifact`).** A tiny model run
   writes an HTML file; the events socket is captured live and the workspace
   route serves the file.
+
+  Needs: `deepseek`
   ```sh
+  control-agent-server llm preset deepseek
   mkdir -p "$F/agent"
   AID=$(control-agent-server conversation start --no-run --tools file_editor --no-autotitle --workspace "$F/agent" --print-id)
   control-agent-server ws start "/sockets/events/$AID" --name qa-f16-agent --duration 300
@@ -360,15 +361,19 @@ Preconditions:
   on disk in the conversation's workspace.
 - **Across a restart (`F16.restart`).** Restart the server and serve the
   same conversation's files.
+
+  Requires: `F16.auth`.
   ```sh
   control-agent-server restart
   control-agent-server api GET "/api/conversations/$CID/workspace/data.json" --expect 200 --check qa eq f16 --save F16.restart/header
-  control-agent-server api GET "/api/conversations/$CID/workspace" --auth none --jar qa-f16 --expect 200 --check . contains qa-f16-root --save F16.restart/cookie
+  control-agent-server api GET "/api/conversations/$CID/workspace" --auth none --jar qa-f16 --expect 401 --save F16.restart/old-cookie
+  control-agent-server api POST /api/auth/workspace-session --jar qa-f16 --expect 204 --save F16.restart/renew-cookie
+  control-agent-server api GET "/api/conversations/$CID/workspace" --auth none --jar qa-f16 --expect 200 --check . contains qa-f16-root --save F16.restart/new-cookie
   control-agent-server doctor
   ```
-  The conversation is restored from persistence and its workspace is
-  served; the cookie minted before the restart still works (its value is the
-  unchanged session key).
+  The restored workspace is available with header authentication. Restarting
+  clears the in-memory workspace sessions. The old cookie returns 401 and the
+  newly minted cookie serves the same workspace.
 - **VS Code disabled (`F16.vscode-disabled`).** The launcher's default.
   ```sh
   control-agent-server config | jq -e '.config_file.enable_vscode == false'
@@ -493,7 +498,7 @@ Preconditions:
   ROUNDTRIP='import sys, urllib.parse as u; p = u.urlsplit(sys.stdin.read().strip()); q = u.parse_qs(p.query); sys.exit(0 if q.get("folder") == [sys.argv[1]] and not p.fragment else 1)'
   control-agent-server api GET "/api/conversations/$CID/vscode/url" --expect 200 --field url | python3 -c "$ROUNDTRIP" "$WS"
   mkdir -p "$F/qa f16&x=1#frag"
-  ODD=$(control-agent-server conversation start --no-run --tools none --no-autotitle --workspace "$F/qa f16&x=1#frag" --print-id)
+  ODD=$(control-agent-server conversation start --placeholder-agent --no-run --tools none --no-autotitle --workspace "$F/qa f16&x=1#frag" --print-id)
   OWS=$(control-agent-server api GET "/api/conversations/$ODD" --field workspace.working_dir)
   control-agent-server api GET "/api/conversations/$ODD/vscode/url" --expect 200 --save F16.vscode-folder-encoding/odd-folder
   control-agent-server api GET "/api/conversations/$ODD/vscode/url" --expect 200 --field url \
@@ -513,7 +518,7 @@ Preconditions:
   NK=$(control-agent-server launch --new --no-auth --vscode --name f16-nokey --config-json '{"vscode_port": '"$VPORT"'}' --print-run)
   trap 'control-agent-server stop --run "$NK" >/dev/null' EXIT
   mkdir -p "$NK/fixtures/qa-f16-ws"
-  NC=$(control-agent-server conversation start --run "$NK" --no-run --tools none --no-autotitle --workspace "$NK/fixtures/qa-f16-ws" --print-id)
+  NC=$(control-agent-server conversation start --run "$NK" --placeholder-agent --no-run --tools none --no-autotitle --workspace "$NK/fixtures/qa-f16-ws" --print-id)
   control-agent-server api GET /api/vscode/status --run "$NK" --auth none --expect 200 --check enabled eq true --check running eq false
   control-agent-server api GET /api/vscode/url --run "$NK" --auth none --expect 200 --check . eq '{"url": null}' --save F16.vscode-url-no-key/global
   control-agent-server api GET "/api/conversations/$NC/vscode/url" --run "$NK" --auth none --expect 200 --check . eq '{"url": null}'

@@ -1,0 +1,65 @@
+{
+  "server_and_sdk_main": "40c46279a938109fddad637bd541b84f6af0df264dc6ff4d454701b2355cd744",
+  "paired_canvas_source": "616cd49603fcc515e8556f64c8a6bde9cc384be06f522523c43854262c9ca81f",
+  "F02.default-bind": {
+    "cloud_result": "blocked",
+    "prerequisite": "unshare -rn could not create a private network namespace",
+    "synthetic_cases": [
+      {
+        "case": "unshare_missing",
+        "available": false,
+        "default_bind_blocked": true
+      },
+      {
+        "case": "namespace_works",
+        "available": true,
+        "default_bind_blocked": false
+      },
+      {
+        "case": "namespace_refused",
+        "available": false,
+        "default_bind_blocked": true
+      },
+      {
+        "case": "namespace_probe_timeout",
+        "available": false,
+        "default_bind_blocked": true
+      }
+    ]
+  },
+  "F05.pause-running": {
+    "original_full_pass": "The capture initialized after the pause. It saw the full paused state but missed the pause transition.",
+    "unmodified_fresh_replays_passed": 2,
+    "revised_fresh_replays": [
+      {
+        "running_frames_matched": 2,
+        "pause_http_status": 200,
+        "paused_frames_matched": 6,
+        "pause_event_assertion_completed": true,
+        "run_while_in_flight_status": 409
+      },
+      {
+        "running_frames_matched": 2,
+        "pause_http_status": 200,
+        "paused_frames_matched": 6,
+        "pause_event_assertion_completed": true,
+        "run_while_in_flight_status": 409
+      }
+    ]
+  },
+  "F16.restart": {
+    "results": {
+      "F16.auth": "pass",
+      "F16.agent-artifact": "blocked",
+      "F16.restart": "pass"
+    },
+    "restarted_workspace_http_statuses": {
+      "header": 200,
+      "old-cookie": 401,
+      "renew-cookie": 204,
+      "new-cookie": 200
+    }
+  },
+  "map_check": true,
+  "route_coverage": true
+}
