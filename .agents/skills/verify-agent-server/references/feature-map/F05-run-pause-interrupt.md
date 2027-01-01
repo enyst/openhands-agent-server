@@ -423,15 +423,20 @@ control-agent-server api GET /api/conversations/count --query status=idle --chec
   The second `/run` is refused with 409 and that exact detail; `P` is still
   the one running conversation and the stub saw exactly one model call.
 - **Pause during a long model call (`F05.pause-running`).**
+  Requires: `F05.run-conflict`.
   ```sh
   control-agent-server ws start "/sockets/events/$P" --name f05-p-pause --duration 300
+  control-agent-server ws read f05-p-pause --wait 30 --kinds ConversationStateUpdateEvent \
+    --contains '"execution_status": "running"' --expect-min 1 --save F05.pause-running/running-frame
   control-agent-server api POST "/api/conversations/$P/pause" --expect 200 --check success eq true --expect-max-ms 3000 --timeout 60 --save F05.pause-running/pause
   control-agent-server api GET "/api/conversations/$P/events/count" --query kind=$PAUSE_KIND --check . eq 1
   control-agent-server api GET /api/conversations/search --query status=paused --check items contains "$P" --save F05.pause-running/search
-  control-agent-server ws stop f05-p-pause --contains '"key": "execution_status", "value": "paused"' --save F05.pause-running/frames
-  control-agent-server ws read f05-p-pause --expect-kind PauseEvent
+  control-agent-server ws read f05-p-pause --wait 30 --expect-kind PauseEvent
+  control-agent-server ws stop f05-p-pause --wait 30 --contains '"key": "execution_status", "value": "paused"' --save F05.pause-running/frames
   control-agent-server api POST "/api/conversations/$P/run" --expect 409 --save F05.pause-running/run-409
   ```
+  A socket can connect before its event subscription is ready. Wait for its
+  running state before requesting the pause, then check both paused events.
   The pause answers at once (the run loop releases the state lock for network
   waits), one `PauseEvent` is persisted, `status=paused` lists `P` and the
   socket pushes `paused` and the `PauseEvent`. The model call is still in
